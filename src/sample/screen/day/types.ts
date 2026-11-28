@@ -1,11 +1,16 @@
 // ==========================================
 // src/sample/screen/day/types.ts
-// 모아데이 (MoaDay) 도메인 타입 정의 SSOT
+// 모아데이 (MoaDay) 도메인 타입 정의 SSOT (공통 설정 계약은 src/contracts/preferences.ts 참조)
 // ==========================================
 
-export type DayViewMode = 'MONTH' | 'WEEK' | 'DAY' | 'AGENDA';
-export type ServiceType = 'LEDGER' | 'DUTY' | 'GOAL' | 'ROUTINE' | 'PERSONAL' | 'DIARY';
-export type PanelPosition = 'LEFT' | 'RIGHT' | 'BOTTOM' | 'COLLAPSED';
+import type {
+  DayViewMode,
+  ServiceType,
+  PanelPosition,
+  DisplaySettings,
+} from '../../../contracts/preferences';
+
+export type { DayViewMode, ServiceType, PanelPosition, DisplaySettings };
 
 /**
  * 네이버 캘린더형 상세 반복 설정 규칙
@@ -103,36 +108,6 @@ export interface PastYearDiary {
   title: string;
   content: string;
   spendingSummary?: string;
-}
-
-export interface DisplaySettings {
-  // 1계층: 서비스 마스터 토글
-  masterLedger: boolean;
-  masterDuty: boolean;
-  masterGoal: boolean;
-  masterRoutine: boolean;
-  masterDiary: boolean;
-  // 2계층: 개별 항목 상세 토글 (마스터 ON 시 종속)
-  itemBilling: boolean;
-  itemFixedExpense: boolean;
-  itemSalary: boolean;
-  itemMyDuty: boolean;
-  itemAllDuty: boolean;
-  itemSubstitute: boolean;
-  itemGoalDeadline: boolean;
-  itemGoalMilestone: boolean;
-  itemRoutineMedicine: boolean;
-  itemRoutineTax: boolean;
-  // 과거의 오늘 보기 년도 (0~5년)
-  pastYearsCount: number;
-  // PWA 리소스 수집 설정
-  collectImages: boolean;
-  collectAudio: boolean;
-  collectDocs: boolean;
-  // 뷰포트 및 패널 위치 설정
-  panelPosition: PanelPosition;
-  isHistoryVisible: boolean;
-  isHistoryContentCollapsed: boolean;
 }
 
 export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {

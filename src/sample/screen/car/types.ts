@@ -1,21 +1,11 @@
-export type VehicleFuelType = 'GASOLINE' | 'DIESEL' | 'HYBRID' | 'EV' | 'LPG';
+import type {
+  VehicleFuelType,
+  Vehicle,
+  CarUserSettings,
+  CarMaintenanceRuleType,
+} from '../../../contracts/preferences';
 
-export interface Vehicle {
-  vehicle_id: string;
-  owner_user_id: string;
-  shared_ledger_id?: string;
-  nickname: string;
-  plate_number: string; // 마스킹 렌더링 지원 (예: 12가 34**)
-  manufacturer: string;
-  model_name: string;
-  model_year: number;
-  fuel_type: VehicleFuelType;
-  current_odometer_km: number;
-  is_primary: boolean;
-  is_active: boolean;
-  created_at: string;
-  updated_at: string;
-}
+export type { VehicleFuelType, Vehicle, CarUserSettings, CarMaintenanceRuleType };
 
 export type VehicleLogType = 'FUEL' | 'INSPECTION' | 'REPAIR' | 'WASH' | 'INSURANCE' | 'PARKING';
 
@@ -139,9 +129,4 @@ export interface DuplicateExpenseCandidate {
   primary_entry_id?: string; // 원본으로 지정된 항목의 source_id
 }
 
-// 사용자 설정 내 모아부릉 연동 설정 모델
-export interface CarUserSettings {
-  sync_to_day_targets: ('INSURANCE' | 'LEGAL_INSPECTION' | 'CONSUMABLES' | 'PARKING_PASS')[];
-  auto_reconcile_duplicates: boolean;
-  privacy_mask_plate_number: boolean;
-}
+// 사용자 설정 내 모아부릉 연동 설정 모델은 src/contracts/preferences.ts에서 통합 관리 (재노출 유지)

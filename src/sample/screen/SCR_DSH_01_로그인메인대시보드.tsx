@@ -13,8 +13,8 @@ import {
 import {
   CartoonStackedBookObject,
   getThicknessScale,
-  type LedgerBook,
-} from './SCR_LED_01_그룹가계부관리상세';
+} from '../../components/ledger/CartoonBookObject';
+import type { LedgerBook } from '../../components/ledger/types';
 import {
   Wallet,
   Sparkles,
@@ -56,8 +56,6 @@ import {
   CreditCard,
   Flame,
 } from 'lucide-react';
-import { SCR_QCK_01_빠른머니등록 } from './SCR_QCK_01_빠른머니등록';
-import { SCR_QCK_02_빠른수행등록 } from './SCR_QCK_02_빠른수행등록';
 import { NewLedgerModal } from '../../components/NewLedgerModal';
 import {
   DashboardModuleId,
@@ -145,12 +143,14 @@ export interface ActivityItem {
 export const SCR_DSH_01_로그인메인대시보드: React.FC<{
   onNavigate?: (screenId: string) => void;
   onOpenCommand?: () => void;
+  onOpenQuickAction?: (mode: 'MONEY' | 'DUTY') => void;
   activeLedger?: Ledger;
   onSelectLedger?: (ledger: Ledger) => void;
   ledgers?: Ledger[];
 }> = ({
   onNavigate,
   onOpenCommand,
+  onOpenQuickAction,
   activeLedger,
   onSelectLedger,
   ledgers = [
@@ -700,7 +700,14 @@ export const SCR_DSH_01_로그인메인대시보드: React.FC<{
   };
 
   // 8. 빠른 모달 상태
-  const [activeQuickModal, setActiveQuickModal] = useState<'MONEY' | 'DUTY' | null>(null);
+  const setActiveQuickModal = (mode: 'MONEY' | 'DUTY' | null) => {
+    if (!mode) return;
+    if (onOpenQuickAction) {
+      onOpenQuickAction(mode);
+    } else if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('moabogo:open-quick-action', { detail: mode }));
+    }
+  };
   const [isNewLedgerOpen, setIsNewLedgerOpen] = useState<boolean>(false);
   const [quickNotice, setQuickNotice] = useState<string | null>(null);
 
@@ -3496,28 +3503,7 @@ export const SCR_DSH_01_로그인메인대시보드: React.FC<{
         </div>
       )}
 
-      {/* 7. 빠른 머니등록 팝업 (ElmBsh01 고정 3분할 바텀시트) */}
-      <SCR_QCK_01_빠른머니등록
-        isOpen={activeQuickModal === 'MONEY'}
-        variant="sheet"
-        onClose={() => setActiveQuickModal(null)}
-        onSuccess={() => {
-          setActiveQuickModal(null);
-          showToast('✓ 머니 지출이 성공적으로 기록되었습니다!');
-        }}
-      />
-
-      {/* 8. 빠른 수행등록 팝업 (ElmBsh01 고정 3분할 바텀시트) */}
-      <SCR_QCK_02_빠른수행등록
-        isOpen={activeQuickModal === 'DUTY'}
-        variant="sheet"
-        onClose={() => setActiveQuickModal(null)}
-        onSuccess={() => {
-          setActiveQuickModal(null);
-          showToast('✓ 당번 과업 수행 및 1초 사진 인증이 완료되었습니다!');
-        }}
-      />
-
+      {/* 7~8. 빠른 입력 팝업은 전역 QuickActionHost에서 통합 제어 (수평 SCR_QCK_* 참조 제거) */}
       {/* 8-1. 대시보드 플로팅 Speed Dial FAB (OCR / 빠른머니 / 당번빠른수행) */}
       <ElmFab01
         showScrollTop={false}

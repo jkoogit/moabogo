@@ -3,7 +3,7 @@
 // 모아보고 표준 HTTP API 클라이언트 (인터셉터 · 타임아웃 · 케이스 변환 · 오프라인 확장)
 // ============================================================================
 
-import { getCachedOfflineSession } from '../sample/data/offlineSessionStore';
+import type { ISessionTokenProvider } from './ports';
 import { toCamelCase, toSnakeCase } from './caseTransform';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -68,16 +68,22 @@ interface ApiClientRuntimeConfig {
   baseUrl: string;
   defaultTimeoutMs: number;
   offlineMutationHook: OfflineMutationHook | null;
+  sessionTokenProvider: ISessionTokenProvider | null;
 }
 
 const runtimeConfig: ApiClientRuntimeConfig = {
   baseUrl: '',
   defaultTimeoutMs: 15000, // Cloudflare Tunnel 100s 타임아웃 선제 방어용 표준 상한
   offlineMutationHook: null,
+  sessionTokenProvider: null,
 };
 
 export function configureApiClient(partial: Partial<ApiClientRuntimeConfig>): void {
   Object.assign(runtimeConfig, partial);
+}
+
+export function registerSessionTokenProvider(provider: ISessionTokenProvider | null): void {
+  runtimeConfig.sessionTokenProvider = provider;
 }
 
 export function registerOfflineMutationHook(hook: OfflineMutationHook | null): void {
@@ -121,7 +127,7 @@ function resolveRequestHeaders(options: ApiRequestOptions, isFormData: boolean):
   }
   if (!options.skipAuth && !headers.has('Authorization')) {
     try {
-      const session = getCachedOfflineSession();
+      const session = runtimeConfig.sessionTokenProvider?.getActiveSession() ?? null;
       if (session?.isActive && session.sessionId) {
         headers.set('Authorization', `Bearer ${session.sessionId}`);
         headers.set('X-User-Id', session.userId);

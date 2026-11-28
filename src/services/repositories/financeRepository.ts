@@ -3,24 +3,34 @@
 // 정산·게임(Events), OCR 2단계 파이프라인, 사용자 OCR 키, 당번/용돈/빌림 Repository
 // ============================================================================
 
-import { StandaloneEvent } from '../../types';
+import type {
+  LedgerBindingOption,
+  OcrEngineType,
+  OcrLineItem,
+  OcrTaskStatus,
+  StandaloneEvent,
+  StandaloneEventType,
+} from '../../contracts';
 import { apiClient } from '../apiClient';
 import { RepositoryContext } from './repositoryContract';
 
+/** [정산 이벤트 참여자 입력 DTO] */
 export interface SettleEventParticipantInput {
   name: string;
   isGuest: boolean;
   userId?: string;
 }
 
+/** [정산 이벤트 생성 입력 DTO] */
 export interface SettleEventInput {
-  eventType: 'SETTLEMENT_1_N' | 'LADDER' | 'TAG';
+  eventType: StandaloneEventType;
   eventTitle: string;
   totalAmount: number;
   participants: SettleEventParticipantInput[];
-  bindingOption: 'ASK_AFTER' | 'AUTO_LINK' | 'SKIP';
+  bindingOption: LedgerBindingOption;
 }
 
+/** [독립 이벤트 참여자 camelCase DTO] */
 export interface StandaloneEventParticipantDto {
   participantId: string;
   userId?: string;
@@ -31,50 +41,57 @@ export interface StandaloneEventParticipantDto {
   isMapped: boolean;
 }
 
+/** [독립 이벤트 camelCase DTO] */
 export interface StandaloneEventDto {
   eventId: string;
   createdBy: string;
-  eventType: 'SETTLEMENT_1_N' | 'LADDER' | 'TAG';
+  eventType: StandaloneEventType;
   eventTitle: string;
   totalAmount: number;
-  bindingOption: 'ASK_AFTER' | 'AUTO_LINK' | 'SKIP';
+  bindingOption: LedgerBindingOption;
   hasGuests: boolean;
   createdAt: string;
   participants: StandaloneEventParticipantDto[];
 }
 
+/** [OCR 업로드 입력 DTO] */
 export interface OcrUploadInput {
   imageName: string;
   imageBase64?: string;
   userOcrKey?: string;
 }
 
+/** [OCR 업로드 응답 DTO] */
 export interface OcrUploadResponseDto {
   taskId: string;
   status: string;
   message?: string;
 }
 
+/** [OCR 추출 결과 camelCase DTO] */
 export interface OcrResultDto {
   merchantName: string;
   amount: number;
   transactionDate: string;
-  items?: Array<{ name: string; price: number; qty: number }>;
+  items?: OcrLineItem[];
   isValidated: boolean;
   flaggedFields: string[];
-  engineUsed: 'EASY_OCR_LOCAL' | 'USER_KEY_OCR';
+  engineUsed: OcrEngineType;
 }
 
+/** [OCR 작업 camelCase DTO] */
 export interface OcrTaskDto {
   taskId: string;
   userId: string;
   imageHash: string;
-  status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'STALE';
+  status: OcrTaskStatus;
   ocrResult?: OcrResultDto;
   retryCount: number;
   createdAt: string;
   updatedAt: string;
 }
+
+/** [계약 변환 어댑터] camelCase DTO -> snake_case 공유 계약(StandaloneEvent) */
 
 export function toLegacyStandaloneEvent(dto: StandaloneEventDto): StandaloneEvent {
   return {

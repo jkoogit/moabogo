@@ -13,16 +13,9 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import {
-  OfflineQueueItem,
-  OFFLINE_QUEUE_CHANGED_EVENT,
-} from '../data/offlineQueueStore';
-import {
-  OFFLINE_SESSION_CHANGED_EVENT,
-  OfflineAuthSession,
-} from '../data/offlineSessionStore';
+import type { OfflineAuthSession, OfflineQueueItem } from '../../contracts';
 import { offlineRepository, preferencesRepository } from '../../services/repositories';
-import { buildIdempotencyKey } from '../shared/securityGuards';
+import { buildIdempotencyKey } from '../../shared/lib/securityGuards';
 import { OfflineSessionTokenCard } from './auth/OfflineSessionTokenCard';
 
 export interface SCR_OFF_01Props {
@@ -72,11 +65,11 @@ export const SCR_OFF_01_오프라인동기화: React.FC<SCR_OFF_01Props> = ({
     const handleSessionChange = () => {
       setCachedSession(offlineRepository.getSession());
     };
-    window.addEventListener(OFFLINE_QUEUE_CHANGED_EVENT, handleQueueChange);
-    window.addEventListener(OFFLINE_SESSION_CHANGED_EVENT, handleSessionChange);
+    const unsubQueue = offlineRepository.subscribeQueueChange(handleQueueChange);
+    const unsubSession = offlineRepository.subscribeSessionChange(handleSessionChange);
     return () => {
-      window.removeEventListener(OFFLINE_QUEUE_CHANGED_EVENT, handleQueueChange);
-      window.removeEventListener(OFFLINE_SESSION_CHANGED_EVENT, handleSessionChange);
+      unsubQueue();
+      unsubSession();
     };
   }, []);
 

@@ -1,65 +1,161 @@
 // ============================================================================
 // src/services/repositories/preferencesRepository.ts
-// 사용자 설정·계좌·시스템 거버넌스 풀 통합 Repository 추상화
-// - 화면/컴포넌트가 localStorage 목업 풀을 직접 참조하지 않고 단일 계약으로 접근
+// 사용자 설정·계좌·시스템 거버넌스 통합 Repository 추상화 (DI 포트 경유)
+// - WP-02: src/sample/data/* 및 src/sample/screen/* 직접 import 0건 달성
 // ============================================================================
 
-import {
+import type {
   CarPreferencesState,
   CommonServicePreferences,
+  DisplaySettings,
   OfflineSyncPreferences,
-  loadCarPreferences,
-  saveCarPreferences,
-  loadDayDisplaySettings,
-  saveDayDisplaySettings,
-  loadOfflineSyncPreferences,
-  saveOfflineSyncPreferences,
-  loadCommonServicePreferences,
-  saveCommonServicePreferences,
-  loadRoutineExtendedPreferences,
-  saveRoutineExtendedPreferences,
   RoutineExtendedPreferences,
-} from '../../sample/data/servicePreferencesPool';
-import {
-  UserBankAccount,
-  loadUserBankAccounts,
-  saveUserBankAccounts,
-} from '../../sample/data/accountStorePool';
-import {
   SystemAuthSecurityConfig,
   SystemNotificationMatrix,
   SystemRetentionPolicy,
-  loadAuthSecurityConfig,
-  loadNotificationMatrix,
-  loadRetentionPolicy,
-} from '../../sample/data/systemGovernancePool';
-import { DisplaySettings } from '../../sample/screen/day/types';
+  UserBankAccount,
+} from '../../contracts';
+import type { IPreferencesPort } from '../ports';
+
+const DEFAULT_PREFERENCES_FALLBACK: IPreferencesPort = {
+  getCarPreferences: () => ({
+    vehicles: [],
+    settings: {
+      sync_to_day_targets: ['INSURANCE', 'LEGAL_INSPECTION'],
+      auto_reconcile_duplicates: true,
+      privacy_mask_plate_number: true,
+    },
+    maintenancePresets: [],
+  }),
+  saveCarPreferences: () => {},
+  getDayDisplaySettings: () => ({
+    masterLedger: true,
+    masterDuty: true,
+    masterGoal: true,
+    masterRoutine: true,
+    masterDiary: true,
+    itemBilling: true,
+    itemFixedExpense: true,
+    itemSalary: true,
+    itemMyDuty: true,
+    itemAllDuty: true,
+    itemSubstitute: true,
+    itemGoalDeadline: true,
+    itemGoalMilestone: true,
+    itemRoutineMedicine: true,
+    itemRoutineTax: true,
+    pastYearsCount: 3,
+    collectImages: true,
+    collectAudio: true,
+    collectDocs: true,
+    panelPosition: 'RIGHT',
+    isHistoryVisible: true,
+    isHistoryContentCollapsed: false,
+  }),
+  saveDayDisplaySettings: () => {},
+  getRoutineExtendedPreferences: () => ({
+    defaultBriefingTime: '08:30',
+    streakGraceDays: 0,
+    mvnoDefaultMaxLines: 5,
+    taxReminderDaysBefore: 3,
+  }),
+  saveRoutineExtendedPreferences: () => {},
+  getOfflineSyncPreferences: () => ({
+    autoSyncIntervalSec: 30,
+    defaultConflictPolicy: 'MANUAL_CONFIRM',
+  }),
+  saveOfflineSyncPreferences: () => {},
+  getCommonServicePreferences: () => ({
+    defaultLedgerId: 'led-1',
+    expenseCategoryOrder: [],
+    mypageQuickAccountCopy: true,
+    mypageProfileVisibility: 'PUBLIC_GROUP',
+    notifyCar: true,
+    notifyDay: true,
+    notifyRoutine: true,
+  }),
+  saveCommonServicePreferences: () => {},
+  getUserBankAccounts: () => [],
+  saveUserBankAccounts: () => {},
+  getAuthSecurityConfig: () => ({
+    enableSocialLogin: true,
+    providers: { kakao: true, naver: true, google: true },
+    enable2FA: false,
+    requireEmailVerification: true,
+    passwordPolicy: { minLength: 8, requireSpecialChar: true, expireDays: 90 },
+  }),
+  getNotificationMatrix: () => ({
+    requireVerifiedEmailOnly: true,
+    ledgerMemberRegistered: true,
+    ledgerRecurringExpense: true,
+    dutyWatchEvent: true,
+    dutyScheduleReminder: true,
+    dutyActionRequest: true,
+    dutyInviteAccepted: true,
+    goalWatchEvent: true,
+    goalScheduleReminder: true,
+    goalCheerMessage: true,
+    goalInviteAccepted: true,
+    moneySettleProcessed: true,
+    moneySupportProcessed: true,
+    moneyRewardProcessed: true,
+    carInsuranceExpiry: true,
+    carLegalInspection: true,
+    carConsumableDue: true,
+    dayScheduleReminder: true,
+    dayPastYearBriefing: true,
+    routineMedicineReminder: true,
+    routineMvnoDue: true,
+    routineTaxDeadline: true,
+    routineCardSettlement: true,
+  }),
+  getRetentionPolicy: () => ({
+    orphanTtlDays: 90,
+    archiveTierDays: 30,
+    autoPurgeOrphan: true,
+    streamCachePolicy: 'INSTANT',
+  }),
+};
+
+let activePreferencesPort: IPreferencesPort = DEFAULT_PREFERENCES_FALLBACK;
+
+/** [DI 포트 등록] 설정·계좌·거버넌스 저장소 어댑터 주입 */
+export function configurePreferencesPort(port: IPreferencesPort): void {
+  activePreferencesPort = port;
+}
 
 export const preferencesRepository = {
-  getCarPreferences: (): CarPreferencesState => loadCarPreferences(),
-  saveCarPreferences: (next: CarPreferencesState): void => saveCarPreferences(next),
+  getCarPreferences: (): CarPreferencesState => activePreferencesPort.getCarPreferences(),
+  saveCarPreferences: (next: CarPreferencesState): void =>
+    activePreferencesPort.saveCarPreferences(next),
 
-  getDayDisplaySettings: (): DisplaySettings => loadDayDisplaySettings(),
-  saveDayDisplaySettings: (next: DisplaySettings): void => saveDayDisplaySettings(next),
+  getDayDisplaySettings: (): DisplaySettings => activePreferencesPort.getDayDisplaySettings(),
+  saveDayDisplaySettings: (next: DisplaySettings): void =>
+    activePreferencesPort.saveDayDisplaySettings(next),
 
   getRoutineExtendedPreferences: (): RoutineExtendedPreferences =>
-    loadRoutineExtendedPreferences(),
+    activePreferencesPort.getRoutineExtendedPreferences(),
   saveRoutineExtendedPreferences: (next: RoutineExtendedPreferences): void =>
-    saveRoutineExtendedPreferences(next),
+    activePreferencesPort.saveRoutineExtendedPreferences(next),
 
-  getOfflineSyncPreferences: (): OfflineSyncPreferences => loadOfflineSyncPreferences(),
+  getOfflineSyncPreferences: (): OfflineSyncPreferences =>
+    activePreferencesPort.getOfflineSyncPreferences(),
   saveOfflineSyncPreferences: (next: OfflineSyncPreferences): void =>
-    saveOfflineSyncPreferences(next),
+    activePreferencesPort.saveOfflineSyncPreferences(next),
 
-  getCommonServicePreferences: (): CommonServicePreferences => loadCommonServicePreferences(),
+  getCommonServicePreferences: (): CommonServicePreferences =>
+    activePreferencesPort.getCommonServicePreferences(),
   saveCommonServicePreferences: (next: CommonServicePreferences): void =>
-    saveCommonServicePreferences(next),
+    activePreferencesPort.saveCommonServicePreferences(next),
 
-  getUserBankAccounts: (userId?: string): UserBankAccount[] => loadUserBankAccounts(userId),
+  getUserBankAccounts: (userId?: string): UserBankAccount[] =>
+    activePreferencesPort.getUserBankAccounts(userId),
   saveUserBankAccounts: (accounts: UserBankAccount[], userId?: string): void =>
-    saveUserBankAccounts(accounts, userId),
+    activePreferencesPort.saveUserBankAccounts(accounts, userId),
 
-  getAuthSecurityConfig: (): SystemAuthSecurityConfig => loadAuthSecurityConfig(),
-  getNotificationMatrix: (): SystemNotificationMatrix => loadNotificationMatrix(),
-  getRetentionPolicy: (): SystemRetentionPolicy => loadRetentionPolicy(),
+  getAuthSecurityConfig: (): SystemAuthSecurityConfig =>
+    activePreferencesPort.getAuthSecurityConfig(),
+  getNotificationMatrix: (): SystemNotificationMatrix =>
+    activePreferencesPort.getNotificationMatrix(),
+  getRetentionPolicy: (): SystemRetentionPolicy => activePreferencesPort.getRetentionPolicy(),
 };
