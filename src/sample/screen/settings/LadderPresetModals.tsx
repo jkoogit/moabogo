@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { CheckSquare, Square } from 'lucide-react';
-import {
+import type {
+  LadderGoalPreset,
   StorePreset,
   UserLadderPreset,
-  LadderGoalPreset,
-} from '../../data/systemStorePool';
-import { INITIAL_GOAL_LIST } from '../../data/goal-mock-data';
-import { INITIAL_DUTIES } from '../../dutyStore';
+} from '../../../contracts';
+import { useRepositories } from '../../../app/RepositoryContext';
+import { dutyRepository, goalRepository } from '../../../services';
 
 /* =========================================================================
    1. 기초 사다리 프리셋 다중 선택 가져오기 모달
@@ -229,6 +229,9 @@ export const LadderManualModal: React.FC<LadderManualModalProps> = ({
     ]
   );
 
+  const { dataSourceMode } = useRepositories();
+  const availableGoals = goalRepository.listGoals({ mode: dataSourceMode });
+  const availableDuties = dutyRepository.listDuties({ mode: dataSourceMode });
   const selectedStoreObj = availableStores.find((s) => s.id === storeId);
 
   const handleSourceTypeChange = (newType: 'DIRECT' | 'GOAL' | 'DUTY') => {
@@ -239,18 +242,18 @@ export const LadderManualModal: React.FC<LadderManualModalProps> = ({
       setOriginalMemberCount(undefined);
       setOriginalMembers(undefined);
     } else if (newType === 'GOAL') {
-      if (INITIAL_GOAL_LIST.length > 0) {
-        applyGoalSource(INITIAL_GOAL_LIST[0].id);
+      if (availableGoals.length > 0) {
+        applyGoalSource(availableGoals[0].id);
       }
     } else if (newType === 'DUTY') {
-      if (INITIAL_DUTIES.length > 0) {
-        applyDutySource(INITIAL_DUTIES[0].duty_id);
+      if (availableDuties.length > 0) {
+        applyDutySource(availableDuties[0].duty_id);
       }
     }
   };
 
   const applyGoalSource = (targetGoalId: string) => {
-    const goal = INITIAL_GOAL_LIST.find((g) => g.id === targetGoalId);
+    const goal = availableGoals.find((g) => g.id === targetGoalId);
     if (!goal) return;
     setSourceId(goal.id);
     setSourceName(goal.title);
@@ -289,7 +292,7 @@ export const LadderManualModal: React.FC<LadderManualModalProps> = ({
   };
 
   const applyDutySource = (targetDutyId: string) => {
-    const duty = INITIAL_DUTIES.find((d) => d.duty_id === targetDutyId);
+    const duty = availableDuties.find((d) => d.duty_id === targetDutyId);
     if (!duty) return;
     setSourceId(duty.duty_id);
     setSourceName(duty.duty_title);
@@ -593,7 +596,7 @@ export const LadderManualModal: React.FC<LadderManualModalProps> = ({
                   onChange={(e) => applyGoalSource(e.target.value)}
                   className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 text-xs focus:outline-none"
                 >
-                  {INITIAL_GOAL_LIST.map((g) => (
+                  {availableGoals.map((g) => (
                     <option key={g.id} value={g.id}>
                       {g.title} ({g.companions.length}명 참여 •{' '}
                       {g.companions.map((c) => c.name).join(', ')})
@@ -613,7 +616,7 @@ export const LadderManualModal: React.FC<LadderManualModalProps> = ({
                   onChange={(e) => applyDutySource(e.target.value)}
                   className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-zinc-100 text-xs focus:outline-none"
                 >
-                  {INITIAL_DUTIES.map((d) => (
+                  {availableDuties.map((d) => (
                     <option key={d.duty_id} value={d.duty_id}>
                       {d.duty_title} ({d.participants.length}명 담당 •{' '}
                       {d.participants.map((p) => p.name).join(', ')})

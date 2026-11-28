@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { X, Check, Sparkles, Store, ChevronRight, Copy, Camera, Download, Trophy } from 'lucide-react';
 import { TARGET_ICONS, GoalPresetItem, Participant } from '../types';
 import { ArrivalPopupData, LadderGoal, LadderResultMap } from './types';
-import { StorePreset, StoreMenuItem, SYSTEM_STORE_POOL, getSystemStorePool } from '../../../sample/data/systemStorePool';
+import type { StoreMenuItem, StorePreset } from '../../../contracts';
+import { gamePresetRepository } from '../../../services';
 import { getStoreMenuEmoji } from './ladderEngine';
 
 export interface LadderGoalModalProps {
@@ -382,7 +383,7 @@ export const StoreMenuSelectModal: React.FC<StoreMenuSelectModalProps> = ({
               {!selectedStore && <Check className="w-4 h-4 text-indigo-600" />}
             </button>
 
-            {getSystemStorePool().map((store: StorePreset) => {
+            {gamePresetRepository.getSystemStorePool().map((store: StorePreset) => {
               const isSelected = selectedStore?.id === store.id;
               return (
                 <button

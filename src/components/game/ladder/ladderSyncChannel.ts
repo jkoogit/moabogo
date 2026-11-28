@@ -1,5 +1,5 @@
 import { Participant } from '../types';
-import { StorePreset } from '../../../sample/data/systemStorePool';
+import type { StorePreset } from '../../../contracts';
 import { LadderRung, LadderGoal, LadderResultMap, LadderResultItem, LadderRevealedGoalCols } from './types';
 
 export interface LadderSyncState {

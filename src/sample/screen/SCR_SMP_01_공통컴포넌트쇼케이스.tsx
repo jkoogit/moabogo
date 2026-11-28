@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import UI_TOKENS_METADATA from '../data/ui-tokens-metadata.json';
+import UI_TOKENS_METADATA from '../../shared/config/ui-tokens-metadata.json';
 import {
   ElmTyp01,
   ElmInp01,

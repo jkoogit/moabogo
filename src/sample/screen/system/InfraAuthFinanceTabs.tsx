@@ -9,17 +9,12 @@ import {
   Coins,
   Save,
 } from 'lucide-react';
-import {
+import type {
   SystemAuthSecurityConfig,
-  SystemRetentionPolicy,
   SystemFinancialCompliance,
-  loadAuthSecurityConfig,
-  saveAuthSecurityConfig,
-  loadRetentionPolicy,
-  saveRetentionPolicy,
-  loadFinancialCompliance,
-  saveFinancialCompliance,
-} from '../../data/systemGovernancePool';
+  SystemRetentionPolicy,
+} from '../../../contracts';
+import { governanceRepository } from '../../../services';
 import { RetentionPolicyPanel } from './RetentionPolicyPanel';
 
 interface SystemTabProps {
@@ -31,11 +26,11 @@ interface SystemTabProps {
    ========================================================================= */
 export const InfraSettingsTab: React.FC<SystemTabProps> = ({ onToast }) => {
   const [retentionPolicy, setRetentionPolicy] = useState<SystemRetentionPolicy>(() =>
-    loadRetentionPolicy()
+    governanceRepository.getRetentionPolicy()
   );
 
   const handleSaveRetentionPolicy = () => {
-    saveRetentionPolicy(retentionPolicy);
+    governanceRepository.saveRetentionPolicy(retentionPolicy);
     onToast('스토리지 및 미아데이터 수명주기 정책이 저장되었습니다.');
   };
 
@@ -137,11 +132,11 @@ export const InfraSettingsTab: React.FC<SystemTabProps> = ({ onToast }) => {
    ========================================================================= */
 export const AuthSecurityTab: React.FC<SystemTabProps> = ({ onToast }) => {
   const [authSec, setAuthSec] = useState<SystemAuthSecurityConfig>(() =>
-    loadAuthSecurityConfig()
+    governanceRepository.getAuthSecurityConfig()
   );
 
   const handleSaveAuthSec = () => {
-    saveAuthSecurityConfig(authSec);
+    governanceRepository.saveAuthSecurityConfig(authSec);
     onToast('로그인 인증 및 보안 설정이 저장되었습니다.');
   };
 
@@ -304,11 +299,11 @@ export const AuthSecurityTab: React.FC<SystemTabProps> = ({ onToast }) => {
    ========================================================================= */
 export const FinanceComplianceTab: React.FC<SystemTabProps> = ({ onToast }) => {
   const [financeComp, setFinanceComp] = useState<SystemFinancialCompliance>(() =>
-    loadFinancialCompliance()
+    governanceRepository.getFinancialCompliance()
   );
 
   const handleSaveFinanceComp = () => {
-    saveFinancialCompliance(financeComp);
+    governanceRepository.saveFinancialCompliance(financeComp);
     onToast('금융 컴플라이언스 송금 통제 설정이 저장되었습니다.');
   };
 

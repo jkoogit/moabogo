@@ -2,7 +2,7 @@
 // SSOT: docs/04.데이터 / SCR-SET-01 & SCR-GNT-01 공유 데이터
 
 import { INITIAL_GOAL_LIST } from './goal-mock-data';
-import { INITIAL_DUTIES } from '../dutyStore';
+import { dutyRepository } from '../../services';
 
 export type StoreCategoryType = 'CAFE' | 'LUNCH' | 'DINNER' | 'DESSERT' | 'SNACK' | 'CUSTOM';
 
@@ -791,7 +791,7 @@ export function checkPresetSourceSyncStatus(
   }
 
   if (preset.sourceType === 'DUTY') {
-    const duty = INITIAL_DUTIES.find((d) => d.duty_id === preset.sourceId);
+    const duty = dutyRepository.listDuties().find((d) => d.duty_id === preset.sourceId);
     if (!duty) {
       return { hasChanged: false, currentCount: originalCount, originalCount, sourceTitle: preset.sourceName || '', currentMembers: [] };
     }

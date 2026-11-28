@@ -12,29 +12,24 @@ import {
   Copy,
 } from 'lucide-react';
 import { ElmInp01, ElmSel01, ElmTre02, TreeNodeItem } from '../../elements/Tokens';
-import {
-  ExternalTransactionAccount,
+import type {
   AccountServiceType,
-  SERVICE_PURPOSE_LABELS,
-  loadAccountTreeNodes,
-  loadExternalAccounts,
+  ExternalTransactionAccount,
+} from '../../../contracts';
+import { preferencesRepository } from '../../../services';
+import {
   attachCountsToTree,
-  addTreeNode,
-  updateTreeNode,
-  deleteTreeNode,
-  moveTreeNode,
-  addExternalAccount,
-  updateExternalAccount,
-  deleteExternalAccount,
-  searchExternalAccounts,
   maskExternalAccountNo,
-} from '../../data/externalAccountStorePool';
+  SERVICE_PURPOSE_LABELS,
+} from '../../../shared/lib/preferencesDefaults';
 
 export const ExternalAccountTab: React.FC = () => {
   const [extAccounts, setExtAccounts] = useState<ExternalTransactionAccount[]>(() =>
-    loadExternalAccounts()
+    preferencesRepository.getExternalAccounts()
   );
-  const [rawTreeNodes, setRawTreeNodes] = useState<TreeNodeItem[]>(() => loadAccountTreeNodes());
+  const [rawTreeNodes, setRawTreeNodes] = useState<TreeNodeItem[]>(() =>
+    preferencesRepository.getExternalAccountTreeNodes()
+  );
   const extTreeNodes = attachCountsToTree(rawTreeNodes, extAccounts);
   const [selectedTreeNodeId, setSelectedTreeNodeId] = useState<string>('root');
   const [isTreeCollapsed, setIsTreeCollapsed] = useState<boolean>(false);
@@ -87,19 +82,19 @@ export const ExternalAccountTab: React.FC = () => {
 
   // 트리 노드 CRUD 및 이동 핸들러
   const handleAddTreeNode = (parentId: string, name: string) => {
-    addTreeNode(parentId, name);
-    setRawTreeNodes(loadAccountTreeNodes());
+    preferencesRepository.addExternalTreeNode(parentId, name);
+    setRawTreeNodes(preferencesRepository.getExternalAccountTreeNodes());
   };
 
   const handleUpdateTreeNode = (nodeId: string, newName: string) => {
-    updateTreeNode(nodeId, newName);
-    setRawTreeNodes(loadAccountTreeNodes());
+    preferencesRepository.updateExternalTreeNode(nodeId, newName);
+    setRawTreeNodes(preferencesRepository.getExternalAccountTreeNodes());
   };
 
   const handleDeleteTreeNode = (nodeId: string) => {
-    const res = deleteTreeNode(nodeId);
+    const res = preferencesRepository.deleteExternalTreeNode(nodeId);
     if (res.success) {
-      setRawTreeNodes(loadAccountTreeNodes());
+      setRawTreeNodes(preferencesRepository.getExternalAccountTreeNodes());
       if (selectedTreeNodeId === nodeId) setSelectedTreeNodeId('root');
     }
     return res;
@@ -110,8 +105,8 @@ export const ExternalAccountTab: React.FC = () => {
     targetId: string,
     position: 'inside' | 'before' | 'after'
   ) => {
-    moveTreeNode(draggedId, targetId, position);
-    setRawTreeNodes(loadAccountTreeNodes());
+    preferencesRepository.moveExternalTreeNode(draggedId, targetId, position);
+    setRawTreeNodes(preferencesRepository.getExternalAccountTreeNodes());
   };
 
   // 계좌 CRUD
@@ -161,12 +156,12 @@ export const ExternalAccountTab: React.FC = () => {
           disabledServices: formExtDisabledServices,
           memo: formExtMemo.trim(),
         };
-        updateExternalAccount(updated);
-        setExtAccounts(loadExternalAccounts());
+        preferencesRepository.updateExternalAccount(updated);
+        setExtAccounts(preferencesRepository.getExternalAccounts());
         showToast('✓ 거래계좌 정보가 수정되었습니다.');
       }
     } else {
-      addExternalAccount({
+      preferencesRepository.addExternalAccount({
         folderId: formExtFolderId,
         accountHolder: formExtAccountHolder.trim(),
         bankName: formExtBankName.trim(),
@@ -177,7 +172,7 @@ export const ExternalAccountTab: React.FC = () => {
         disabledServices: formExtDisabledServices,
         memo: formExtMemo.trim(),
       });
-      setExtAccounts(loadExternalAccounts());
+      setExtAccounts(preferencesRepository.getExternalAccounts());
       showToast('✓ 새 거래계좌가 등록되었습니다.');
     }
     setIsExtModalOpen(false);
@@ -185,13 +180,13 @@ export const ExternalAccountTab: React.FC = () => {
 
   const handleDeleteExtAccount = (id: string) => {
     if (window.confirm('이 거래계좌를 삭제하시겠습니까?')) {
-      deleteExternalAccount(id);
-      setExtAccounts(loadExternalAccounts());
+      preferencesRepository.deleteExternalAccount(id);
+      setExtAccounts(preferencesRepository.getExternalAccounts());
       showToast('거래계좌가 삭제되었습니다.');
     }
   };
 
-  const filtered = searchExternalAccounts(searchExtQuery, selectedTreeNodeId);
+  const filtered = preferencesRepository.searchExternalAccounts(searchExtQuery, selectedTreeNodeId);
 
   const renderCardGridView = () => (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">

@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { Bell, ShieldCheck, KeyRound, Eye, EyeOff } from 'lucide-react';
 import { ElmInp01, ElmChk01 } from '../../elements/Tokens';
-import { SystemNotificationMatrix } from '../../data/systemGovernancePool';
-import { CommonServicePreferences } from '../../data/servicePreferencesPool';
+import type { CommonServicePreferences, SystemNotificationMatrix } from '../../../contracts';
 
 /* ============================================================================
    1. 알림 설정 탭

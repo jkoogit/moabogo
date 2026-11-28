@@ -3,47 +3,65 @@
 // 모아루틴(SCR-ROU-01) 도메인 타입, 5단계 긴급도 FSM 및 PII 마스킹 유틸리티
 // ============================================================================
 
-import {
+import type {
+  BaseRoutineItem,
+  CardSettlementRoutine,
+  CardStatementItem,
+  MedicineDrugItem,
+  MedicineRoutine,
+  MedicineSlotLabel,
+  MedicineTimeSlot,
+  MvnoChecklistStep,
+  MvnoLineMode,
+  MvnoOcrCaptureStep,
+  MvnoOcrStepKey,
+  MvnoRoundGroup,
+  MvnoRoundLineEntry,
+  MvnoRoundLineStatus,
+  MvnoRoutine,
   OcrFieldReviewMap,
   OcrReviewState,
   RoutineAttachmentItem,
+  RoutineCategory,
+  RoutineFilterCategory,
+  RoutineItem,
   RoutineUploadedFile,
-} from '../../shared/routineOcrFields';
+  RoutineUrgencyState,
+  RoutineViewMode,
+  TaxClientItem,
+  TaxInvoiceRoutine,
+  UrgencyFSMResult,
+} from '../../../contracts';
 
-export type { OcrFieldReviewMap, OcrReviewState, RoutineAttachmentItem, RoutineUploadedFile };
-
-export type RoutineCategory =
-  | 'HEALTH_MEDICINE'
-  | 'LIFE_PHONE'
-  | 'BIZ_TAX'
-  | 'FINANCE_CARD_SETTLE';
-
-export type RoutineFilterCategory = 'ALL' | RoutineCategory;
-
-export type RoutineViewMode = 'CARD' | 'LIST';
-
-/**
- * 5단계 루틴 긴급도 유한 상태 머신 (RoutineUrgencyFSM)
- * - NORMAL   : D-31 이상 여유
- * - NOTICE   : D-15 ~ D-30 사전 인지
- * - IMMINENT : D-5 ~ D-14 임박
- * - URGENT   : D-0 ~ D-4 긴급 집행 필요
- * - OVERDUE  : 기한 초과 (D+N)
- */
-export type RoutineUrgencyState =
-  | 'NORMAL'
-  | 'NOTICE'
-  | 'IMMINENT'
-  | 'URGENT'
-  | 'OVERDUE';
-
-export interface UrgencyFSMResult {
-  state: RoutineUrgencyState;
-  dDay: number;
-  dDayText: string;
-  label: string;
-  toneClass: string;
-}
+export type {
+  BaseRoutineItem,
+  CardSettlementRoutine,
+  CardStatementItem,
+  MedicineDrugItem,
+  MedicineRoutine,
+  MedicineSlotLabel,
+  MedicineTimeSlot,
+  MvnoChecklistStep,
+  MvnoLineMode,
+  MvnoOcrCaptureStep,
+  MvnoOcrStepKey,
+  MvnoRoundGroup,
+  MvnoRoundLineEntry,
+  MvnoRoundLineStatus,
+  MvnoRoutine,
+  OcrFieldReviewMap,
+  OcrReviewState,
+  RoutineAttachmentItem,
+  RoutineCategory,
+  RoutineFilterCategory,
+  RoutineItem,
+  RoutineUploadedFile,
+  RoutineUrgencyState,
+  RoutineViewMode,
+  TaxClientItem,
+  TaxInvoiceRoutine,
+  UrgencyFSMResult,
+};
 
 export const ROUTINE_CATEGORY_META: Record<
   RoutineCategory,
@@ -161,217 +179,7 @@ export {
   maskUsimSerial,
 } from '../../shared/securityGuards';
 
-// ============================================================================
-// 4대 루틴 개별 엔티티 정의
-// ============================================================================
-
-export interface BaseRoutineItem {
-  id: string;
-  category: RoutineCategory;
-  title: string;
-  subtitle: string;
-  isActive: boolean;
-  streakDays: number;
-  updatedAt: string;
-  attachments?: RoutineAttachmentItem[];
-  ocrReviewMap?: OcrFieldReviewMap;
-}
-
-export type MedicineSlotLabel = '아침' | '점심' | '저녁' | '취침전';
-
-export interface MedicineDrugItem {
-  drugId: string;
-  drugName: string; // 예: "케이캡정 50mg"
-  effectCategory: string; // 예: "위식도역류질환약"
-  dosePerTake: number; // 1회 투약량 (1, 2...)
-  dailyFrequency: number; // 1일 횟수 (2, 3, 4...)
-  prescribedDays: number; // 투약일수 (14일)
-  totalQty: number; // 최초 총 수량 (투약량*횟수*일수)
-  remainingQty: number; // 잔여 수량
-  unitLabel: '정' | '캡슐' | '포';
-  slotLabels: MedicineSlotLabel[]; // 아침/점심/저녁/취침전 조합
-  storageNote?: string; // 실온보관 / 차광보관
-  cautionTags?: string[]; // 예: ["카페인X", "졸림주의"]
-  ocrReview?: OcrReviewState;
-}
-
-export interface MedicineTimeSlot {
-  slotId: string;
-  label: MedicineSlotLabel;
-  scheduledTime: string; // e.g., "08:30"
-  timingRule: string; // e.g., "식직후 / 취침전 30분"
-  pillsPerDose: number; // 해당 시점 총 복용 알약 수
-  taken: boolean;
-  takenAt?: string;
-}
-
-export interface MedicineRoutine extends BaseRoutineItem {
-  category: 'HEALTH_MEDICINE';
-  hospitalOrBrand: string; // 발행기관 (예: 구의베스트내과의원)
-  pharmacyName?: string; // 조제약국 (예: 산들약국)
-  prescribedDate: string; // 조제일자 (예: 2026-11-05)
-  completionDate?: string; // 복용완료예정일 (예: 2026-11-19)
-  prescribedDays?: number; // 투약일수 (예: 14)
-  receiptTotalAmount?: number; // 총수납금액 (예: 32,300원)
-  hasPrescriptionOcr: boolean;
-  ocrSummaryText: string;
-  totalPills: number;
-  remainingPills: number;
-  drugs: MedicineDrugItem[];
-  slots: MedicineTimeSlot[];
-}
-
-export interface MvnoChecklistStep {
-  stepId: string;
-  label: string;
-  done: boolean;
-}
-
-export type MvnoOcrStepKey = 'STEP_1_PLAN' | 'STEP_2_APPLY' | 'STEP_3_USIM' | 'STEP_4_OPEN';
-
-export interface MvnoOcrCaptureStep {
-  stepKey: MvnoOcrStepKey;
-  stepNo: 1 | 2 | 3 | 4;
-  label: string;
-  captureHint: string;
-  captured: boolean;
-  capturedAt?: string;
-  extractedSummary?: string;
-  ocrReview?: OcrReviewState;
-}
-
-export type MvnoLineMode = 'MNP_PROMO' | 'LONG_TERM_CONTRACT';
-export type MvnoRoundLineStatus = 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED' | 'SKIPPED' | 'MAINTAINED';
-
-export interface MvnoRoundLineEntry {
-  lineId: string;
-  ownerName: string; // 본인, 배우자, 어머니 등 (1인 다번호 허용)
-  lineAlias: string; // e.g. "본인 메인", "본인 업무용"
-  phoneNumberMasked: string;
-  lineMode: MvnoLineMode; // 단기 번호이동 vs 장기 약정 점검용
-  roundStatus: MvnoRoundLineStatus;
-  skipReason?: string; // 차수 생략 시 사유
-  networkType: 'SKT망' | 'KT망' | 'LGU+망';
-  carrierName: string;
-  planName: string;
-  dataCallSpec: string;
-  promoMonthlyFee: number;
-  normalMonthlyFee: number;
-  promoMonths: number;
-  openedDate: string;
-  mnpRestrictionEndDate: string;
-  promoEndDate: string;
-  penaltyFreeDate?: string;
-  // 장기 약정 정보 (lineMode === 'LONG_TERM_CONTRACT')
-  contractInfo?: {
-    contractType: 'SELECTIVE_DISCOUNT' | 'DEVICE_SUBSIDY';
-    contractMonths: number; // e.g. 24
-    contractStartDate: string;
-    contractEndDate: string;
-    bundleMemo?: string;
-  };
-  // USIM / eSIM 관리
-  usimType: 'USIM' | 'eSIM';
-  usimSerialMasked?: string; // 실물 USIM 유심번호 (마스킹 저장)
-  autoPayMethod: string;
-  benefitMemo?: string;
-  ocrCaptureSteps?: MvnoOcrCaptureStep[];
-  checklist?: MvnoChecklistStep[];
-}
-
-export interface MvnoRoundGroup {
-  roundId: string; // "2026-R2"
-  year: number; // 2026
-  roundNo: number; // 2 (표시: "2026-2차")
-  maxLineCount: number; // 차수 관리 최대 회선 정원 (e.g. 5)
-  lines: MvnoRoundLineEntry[];
-}
-
-export interface MvnoRoutine extends BaseRoutineItem {
-  category: 'LIFE_PHONE';
-  lineOwner: string;
-  phoneNumberMasked: string;
-  networkType: 'SKT망' | 'KT망' | 'LGU+망';
-  carrierName: string;
-  planName: string;
-  dataCallSpec: string;
-  promoMonthlyFee: number;
-  normalMonthlyFee: number;
-  promoMonths: number;
-  openedDate: string;
-  mnpRestrictionEndDate: string;
-  promoEndDate: string;
-  penaltyFreeDate: string;
-  usimType: 'USIM' | 'eSIM';
-  usimSerialMasked?: string;
-  autoPayMethod: string;
-  benefitMemo?: string;
-  recommendedCarrierHint: string;
-  ocrCaptureSteps: MvnoOcrCaptureStep[];
-  checklist: MvnoChecklistStep[];
-  // [0047] 다인·다회선 및 년도-차수 관리 확장
-  roundGroup?: MvnoRoundGroup;
-  activeLineId?: string;
-}
-
-export interface TaxClientItem {
-  clientId: string;
-  companyName: string;
-  bizNo: string;
-  representativeName?: string; // 성명(대표자)
-  email?: string;
-  writtenDate?: string; // 작성일자
-  itemName?: string; // 품목명 (예: 시스템개발용역료)
-  claimType?: '청구' | '영수';
-  supplyAmount: number;
-  vatAmount: number;
-  status: 'PENDING' | 'ISSUED';
-  issuedAt?: string;
-  ocrReview?: OcrReviewState;
-}
-
-export interface TaxInvoiceRoutine extends BaseRoutineItem {
-  category: 'BIZ_TAX';
-  targetYearMonth: string; // e.g. "2026-10"
-  deadlineDate: string; // e.g. "2026-11-10"
-  hometaxSyncReady: boolean;
-  clients: TaxClientItem[];
-}
-
-export interface CardStatementItem {
-  cardId: string;
-  cardName: string; // 예: 우리, 삼성, 농협, 현대, 국민, 비씨, 국민.보험, 우리.청약
-  itemCategory?: 'CARD' | 'FIXED'; // 카드대금 vs 고정정산(보험·청약·IRP)
-  targetBank: string; // 결제은행 (은행별 합산 분리 기준)
-  targetAccountNo: string;
-  paymentDay: number; // 결제일 (예: 23)
-  depositDate?: string; // 입금일 (예: 2026-11-13)
-  amount: number; // 결제금액
-  repaidAmount: number; // 상환금액 (남은결제금액 = amount - repaidAmount)
-  prepaidMemo?: string; // 선결제 메모
-  syncSource?: 'LEDGER' | 'OCR' | 'MANUAL';
-  status: 'PENDING' | 'TRANSFERRED';
-  transferredAt?: string;
-  ocrReview?: OcrReviewState;
-}
-
-export interface CardSettlementRoutine extends BaseRoutineItem {
-  category: 'FINANCE_CARD_SETTLE';
-  settlementYearMonth: string; // e.g. "2026-11"
-  dueDate: string; // 급여일/입금일 (예: 2026-11-13)
-  sourceBankName: string;
-  sourceAccountNo: string;
-  settlementMemo?: string; // 결제일 23일, 농협선결제 수수료 확인, 보험·청약 메모
-  isTransferredToLedger: boolean;
-  idempotencyKey?: string;
-  cards: CardStatementItem[];
-}
-
-export type RoutineItem =
-  | MedicineRoutine
-  | MvnoRoutine
-  | TaxInvoiceRoutine
-  | CardSettlementRoutine;
+// 루틴 세부 엔티티 타입은 src/contracts/routine.ts SSOT에서 통합 관리 및 상단 재노출
 
 export interface CreateRoutinePayload {
   category: RoutineCategory;

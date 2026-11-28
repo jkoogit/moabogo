@@ -3,26 +3,13 @@ import { Sparkles, ArrowUpRight } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { ElmTyp01, ElmSld03 } from '../elements/Tokens';
 import { DuplicateExpenseReconcileModal } from './car/DuplicateExpenseReconcileModal';
-import { INITIAL_DUPLICATE_CANDIDATES } from './car/carMockData';
-import {
-  loadFinancialCompliance,
-  loadNotificationMatrix,
-  loadSystemNotices,
-} from '../data/systemGovernancePool';
-import {
+import { useRepositories } from '../../app/RepositoryContext';
+import { carRepository, governanceRepository, preferencesRepository } from '../../services';
+import type {
   CarPreferencesState,
   CommonServicePreferences,
   OfflineSyncPreferences,
-  loadCarPreferences,
-  saveCarPreferences,
-  loadDayDisplaySettings,
-  saveDayDisplaySettings,
-  DAY_SETTINGS_UPDATED_EVENT,
-  loadOfflineSyncPreferences,
-  saveOfflineSyncPreferences,
-  loadCommonServicePreferences,
-  saveCommonServicePreferences,
-} from '../data/servicePreferencesPool';
+} from '../../contracts';
 import { DisplaySettings } from './day/types';
 import { CarSettingsPanel } from './settings/CarSettingsPanel';
 import { DaySettingsPanel } from './settings/DaySettingsPanel';
@@ -59,27 +46,39 @@ export const SCR_SET_01_사용자설정: React.FC = () => {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // 모아부릉·모아데이·오프라인·공통 SSOT 설정
-  const [carPrefs, setCarPrefs] = useState<CarPreferencesState>(() => loadCarPreferences());
-  const [daySettings, setDaySettings] = useState<DisplaySettings>(() => loadDayDisplaySettings());
+  const [carPrefs, setCarPrefs] = useState<CarPreferencesState>(() =>
+    preferencesRepository.getCarPreferences()
+  );
+  const [daySettings, setDaySettings] = useState<DisplaySettings>(() =>
+    preferencesRepository.getDayDisplaySettings()
+  );
   const [offlinePrefs, setOfflinePrefs] = useState<OfflineSyncPreferences>(() =>
-    loadOfflineSyncPreferences()
+    preferencesRepository.getOfflineSyncPreferences()
   );
   const [commonPrefs, setCommonPrefs] = useState<CommonServicePreferences>(() =>
-    loadCommonServicePreferences()
+    preferencesRepository.getCommonServicePreferences()
   );
   const [isCarReconcileModalOpen, setIsCarReconcileModalOpen] = useState(false);
-  const [duplicateCandidates, setDuplicateCandidates] = useState(INITIAL_DUPLICATE_CANDIDATES);
+  const { dataSourceMode } = useRepositories();
+  const [duplicateCandidates, setDuplicateCandidates] = useState(() =>
+    carRepository.listDuplicateCandidates({ mode: dataSourceMode })
+  );
 
-  // 시스템 전역 거버넌스 정책 연동 (SSOT: systemGovernancePool)
-  const [financialCompliance] = useState(() => loadFinancialCompliance());
-  const [sysNotifyMatrix] = useState(() => loadNotificationMatrix());
-  const [activeSystemNotices] = useState(() => loadSystemNotices().filter((n) => n.isEnabled));
+  // 시스템 전역 거버넌스 정책 연동 (DI: governanceRepository)
+  const [financialCompliance] = useState(() =>
+    governanceRepository.getFinancialCompliance({ mode: dataSourceMode })
+  );
+  const [sysNotifyMatrix] = useState(() =>
+    governanceRepository.getNotificationMatrix({ mode: dataSourceMode })
+  );
+  const [activeSystemNotices] = useState(() =>
+    governanceRepository.listSystemNotices({ mode: dataSourceMode }).filter((n) => n.isEnabled)
+  );
   const [showNoticeBanner, setShowNoticeBanner] = useState<boolean>(true);
 
   useEffect(() => {
-    const syncDay = () => setDaySettings(loadDayDisplaySettings());
-    window.addEventListener(DAY_SETTINGS_UPDATED_EVENT, syncDay);
-    return () => window.removeEventListener(DAY_SETTINGS_UPDATED_EVENT, syncDay);
+    const syncDay = () => setDaySettings(preferencesRepository.getDayDisplaySettings());
+    return preferencesRepository.subscribePreferencesUpdated('DAY', syncDay);
   }, []);
 
   const showQuickToast = (msg?: string) => {
@@ -91,13 +90,13 @@ export const SCR_SET_01_사용자설정: React.FC = () => {
 
   const handleUpdateCarPrefs = (next: CarPreferencesState) => {
     setCarPrefs(next);
-    saveCarPreferences(next);
+    preferencesRepository.saveCarPreferences(next);
   };
 
   const handleUpdateDaySettings = (patch: Partial<DisplaySettings>) => {
     setDaySettings((prev) => {
       const updated = { ...prev, ...patch };
-      saveDayDisplaySettings(updated);
+      preferencesRepository.saveDayDisplaySettings(updated);
       return updated;
     });
     showQuickToast();
@@ -105,12 +104,12 @@ export const SCR_SET_01_사용자설정: React.FC = () => {
 
   const handleUpdateOfflinePrefs = (next: OfflineSyncPreferences) => {
     setOfflinePrefs(next);
-    saveOfflineSyncPreferences(next);
+    preferencesRepository.saveOfflineSyncPreferences(next);
   };
 
   const handleUpdateCommonPrefs = (next: CommonServicePreferences) => {
     setCommonPrefs(next);
-    saveCommonServicePreferences(next);
+    preferencesRepository.saveCommonServicePreferences(next);
   };
 
   return (
@@ -185,11 +184,10 @@ export const SCR_SET_01_사용자설정: React.FC = () => {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`min-h-[44px] px-5 py-3 text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 shrink-0 cursor-pointer relative ${
-                    isActive
+                  className={`min-h-[44px] px-5 py-3 text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 shrink-0 cursor-pointer relative ${isActive
                       ? 'text-indigo-600 dark:text-indigo-400 font-extrabold'
                       : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
-                  }`}
+                    }`}
                 >
                   <span>{tab.label}</span>
                   {isActive && (
@@ -271,11 +269,11 @@ export const SCR_SET_01_사용자설정: React.FC = () => {
             prev.map((d) =>
               d.candidate_id === candidateId
                 ? {
-                    ...d,
-                    is_resolved: true,
-                    resolution_type: resolution,
-                    primary_entry_id: primaryEntryId,
-                  }
+                  ...d,
+                  is_resolved: true,
+                  resolution_type: resolution,
+                  primary_entry_id: primaryEntryId,
+                }
                 : d
             )
           );

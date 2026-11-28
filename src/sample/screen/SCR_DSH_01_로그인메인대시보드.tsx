@@ -57,31 +57,25 @@ import {
   Flame,
 } from 'lucide-react';
 import { NewLedgerModal } from '../../components/NewLedgerModal';
-import {
+import type {
   DashboardModuleId,
   DashboardPreset,
   ModuleConfig,
-  DEFAULT_MODULES,
-  STORAGE_KEY,
-  loadDashboardModules,
-  loadDashboardPreset,
-  saveDashboardModules,
-  saveDashboardPreset,
+  UserLadderPreset,
+  UserRoulettePreset,
+} from '../../contracts';
+import {
+  gamePresetRepository,
+  governanceRepository,
+  preferencesRepository,
+} from '../../services';
+import {
   applyDashboardPreset,
-} from '../data/dashboardConfigPool';
+  DASHBOARD_DEFAULT_MODULES,
+} from '../../shared/lib/preferencesDefaults';
 import { DayBentoCard, RoutineBentoCard, CarBentoCard } from './dashboard/BentoLifeServiceCards';
 import { MoneyBalanceBentoCard, MyPageBentoCard } from './dashboard/BentoFinanceProfileCards';
 import { DashboardCustomizeSheet } from './dashboard/DashboardCustomizeSheet';
-import {
-  loadUserPersonalLadderPresets,
-  loadUserPersonalRoulettePresets,
-  UserLadderPreset,
-  UserRoulettePreset,
-} from '../data/systemStorePool';
-import {
-  loadSystemLadderPresets,
-  loadSystemRoulettePresets,
-} from '../data/systemGovernancePool';
 
 // ============================================================================
 // Types & Module Identifiers (SSOT: dashboardConfigPool.ts 재노출)
@@ -186,24 +180,31 @@ export const SCR_DSH_01_로그인메인대시보드: React.FC<{
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === 'dark' || resolvedTheme === 'dawn';
 
-  // 1. 대시보드 개인화 모듈 및 프리셋 상태 (SSOT: dashboardConfigPool 실시간 동기화)
-  const [currentPreset, setCurrentPreset] = useState<DashboardPreset>(() => loadDashboardPreset());
-  const [modules, setModules] = useState<ModuleConfig[]>(() => loadDashboardModules());
+  // 1. 대시보드 개인화 모듈 및 프리셋 상태 (SSOT: preferencesRepository 실시간 동기화)
+  const [currentPreset, setCurrentPreset] = useState<DashboardPreset>(() =>
+    preferencesRepository.getDashboardPreset()
+  );
+  const [modules, setModules] = useState<ModuleConfig[]>(() =>
+    preferencesRepository.getDashboardModules()
+  );
 
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
   const [floatingToast, setFloatingToast] = useState<string | null>(null);
 
   useEffect(() => {
     const syncDashboardModules = () => {
-      setModules(loadDashboardModules());
-      setCurrentPreset(loadDashboardPreset());
+      setModules(preferencesRepository.getDashboardModules());
+      setCurrentPreset(preferencesRepository.getDashboardPreset());
     };
     const openCustomizeFromCommand = () => setIsCustomizeOpen(true);
 
-    window.addEventListener('moabogo_dashboard_config_updated', syncDashboardModules);
+    const unsubDash = preferencesRepository.subscribePreferencesUpdated(
+      'DASHBOARD',
+      syncDashboardModules
+    );
     window.addEventListener('moabogo_open_dashboard_customize', openCustomizeFromCommand);
     return () => {
-      window.removeEventListener('moabogo_dashboard_config_updated', syncDashboardModules);
+      unsubDash();
       window.removeEventListener('moabogo_open_dashboard_customize', openCustomizeFromCommand);
     };
   }, []);
@@ -435,17 +436,25 @@ export const SCR_DSH_01_로그인메인대시보드: React.FC<{
   const [savingsAmount, setSavingsAmount] = useState<number>(3100000);
 
   // 6. 게임·정산 로그인 맞춤 프리셋 상태 & 관리 모달 (개인화 스토리지 실시간 연동)
-  const [personalLadderList, setPersonalLadderList] = useState<UserLadderPreset[]>(() => loadUserPersonalLadderPresets());
-  const [personalRouletteList, setPersonalRouletteList] = useState<UserRoulettePreset[]>(() => loadUserPersonalRoulettePresets());
-  const [sysLadderRef, setSysLadderRef] = useState(() => loadSystemLadderPresets());
-  const [sysRouletteRef, setSysRouletteRef] = useState(() => loadSystemRoulettePresets());
+  const [personalLadderList, setPersonalLadderList] = useState<UserLadderPreset[]>(() =>
+    gamePresetRepository.getUserPersonalLadderPresets()
+  );
+  const [personalRouletteList, setPersonalRouletteList] = useState<UserRoulettePreset[]>(() =>
+    gamePresetRepository.getUserPersonalRoulettePresets()
+  );
+  const [sysLadderRef, setSysLadderRef] = useState(() =>
+    governanceRepository.listSystemLadderPresets()
+  );
+  const [sysRouletteRef, setSysRouletteRef] = useState(() =>
+    governanceRepository.listSystemRoulettePresets()
+  );
 
   useEffect(() => {
     const handleStorageUpdate = () => {
-      setPersonalLadderList(loadUserPersonalLadderPresets());
-      setPersonalRouletteList(loadUserPersonalRoulettePresets());
-      setSysLadderRef(loadSystemLadderPresets());
-      setSysRouletteRef(loadSystemRoulettePresets());
+      setPersonalLadderList(gamePresetRepository.getUserPersonalLadderPresets());
+      setPersonalRouletteList(gamePresetRepository.getUserPersonalRoulettePresets());
+      setSysLadderRef(governanceRepository.listSystemLadderPresets());
+      setSysRouletteRef(governanceRepository.listSystemRoulettePresets());
     };
     window.addEventListener('storage', handleStorageUpdate);
     return () => window.removeEventListener('storage', handleStorageUpdate);
@@ -962,10 +971,10 @@ export const SCR_DSH_01_로그인메인대시보드: React.FC<{
   // 프리셋 적용 (SSOT 동기화)
   const applyPreset = (preset: DashboardPreset) => {
     setCurrentPreset(preset);
-    saveDashboardPreset(preset);
+    preferencesRepository.saveDashboardPreset(preset);
     setModules((prev) => {
       const updated = applyDashboardPreset(preset, prev);
-      saveDashboardModules(updated);
+      preferencesRepository.saveDashboardModules(updated);
       return updated;
     });
     showToast(`✓ [${preset}] 대시보드 배치 프리셋이 적용되었습니다.`);
@@ -975,7 +984,7 @@ export const SCR_DSH_01_로그인메인대시보드: React.FC<{
   const toggleModule = (id: DashboardModuleId) => {
     setModules((prev) => {
       const updated = prev.map((m) => (m.id === id ? { ...m, enabled: !m.enabled } : m));
-      saveDashboardModules(updated);
+      preferencesRepository.saveDashboardModules(updated);
       return updated;
     });
   };
@@ -989,7 +998,7 @@ export const SCR_DSH_01_로그인메인대시보드: React.FC<{
       const temp = copy[idx];
       copy[idx] = copy[targetIdx];
       copy[targetIdx] = temp;
-      saveDashboardModules(copy);
+      preferencesRepository.saveDashboardModules(copy);
       return copy;
     });
   };
@@ -3027,22 +3036,20 @@ export const SCR_DSH_01_로그인메인대시보드: React.FC<{
         onToggleAll={(checked) => {
           setModules((prev) => {
             const updated = prev.map((m) => ({ ...m, enabled: checked }));
-            saveDashboardModules(updated);
+            preferencesRepository.saveDashboardModules(updated);
             return updated;
           });
         }}
         onMoveModule={moveModule}
         onResetDefault={() => {
-          setModules(DEFAULT_MODULES);
+          const resetModules = preferencesRepository.resetDashboardConfig();
+          setModules(resetModules.length > 0 ? resetModules : DASHBOARD_DEFAULT_MODULES);
           setCurrentPreset('DEFAULT');
-          localStorage.removeItem(STORAGE_KEY);
-          saveDashboardPreset('DEFAULT');
-          saveDashboardModules(DEFAULT_MODULES);
           setFloatingToast('대시보드 배치가 기본값으로 초기화되었습니다.');
         }}
         onSave={() => {
-          saveDashboardPreset(currentPreset);
-          saveDashboardModules(modules);
+          preferencesRepository.saveDashboardPreset(currentPreset);
+          preferencesRepository.saveDashboardModules(modules);
           setIsCustomizeOpen(false);
           setFloatingToast('✓ 대시보드 위젯 및 배치 설정이 영속 저장되었습니다.');
         }}

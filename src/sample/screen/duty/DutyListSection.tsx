@@ -5,8 +5,7 @@ import {
   Clock,
   CheckCircle2,
 } from 'lucide-react';
-import { MoaDuty } from '../../../types';
-import { DutyInvitation } from '../../dutyStore';
+import type { DutyInvitation, MoaDuty } from '../../../contracts';
 import { DutyManageTab } from './useMoaDutyManage';
 import { formatKoreanCycleDays, getRotationPolicyLabel } from './dutyUtils';
 

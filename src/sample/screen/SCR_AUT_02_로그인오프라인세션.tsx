@@ -33,6 +33,9 @@ export interface SCR_AUT_02_Props {
   onOpenOfflineViewer?: () => void;
 }
 
+const IS_DEV_MODE =
+  (import.meta as ImportMeta & { env?: { MODE?: string } }).env?.MODE !== 'production';
+
 export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> = ({
   onSuccessLogin,
   onGoSignup,
@@ -41,8 +44,8 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
   onToggleOffline,
   onOpenOfflineViewer,
 }) => {
-  const [email, setEmail] = useState('host_decoy_01@example.invalid');
-  const [password, setPassword] = useState('moabogo-decoy-2026');
+  const [email, setEmail] = useState(IS_DEV_MODE ? 'host_decoy_01@example.invalid' : '');
+  const [password, setPassword] = useState(IS_DEV_MODE ? 'moabogo-decoy-2026' : '');
   const [keepOfflineSession, setKeepOfflineSession] = useState(true);
 
   const [is2FAEnabled, setIs2FAEnabled] = useState(false);
@@ -110,7 +113,7 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
     if (keepOfflineSession) {
       const issued = offlineRepository.issueSession({
         email: targetEmail,
-        nickname: '가명_호스트01',
+        nickname: IS_DEV_MODE ? '가명_호스트01' : targetEmail.split('@')[0] || '사용자',
         provider,
       });
       setCachedSession(issued);
@@ -278,7 +281,7 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
           onReissueSession={() => {
             const issued = offlineRepository.issueSession({
               email,
-              nickname: '가명_호스트01',
+              nickname: IS_DEV_MODE ? '가명_호스트01' : email.split('@')[0] || '사용자',
               provider: 'EMAIL',
             });
             setCachedSession(issued);

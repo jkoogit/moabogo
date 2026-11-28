@@ -12,20 +12,16 @@ import {
 } from 'lucide-react';
 import { ThemeMode } from '../../../context/ThemeContext';
 import { ElmSld03 } from '../../elements/Tokens';
-import { INITIAL_ROUTINES } from '../routine/routineMockData';
+import type { CarPreferencesState, RoutineCategory } from '../../../contracts';
+import { useRepositories } from '../../../app/RepositoryContext';
+import { carRepository, preferencesRepository, routineRepository } from '../../../services';
+import { maskPlateNumber } from '../../../shared/lib/preferencesDefaults';
 import {
   loadRoutinePluginSettings,
   ROUTINE_PLUGIN_SETTINGS_EVENT,
   RoutinePluginSettings,
 } from '../routine/plugins/pluginSettings';
-import { ROUTINE_CATEGORY_META, RoutineCategory } from '../routine/types';
-import {
-  CAR_PREFS_UPDATED_EVENT,
-  loadCarPreferences,
-  maskPlateNumber,
-  CarPreferencesState,
-} from '../../data/servicePreferencesPool';
-import { INITIAL_MAINTENANCE_RULES } from '../car/carMockData';
+import { ROUTINE_CATEGORY_META } from '../routine/types';
 import { calculateMaintenanceFsm } from '../car/useMoaCar';
 import {
   BentoCardHeader,
@@ -219,6 +215,7 @@ export const RoutineBentoCard: React.FC<{
   onNavigate?: (screenId: string) => void;
   onNotify?: (msg: string) => void;
 }> = ({ resolvedTheme, orderStyle, onNavigate, onNotify }) => {
+  const { dataSourceMode } = useRepositories();
   const [isExpanded, setIsExpanded] = useState(true);
   const [pluginSettings, setPluginSettings] = useState<RoutinePluginSettings>(() =>
     loadRoutinePluginSettings()
@@ -233,10 +230,10 @@ export const RoutineBentoCard: React.FC<{
 
   const enabledRoutines = useMemo(
     () =>
-      INITIAL_ROUTINES.filter(
-        (r) => pluginSettings[r.category as RoutineCategory] ?? true
-      ),
-    [pluginSettings]
+      routineRepository
+        .listRoutines({ mode: dataSourceMode })
+        .filter((r) => pluginSettings[r.category as RoutineCategory] ?? true),
+    [dataSourceMode, pluginSettings]
   );
 
   const maxStreak = useMemo(
@@ -392,16 +389,17 @@ export const CarBentoCard: React.FC<{
   orderStyle: React.CSSProperties;
   onNavigate?: (screenId: string) => void;
 }> = ({ resolvedTheme, orderStyle, onNavigate }) => {
+  const { dataSourceMode } = useRepositories();
   const [isExpanded, setIsExpanded] = useState(true);
-  const [carPrefs, setCarPrefs] = useState<CarPreferencesState>(() => loadCarPreferences());
+  const [carPrefs, setCarPrefs] = useState<CarPreferencesState>(() =>
+    preferencesRepository.getCarPreferences()
+  );
 
   useEffect(() => {
-    const syncCar = (e?: Event) => {
-      const detail = (e as CustomEvent<CarPreferencesState> | undefined)?.detail || loadCarPreferences();
-      setCarPrefs(detail);
+    const syncCar = () => {
+      setCarPrefs(preferencesRepository.getCarPreferences());
     };
-    window.addEventListener(CAR_PREFS_UPDATED_EVENT, syncCar);
-    return () => window.removeEventListener(CAR_PREFS_UPDATED_EVENT, syncCar);
+    return preferencesRepository.subscribePreferencesUpdated('CAR', syncCar);
   }, []);
 
   const primaryVehicle = useMemo(
@@ -411,13 +409,15 @@ export const CarBentoCard: React.FC<{
 
   const topRules = useMemo(() => {
     if (!primaryVehicle) return [];
-    return INITIAL_MAINTENANCE_RULES.filter((r) => r.vehicle_id === primaryVehicle.vehicle_id && r.is_active)
+    return carRepository
+      .listMaintenanceRules({ mode: dataSourceMode })
+      .filter((r) => r.vehicle_id === primaryVehicle.vehicle_id && r.is_active)
       .slice(0, 3)
       .map((rule) => ({
         rule,
         fsm: calculateMaintenanceFsm(rule, primaryVehicle.current_odometer_km),
       }));
-  }, [primaryVehicle]);
+  }, [dataSourceMode, primaryVehicle]);
 
   return (
     <section

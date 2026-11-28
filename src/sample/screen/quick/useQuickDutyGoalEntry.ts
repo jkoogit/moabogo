@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { addOfflineQueueItem } from '../../data/offlineQueueStore';
+import { offlineRepository } from '../../../services';
 import {
   createIdempotencyKey,
   DutyEvaluationStatus,
@@ -96,7 +96,7 @@ export function useQuickDutyGoalEntry(
         : `[${activeGoal.label}] +${goalIncrementValue.toLocaleString()}${activeGoal.unit} 달성이 기록되었습니다.`;
 
     if (networkOffline) {
-      addOfflineQueueItem({
+      offlineRepository.enqueueItem({
         idempotencyKey,
         type: taskType === 'DUTY' ? 'DUTY_RECORD' : 'GOAL_RECORD',
         title: taskType === 'DUTY' ? activeDuty.label : activeGoal.label,

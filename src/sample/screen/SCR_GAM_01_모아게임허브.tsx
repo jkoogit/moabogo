@@ -30,15 +30,13 @@ import {
 } from '../../components/game/ladder/ladderEngine';
 import { LadderResultMap } from '../../components/game/ladder/types';
 import { formatRouletteResultText } from '../../components/game/roulette/rouletteEngine';
-import {
-  StorePreset,
-  getSystemStorePool,
-} from '../data/systemStorePool';
+import type { StorePreset } from '../../contracts';
+import { useRepositories } from '../../app/RepositoryContext';
+import { gamePresetRepository, offlineRepository } from '../../services';
 import {
   GOAL_CELEBRATION_PRESET_ITEMS,
   GOAL_PENALTY_PRESET_ITEMS,
-} from '../data/goal-mock-data';
-import { addOfflineQueueItem } from '../data/offlineQueueStore';
+} from '../../shared/lib/goalPresets';
 
 // ============================================================================
 // Types & Group Mock Data (가계부 / 당번 모임 연동)
@@ -143,7 +141,10 @@ export const SCR_GAM_01_모아게임허브: React.FC<SCR_GAM_01Props> = ({
   }, []);
 
   // 5. 매장 및 메뉴 데이터 풀 (PLUS CAFE 45층 35종 연동)
-  const [stores] = useState<StorePreset[]>(() => getSystemStorePool());
+  const { dataSourceMode } = useRepositories();
+  const [stores] = useState<StorePreset[]>(() =>
+    gamePresetRepository.getSystemStorePool({ mode: dataSourceMode })
+  );
   const [selectedStore, setSelectedStore] = useState<StorePreset | null>(() => stores[0] || null);
 
   // 6. 공통 참가자 상태 (기본: 4명 수동설정)
@@ -460,7 +461,7 @@ export const SCR_GAM_01_모아게임허브: React.FC<SCR_GAM_01Props> = ({
 
     if (isAppCurrentlyOffline) {
       const idempKey = `idemp_game_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      addOfflineQueueItem({
+      offlineRepository.enqueueItem({
         idempotencyKey: idempKey,
         type: 'LEDGER_EXPENSE',
         title: ledgerExpenseData.title,

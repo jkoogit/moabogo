@@ -1,15 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { CloudOff, KeyRound, RefreshCw, ShieldAlert, Trash2 } from 'lucide-react';
 import { ElmRad01 } from '../../elements/Tokens';
-import { OfflineSyncPreferences } from '../../data/servicePreferencesPool';
-import {
+import type {
   OfflineAuthSession,
-  getCachedOfflineSession,
-  hydrateOfflineSessionFromIDB,
-  revokeOfflineSession,
-  OFFLINE_SESSION_CHANGED_EVENT,
-} from '../../data/offlineSessionStore';
-import { getOfflineQueue, OfflineQueueItem } from '../../data/offlineQueueStore';
+  OfflineQueueItem,
+  OfflineSyncPreferences,
+} from '../../../contracts';
+import { offlineRepository } from '../../../services';
 
 interface OfflineSettingsPanelProps {
   offlinePrefs: OfflineSyncPreferences;
@@ -22,28 +19,32 @@ export const OfflineSettingsPanel: React.FC<OfflineSettingsPanelProps> = ({
   onUpdateOfflinePrefs,
   onNotify,
 }) => {
-  const [session, setSession] = useState<OfflineAuthSession | null>(() => getCachedOfflineSession());
-  const [queueItems, setQueueItems] = useState<OfflineQueueItem[]>(() => getOfflineQueue());
+  const [session, setSession] = useState<OfflineAuthSession | null>(() =>
+    offlineRepository.getSession()
+  );
+  const [queueItems, setQueueItems] = useState<OfflineQueueItem[]>(() =>
+    offlineRepository.getQueue()
+  );
 
   useEffect(() => {
     let mounted = true;
-    hydrateOfflineSessionFromIDB().then((res) => {
+    offlineRepository.hydrateSession().then((res) => {
       if (mounted) setSession(res);
     });
-    const onSessionChange = () => setSession(getCachedOfflineSession());
-    const onQueueChange = () => setQueueItems(getOfflineQueue());
+    const onSessionChange = () => setSession(offlineRepository.getSession());
+    const onQueueChange = () => setQueueItems(offlineRepository.getQueue());
 
-    window.addEventListener(OFFLINE_SESSION_CHANGED_EVENT, onSessionChange);
-    window.addEventListener('moabogo:offline-queue-changed', onQueueChange);
+    const unsubSession = offlineRepository.subscribeSessionChange(onSessionChange);
+    const unsubQueue = offlineRepository.subscribeQueueChange(onQueueChange);
     return () => {
       mounted = false;
-      window.removeEventListener(OFFLINE_SESSION_CHANGED_EVENT, onSessionChange);
-      window.removeEventListener('moabogo:offline-queue-changed', onQueueChange);
+      unsubSession();
+      unsubQueue();
     };
   }, []);
 
   const handleRevokeSession = async () => {
-    await revokeOfflineSession();
+    await offlineRepository.revokeSession();
     setSession(null);
     onNotify('현재 기기의 IndexedDB 오프라인 자동 로그인 세션이 안전하게 폐기되었습니다.');
   };

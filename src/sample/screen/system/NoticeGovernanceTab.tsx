@@ -13,20 +13,21 @@ import {
   Image as ImageIcon,
   ArrowRight,
 } from 'lucide-react';
-import {
-  SystemNoticeItem,
+import type {
   NoticeModeType,
   NoticeTargetType,
-  loadSystemNotices,
-  saveSystemNotices,
-} from '../../data/systemGovernancePool';
+  SystemNoticeItem,
+} from '../../../contracts';
+import { governanceRepository } from '../../../services';
 
 interface NoticeGovernanceTabProps {
   onToast: (message: string) => void;
 }
 
 export const NoticeGovernanceTab: React.FC<NoticeGovernanceTabProps> = ({ onToast }) => {
-  const [notices, setNotices] = useState<SystemNoticeItem[]>(() => loadSystemNotices());
+  const [notices, setNotices] = useState<SystemNoticeItem[]>(() =>
+    governanceRepository.listSystemNotices()
+  );
   const [isNoticeModalOpen, setIsNoticeModalOpen] = useState<boolean>(false);
   const [editingNotice, setEditingNotice] = useState<SystemNoticeItem | null>(null);
   const [previewNotice, setPreviewNotice] = useState<SystemNoticeItem | null>(null);
@@ -107,7 +108,7 @@ export const NoticeGovernanceTab: React.FC<NoticeGovernanceTabProps> = ({ onToas
       updated = [newNotice, ...notices];
     }
     setNotices(updated);
-    saveSystemNotices(updated);
+    governanceRepository.saveSystemNotices(updated);
     setIsNoticeModalOpen(false);
     onToast(editingNotice ? '공지가 수정되었습니다.' : '새 공지가 등록되었습니다.');
   };
@@ -116,7 +117,7 @@ export const NoticeGovernanceTab: React.FC<NoticeGovernanceTabProps> = ({ onToas
     if (!confirm('해당 공지를 삭제하시겠습니까?')) return;
     const updated = notices.filter((n) => n.id !== noticeId);
     setNotices(updated);
-    saveSystemNotices(updated);
+    governanceRepository.saveSystemNotices(updated);
     onToast('공지가 삭제되었습니다.');
   };
 
@@ -125,7 +126,7 @@ export const NoticeGovernanceTab: React.FC<NoticeGovernanceTabProps> = ({ onToas
       n.id === noticeId ? { ...n, isEnabled: !n.isEnabled } : n
     );
     setNotices(updated);
-    saveSystemNotices(updated);
+    governanceRepository.saveSystemNotices(updated);
     onToast('공지 게시 상태가 변경되었습니다.');
   };
 

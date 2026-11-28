@@ -49,6 +49,25 @@ export const SCR_DUT_02_모아당번상세: React.FC<ScrDut02Props> = ({
   const state = useMoaDutyDetail(dutyId);
   const { duty } = state;
 
+  if (!duty) {
+    return (
+      <div className="w-full max-w-4xl mx-auto px-4 py-12 text-center space-y-4">
+        <p className="text-sm font-semibold text-slate-500 dark:text-zinc-400">
+          조회된 결과가 없습니다.
+        </p>
+        {(onBack || onNavigateToManagement) && (
+          <button
+            type="button"
+            onClick={onBack || onNavigateToManagement}
+            className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 text-xs font-bold cursor-pointer"
+          >
+            목록으로 돌아가기
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-2 sm:pt-3.5 pb-16 space-y-4 sm:space-y-5 bg-slate-50 dark:bg-[#0B0F17] min-h-screen text-slate-900 dark:text-zinc-100 transition-colors">
       {/* 1. Header Section */}

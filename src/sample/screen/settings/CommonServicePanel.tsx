@@ -1,10 +1,8 @@
 import React from 'react';
 import { ArrowDown, ArrowUp, BookOpen, RotateCcw, UserCheck } from 'lucide-react';
 import { ElmSwt01 } from '../../elements/Tokens';
-import {
-  CommonServicePreferences,
-  DEFAULT_EXPENSE_CATEGORY_ORDER,
-} from '../../data/servicePreferencesPool';
+import type { CommonServicePreferences } from '../../../contracts';
+import { DEFAULT_EXPENSE_CATEGORY_ORDER } from '../../../shared/lib/preferencesDefaults';
 
 interface CommonServicePanelProps {
   commonPrefs: CommonServicePreferences;

@@ -37,12 +37,9 @@ import {
   Users,
 } from 'lucide-react';
 import { ElmTyp01, ElmToast01, ElmInp01, ElmSel01 } from '../elements/Tokens';
-import {
-  UserBankAccount,
-  loadUserBankAccounts,
-  saveUserBankAccounts,
-  maskAccountNo,
-} from '../data/accountStorePool';
+import type { UserBankAccount } from '../../contracts';
+import { preferencesRepository } from '../../services';
+import { maskAccountNumber } from '../../shared/lib/securityGuards';
 
 export interface SCR_MYP_01_Props {
   onNavigateToSettings?: () => void;
@@ -63,7 +60,7 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
 }) => {
   // 1. 계좌 상태 (SSOT: accountStorePool)
   const [bankAccounts, setBankAccounts] = useState<UserBankAccount[]>(() =>
-    loadUserBankAccounts('u-1001-koo')
+    preferencesRepository.getUserBankAccounts('u-1001-koo')
   );
   const [showMaskedAccount, setShowMaskedAccount] = useState<Record<string, boolean>>({});
 
@@ -117,7 +114,7 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
       isDefault: acc.id === accountId,
     }));
     setBankAccounts(updated);
-    saveUserBankAccounts(updated, 'u-1001-koo');
+    preferencesRepository.saveUserBankAccounts(updated, 'u-1001-koo');
     showToast('대표 송금계좌가 변경되었습니다.');
   };
 
@@ -228,7 +225,7 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {bankAccounts.map((acc) => {
             const isMasked = !showMaskedAccount[acc.id];
-            const displayAccount = isMasked ? maskAccountNo(acc.accountNo) : acc.accountNo;
+            const displayAccount = isMasked ? maskAccountNumber(acc.accountNo) : acc.accountNo;
             const tossDeepLink = `supertoss://send?bank=${encodeURIComponent(acc.bankName)}&accountNo=${acc.accountNo.replace(/[^0-9]/g, '')}`;
 
             return (

@@ -1,11 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Store, FileSpreadsheet, Upload, Download } from 'lucide-react';
+import type { StoreMenuItem, StorePreset } from '../../../contracts';
 import {
-  StorePreset,
-  StoreMenuItem,
   downloadStoreExcelTemplate,
   parseStoreCsvData,
-} from '../../data/systemStorePool';
+} from '../../../shared/lib/storePresetUtils';
 
 /* =========================================================================
    1. 매장 수동 등록/수정 모달

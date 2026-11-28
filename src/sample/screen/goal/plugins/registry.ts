@@ -1,4 +1,4 @@
-import { GoalCategory } from '../../../data/goal-mock-data';
+import type { GoalCategory } from '../../../../contracts';
 import { GoalMetricPlugin } from './pluginContract';
 import { habitPlugin } from './habitPlugin';
 import { financePlugin, savingPlugin } from './financePlugin';

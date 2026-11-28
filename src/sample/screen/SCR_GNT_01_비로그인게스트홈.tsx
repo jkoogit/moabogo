@@ -35,7 +35,7 @@ import { LadderResultModal } from '../../components/game/ladder/LadderModals';
 import { RouletteResultModal } from '../../components/game/roulette/RouletteModals';
 import { formatLadderResultText, formatStoreOrderText } from '../../components/game/ladder/ladderEngine';
 import { formatRouletteResultText } from '../../components/game/roulette/rouletteEngine';
-import { StorePreset } from '../data/systemStorePool';
+import type { StorePreset } from '../../contracts';
 
 interface GameZoneErrorBoundaryState {
   hasError: boolean;

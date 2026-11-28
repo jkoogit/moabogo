@@ -1,7 +1,7 @@
 import React from 'react';
 import { HardDrive, Save } from 'lucide-react';
 import { ElmSwt01 } from '../../elements/Tokens';
-import { SystemRetentionPolicy } from '../../data/systemGovernancePool';
+import type { SystemRetentionPolicy } from '../../../contracts';
 
 interface RetentionPolicyPanelProps {
   retention: SystemRetentionPolicy;

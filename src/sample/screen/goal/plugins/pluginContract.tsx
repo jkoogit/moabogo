@@ -1,5 +1,5 @@
 import React from 'react';
-import { GoalCategory, GoalItem } from '../../../data/goal-mock-data';
+import type { GoalCategory, GoalItem } from '../../../../contracts';
 
 // ============================================================================
 // src/sample/screen/goal/plugins/pluginContract.tsx

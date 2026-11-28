@@ -20,11 +20,8 @@ import {
   Key,
 } from 'lucide-react';
 import { VehicleLogType, PaymentMethodType, VehicleLog, MoaDayScheduleCandidate } from './types';
-import {
-  PAYMENT_TARGET_DETAILS,
-  DB_INSURANCE_PRESET,
-  MOA_DAY_SCHEDULE_POOL,
-} from './carMockData';
+import { useRepositories } from '../../../app/RepositoryContext';
+import { carRepository } from '../../../services';
 import { PhotoViewerModal } from './PhotoViewerModal';
 import { MoaDayScheduleLinkModal } from './MoaDayScheduleLinkModal';
 import { OcrMemoBoardModal } from './OcrMemoBoardModal';
@@ -214,10 +211,14 @@ export const CarLogCreateModal: React.FC<CarLogCreateModalProps> = ({
     else if (type === 'INSURANCE') setSummary('2026 자동차보험 갱신 연납');
   };
 
+  const { dataSourceMode } = useRepositories();
+  const paymentTargetDetailsMap = carRepository.getPaymentTargetDetails({ mode: dataSourceMode });
+  const daySchedulePool = carRepository.listDaySchedulePool({ mode: dataSourceMode });
+
   // 결제수단 변경 시 상세 대상 기본값 동기화
   const handlePaymentMethodChange = (pm: PaymentMethodType) => {
     setPaymentMethod(pm);
-    const details = PAYMENT_TARGET_DETAILS[pm];
+    const details = paymentTargetDetailsMap[pm];
     if (details && details.length > 0) {
       setPaymentTargetDetail(details[0]);
     }
@@ -263,17 +264,22 @@ export const CarLogCreateModal: React.FC<CarLogCreateModalProps> = ({
   // 파일별 OCR 분석 버튼 클릭 시 입력폼에 자동 매핑 (사용자 피드백 6.a)
   const handleRunOcrForDoc = (doc: AttachedDocItem) => {
     if (doc.category === 'INSURANCE') {
-      setInsuranceCompany(DB_INSURANCE_PRESET.insurance_company);
-      setInsurancePolicyNo(DB_INSURANCE_PRESET.insurance_policy_no);
-      setInsuranceInsuredName(DB_INSURANCE_PRESET.insurance_insured_name);
-      setPolicyStartDate(DB_INSURANCE_PRESET.policy_start_date);
-      setPolicyEndDate(DB_INSURANCE_PRESET.policy_end_date);
-      setAmount(DB_INSURANCE_PRESET.amount);
-      setEmergencyTel(DB_INSURANCE_PRESET.emergency_tel);
-      setInsuranceDriverLimit(DB_INSURANCE_PRESET.insurance_driver_limit);
-      setVendorName(DB_INSURANCE_PRESET.vendor_name);
-      setSummary(DB_INSURANCE_PRESET.summary);
-      setOcrNotice('📄 보험 증권 OCR 데이터가 입력폼에 자동 매핑되었습니다.');
+      const preset = carRepository.getInsurancePreset({ mode: dataSourceMode });
+      if (preset) {
+        setInsuranceCompany(preset.insurance_company);
+        setInsurancePolicyNo(preset.insurance_policy_no);
+        setInsuranceInsuredName(preset.insurance_insured_name);
+        setPolicyStartDate(preset.policy_start_date);
+        setPolicyEndDate(preset.policy_end_date);
+        setAmount(preset.amount);
+        setEmergencyTel(preset.emergency_tel);
+        setInsuranceDriverLimit(preset.insurance_driver_limit);
+        setVendorName(preset.vendor_name);
+        setSummary(preset.summary);
+        setOcrNotice('📄 보험 증권 OCR 데이터가 입력폼에 자동 매핑되었습니다.');
+      } else {
+        setOcrNotice('조회된 보험 프리셋이 없습니다.');
+      }
     } else if (doc.category === 'PARKING') {
       setParkingZone('B4층 G-12 기둥');
       setEntryTime('14:30');
@@ -497,7 +503,7 @@ export const CarLogCreateModal: React.FC<CarLogCreateModalProps> = ({
     }
 
     // 발생일자(occurredAt) 기준으로 계획된 모아데이 일정이 있는지 검사
-    const matchedSchedule = MOA_DAY_SCHEDULE_POOL.find((s) => s.date === occurredAt);
+    const matchedSchedule = daySchedulePool.find((s) => s.date === occurredAt);
     if (matchedSchedule) {
       // 대상이 있으면 팝업으로 표시하여 연결 여부 확인
       setPendingMoaDayCandidate(matchedSchedule);
@@ -675,7 +681,7 @@ export const CarLogCreateModal: React.FC<CarLogCreateModalProps> = ({
               onChange={(e) => setPaymentTargetDetail(e.target.value)}
               className="w-full h-11 px-3 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             >
-              {(PAYMENT_TARGET_DETAILS[paymentMethod] || ['기본 결제계좌/카드']).map((detail) => (
+              {(paymentTargetDetailsMap[paymentMethod] || ['기본 결제계좌/카드']).map((detail) => (
                 <option key={detail} value={detail}>
                   {detail}
                 </option>
