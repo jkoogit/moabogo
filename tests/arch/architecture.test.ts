@@ -1,0 +1,134 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const SRC_ROOT = path.resolve(process.cwd(), 'src');
+
+function walkFiles(dir: string, out: string[] = []): string[] {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walkFiles(fullPath, out);
+    } else if (/\.(ts|tsx)$/.test(entry.name)) {
+      out.push(fullPath);
+    }
+  }
+  return out;
+}
+
+function collectImports(files: string[]): Array<{ file: string; target: string }> {
+  const results: Array<{ file: string; target: string }> = [];
+  const re = /import\s+(?:type\s+)?[\s\S]*?\s+from\s+['"]([^'"]+)['"]/g;
+  for (const file of files) {
+    const content = fs.readFileSync(file, 'utf8');
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(content)) !== null) {
+      results.push({
+        file: path.relative(process.cwd(), file).replace(/\\/g, '/'),
+        target: match[1],
+      });
+    }
+  }
+  return results;
+}
+
+describe('아키텍처 경계 불변식 가드 (WP-02 / WP-04)', () => {
+  const allFiles = walkFiles(SRC_ROOT);
+  const serviceFiles = allFiles.filter((f) => f.includes(`${path.sep}services${path.sep}`));
+  const dataFiles = allFiles.filter((f) => f.includes(`${path.sep}sample${path.sep}data${path.sep}`));
+  const screenFiles = allFiles.filter((f) => f.includes(`${path.sep}sample${path.sep}screen${path.sep}`));
+  const componentFiles = allFiles.filter((f) => f.includes(`${path.sep}components${path.sep}`));
+  const scrRootFiles = allFiles.filter((f) => /SCR_[A-Z0-9_]+\.tsx$/.test(path.basename(f)));
+
+  it('src/services/** 는 src/sample/** 를 직접 import 하지 않는다 (0건)', () => {
+    const violations = collectImports(serviceFiles).filter((imp) => imp.target.includes('sample/'));
+    assert.deepEqual(violations, []);
+  });
+
+  it('src/sample/data/** 는 src/sample/screen/** 를 역참조하지 않는다 (0건)', () => {
+    const violations = collectImports(dataFiles).filter((imp) => imp.target.includes('screen/'));
+    assert.deepEqual(violations, []);
+  });
+
+  it('SCR_*.tsx 화면 파일 간 상호 직접 import 는 0건이다', () => {
+    const violations = collectImports(scrRootFiles).filter((imp) => /SCR_[A-Z0-9_]+/.test(imp.target));
+    assert.deepEqual(violations, []);
+  });
+
+  it('Loop 1 완료 풀(6종)은 screen 및 components 에서 직접 import 되지 않는다 (0건)', () => {
+    const loop1Pools = [
+      'offlineQueueStore',
+      'offlineSessionStore',
+      'dashboardConfigPool',
+      'externalAccountStorePool',
+      'servicePreferencesPool',
+      'accountStorePool',
+    ];
+    const targetImports = collectImports([...screenFiles, ...componentFiles]);
+    const violations = targetImports.filter((imp) =>
+      loop1Pools.some((pool) => imp.target.includes(`data/${pool}`))
+    );
+    assert.deepEqual(violations, []);
+  });
+
+  it('Loop 2 완료 풀(goal-mock-data)은 screen 및 components 에서 직접 import 되지 않는다 (0건)', () => {
+    const targetImports = collectImports([...screenFiles, ...componentFiles]);
+    const violations = targetImports.filter((imp) => imp.target.includes('data/goal-mock-data'));
+    assert.deepEqual(violations, []);
+  });
+
+  it('Loop 3 완료 로컬 Mock 3종(carMockData·routineMockData·dutyStore)은 screen 및 components 에서 직접 import 되지 않는다 (0건)', () => {
+    const targetImports = collectImports([...screenFiles, ...componentFiles]);
+    const violations = targetImports.filter((imp) =>
+      ['carMockData', 'routineMockData', 'dutyStore'].some((m) => imp.target.includes(m))
+    );
+    assert.deepEqual(violations, []);
+  });
+
+  it('Loop 4 완료 풀(systemStorePool)은 screen 및 components 에서 직접 import 되지 않는다 (0건)', () => {
+    const targetImports = collectImports([...screenFiles, ...componentFiles]);
+    const violations = targetImports.filter((imp) => imp.target.includes('data/systemStorePool'));
+    assert.deepEqual(violations, []);
+  });
+
+  it('Loop 5 완료 풀(systemGovernancePool)은 screen 및 components 에서 직접 import 되지 않는다 (0건)', () => {
+    const targetImports = collectImports([...screenFiles, ...componentFiles]);
+    const violations = targetImports.filter((imp) => imp.target.includes('data/systemGovernancePool'));
+    assert.deepEqual(violations, []);
+  });
+
+  it('Loop 6 가드(WP-03): RepositoryContext 는 localRepositoryAdapter 를 정적 import 하지 않는다', () => {
+    const repoCtxPath = path.join(SRC_ROOT, 'app', 'RepositoryContext.tsx');
+    const content = fs.readFileSync(repoCtxPath, 'utf8');
+    const hasStaticImport = /import\s+[\s\S]*?from\s+['"][^'"]*localRepositoryAdapter['"]/.test(content);
+    assert.equal(hasStaticImport, false);
+  });
+
+  it('Loop 6 가드(WP-03): screen·components·services·shared·hooks 는 src/sample/data/** 를 직접 import 하지 않는다 (0건)', () => {
+    const protectedFiles = allFiles.filter((f) => {
+      const rel = path.relative(SRC_ROOT, f).replace(/\\/g, '/');
+      return (
+        rel.startsWith('sample/screen/') ||
+        rel.startsWith('components/') ||
+        rel.startsWith('services/') ||
+        rel.startsWith('shared/') ||
+        rel.startsWith('hooks/')
+      );
+    });
+    const violations = collectImports(protectedFiles).filter((imp) =>
+      imp.target.includes('sample/data') || imp.target.includes('../data/')
+    );
+    assert.deepEqual(violations, []);
+  });
+
+  it('Loop 6 가드(WP-03): runtimeStorageAdapter 는 src/sample/** 나 더미 시드 문자열을 포함하지 않는다', () => {
+    const runtimePath = path.join(SRC_ROOT, 'adapters', 'runtime', 'runtimeStorageAdapter.ts');
+    const content = fs.readFileSync(runtimePath, 'utf8');
+    assert.equal(content.includes('sample/'), false);
+    assert.equal(content.includes('u-decoy-01'), false);
+    assert.equal(content.includes('host_decoy_01@example.invalid'), false);
+    assert.equal(content.includes('q-seed-1'), false);
+    assert.equal(content.includes('가명_호스트01'), false);
+  });
+});

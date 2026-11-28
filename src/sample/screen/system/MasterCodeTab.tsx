@@ -12,12 +12,9 @@ import {
   PanelLeftOpen,
   GripVertical,
 } from 'lucide-react';
-import {
-  MasterDetailCode,
-  MASTER_GROUP_CODES,
-  loadMasterDetailCodes,
-  saveMasterDetailCodes,
-} from '../../data/systemGovernancePool';
+import type { MasterDetailCode } from '../../../contracts';
+import { governanceRepository } from '../../../services';
+import { MASTER_GROUP_CODES } from '../../../shared/lib/governanceDefaults';
 
 interface MasterCodeTabProps {
   onToast: (message: string) => void;
@@ -27,7 +24,7 @@ export const MasterCodeTab: React.FC<MasterCodeTabProps> = ({ onToast }) => {
   const [selectedGroupCode, setSelectedGroupCode] = useState<string>('LEDGER_TYPE');
   const [codeFilterCategory, setCodeFilterCategory] = useState<string>('ALL');
   const [detailCodes, setDetailCodes] = useState<MasterDetailCode[]>(() =>
-    loadMasterDetailCodes()
+    governanceRepository.listMasterDetailCodes()
   );
   const [isCodeModalOpen, setIsCodeModalOpen] = useState<boolean>(false);
   const [editingCode, setEditingCode] = useState<MasterDetailCode | null>(null);
@@ -146,7 +143,7 @@ export const MasterCodeTab: React.FC<MasterCodeTabProps> = ({ onToast }) => {
       );
     }
     setDetailCodes(updated);
-    saveMasterDetailCodes(updated);
+    governanceRepository.saveMasterDetailCodes(updated);
     setIsCodeModalOpen(false);
     onToast('마스터 상세코드가 저장되었습니다.');
   };
@@ -157,7 +154,7 @@ export const MasterCodeTab: React.FC<MasterCodeTabProps> = ({ onToast }) => {
       (c) => !(c.groupCode === selectedGroupCode && c.code === codeToDelete)
     );
     setDetailCodes(updated);
-    saveMasterDetailCodes(updated);
+    governanceRepository.saveMasterDetailCodes(updated);
     onToast('상세코드가 삭제되었습니다.');
   };
 
@@ -168,7 +165,7 @@ export const MasterCodeTab: React.FC<MasterCodeTabProps> = ({ onToast }) => {
         : c
     );
     setDetailCodes(updated);
-    saveMasterDetailCodes(updated);
+    governanceRepository.saveMasterDetailCodes(updated);
     onToast(`코드 [${code}]의 우선순위가 ${Math.max(1, newPriority)}(으)로 변경되었습니다.`);
   };
 
@@ -212,7 +209,7 @@ export const MasterCodeTab: React.FC<MasterCodeTabProps> = ({ onToast }) => {
     const updated = [...otherGroupItems, ...reorderedGroupItems];
 
     setDetailCodes(updated);
-    saveMasterDetailCodes(updated);
+    governanceRepository.saveMasterDetailCodes(updated);
     setDraggedDetailIndex(null);
     onToast(`코드 [${movedItem.codeName}]의 정렬 순서가 변경되었습니다.`);
   };

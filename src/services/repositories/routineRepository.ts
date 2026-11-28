@@ -1,0 +1,23 @@
+// ============================================================================
+// src/services/repositories/routineRepository.ts
+// 모아루틴(MoaRoutine) 도메인 Repository 추상화 (DI 포트 경유)
+// - 정책 6.2: API_ONLY 또는 오프라인 상태에서는 더미 루틴 대신 빈 배열 반환
+// ============================================================================
+
+import type { RoutineItem } from '../../contracts';
+import type { IRoutineLocalAdapter } from '../ports';
+import type { RepositoryContext } from './repositoryContract';
+
+let activeRoutinePort: IRoutineLocalAdapter | null = null;
+
+/** [DI 포트 등록] 모아루틴 로컬 어댑터 주입 */
+export function configureRoutinePort(port: IRoutineLocalAdapter | null): void {
+  activeRoutinePort = port;
+}
+
+export const routineRepository = {
+  listRoutines(ctx?: RepositoryContext): RoutineItem[] {
+    if (!activeRoutinePort || ctx?.mode === 'API_ONLY' || ctx?.isOffline) return [];
+    return activeRoutinePort.listRoutines();
+  },
+};

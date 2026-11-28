@@ -7,11 +7,8 @@ import {
   saveRoutinePluginSettings,
   RoutinePluginSettings,
 } from '../routine/plugins/pluginSettings';
-import {
-  RoutineExtendedPreferences,
-  loadRoutineExtendedPreferences,
-  saveRoutineExtendedPreferences,
-} from '../../data/servicePreferencesPool';
+import type { RoutineExtendedPreferences } from '../../../contracts';
+import { preferencesRepository } from '../../../services';
 
 interface NotifyCallbackProps {
   onNotify: (msg?: string) => void;
@@ -167,7 +164,7 @@ export const RoutineSettingsTab: React.FC<NotifyCallbackProps> = ({ onNotify }) 
     loadRoutinePluginSettings()
   );
   const [routineExtPrefs, setRoutineExtPrefs] = useState<RoutineExtendedPreferences>(() =>
-    loadRoutineExtendedPreferences()
+    preferencesRepository.getRoutineExtendedPreferences()
   );
 
   const handleToggleRoutinePlugin = (key: keyof RoutinePluginSettings) => {
@@ -181,7 +178,7 @@ export const RoutineSettingsTab: React.FC<NotifyCallbackProps> = ({ onNotify }) 
 
   const handleUpdateRoutineExtPrefs = (next: RoutineExtendedPreferences) => {
     setRoutineExtPrefs(next);
-    saveRoutineExtendedPreferences(next);
+    preferencesRepository.saveRoutineExtendedPreferences(next);
     onNotify();
   };
 

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Activity, Flame, Users } from 'lucide-react';
-import { GoalItem } from '../../../data/goal-mock-data';
+import type { GoalItem } from '../../../../contracts';
 import { GoalMetricPlugin } from './pluginContract';
 
 // ============================================================================

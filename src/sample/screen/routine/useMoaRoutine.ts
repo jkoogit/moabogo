@@ -22,7 +22,8 @@ import {
   maskBusinessNumber,
   maskUsimSerial,
 } from './types';
-import { INITIAL_ROUTINES } from './routineMockData';
+import { useRepositories } from '../../../app/RepositoryContext';
+import { routineRepository } from '../../../services';
 import { sanitizeForLocalStorage } from '../../shared/securityGuards';
 import { publishLedgerTransfer } from '../../shared/ledgerTransferBridge';
 import { isRoutineItemUrgent } from './plugins/registry';
@@ -168,8 +169,10 @@ function buildStepOcrExtraction(item: MvnoRoutine, stepKey: MvnoOcrStepKey): str
 }
 
 export function useMoaRoutine() {
+  const { dataSourceMode } = useRepositories();
   const [routines, setRoutines] = useState<RoutineItem[]>(() => {
-    if (typeof window === 'undefined') return INITIAL_ROUTINES;
+    const fallbackRoutines = routineRepository.listRoutines({ mode: dataSourceMode });
+    if (typeof window === 'undefined') return fallbackRoutines;
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY);
       if (saved) {
@@ -177,9 +180,9 @@ export function useMoaRoutine() {
         if (Array.isArray(parsed) && parsed.length > 0) return parsed as RoutineItem[];
       }
     } catch {
-      // Fallback safely to initial dataset
+      // Fallback safely to repository dataset
     }
-    return INITIAL_ROUTINES;
+    return fallbackRoutines;
   });
 
   const [selectedCategory, setSelectedCategory] = useState<RoutineFilterCategory>('ALL');
@@ -892,9 +895,9 @@ export function useMoaRoutine() {
   );
 
   const resetDemoData = useCallback(() => {
-    setRoutines(INITIAL_ROUTINES);
+    setRoutines(routineRepository.listRoutines({ mode: dataSourceMode }));
     showToast('초기 샘플 루틴 데이터로 복원되었습니다.', 'info');
-  }, [showToast]);
+  }, [dataSourceMode, showToast]);
 
   // --- 파생 통계 및 필터링 ---
   const categoryCounts = useMemo(() => {

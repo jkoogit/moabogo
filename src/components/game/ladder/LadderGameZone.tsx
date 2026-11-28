@@ -58,8 +58,8 @@ import {
   LadderResultModal,
   LadderShareModal,
 } from './LadderModals';
-import { StorePreset, StoreMenuItem, LadderGoalPreset, getSystemStorePool } from '../../../sample/data/systemStorePool';
-import { loadSystemLadderPresets } from '../../../sample/data/systemGovernancePool';
+import type { LadderGoalPreset, StoreMenuItem, StorePreset } from '../../../contracts';
+import { gamePresetRepository, governanceRepository } from '../../../services';
 import {
   generateLadderResultCardBlob,
   copyBlobToClipboard,
@@ -252,12 +252,14 @@ export const LadderGameZone: React.FC<LadderGameZoneProps> = ({
   const [showStoreHelp, setShowStoreHelp] = useState<boolean>(false);
 
   // 🎯 [실시간 거버넌스 바인딩] 시스템설정에서 등록/수정된 사다리 역할 프리셋 실시간 동기화
-  const [systemLadderPresets, setSystemLadderPresets] = useState<LadderGoalPreset[]>(() => loadSystemLadderPresets());
+  const [systemLadderPresets, setSystemLadderPresets] = useState<LadderGoalPreset[]>(() =>
+    governanceRepository.listSystemLadderPresets()
+  );
   const [selectedLadderPresetTitle, setSelectedLadderPresetTitle] = useState<string>('');
 
   useEffect(() => {
     const handleStorageChange = () => {
-      setSystemLadderPresets(loadSystemLadderPresets());
+      setSystemLadderPresets(governanceRepository.listSystemLadderPresets());
     };
     window.addEventListener('storage', handleStorageChange);
     return () => window.removeEventListener('storage', handleStorageChange);
@@ -307,7 +309,7 @@ export const LadderGameZone: React.FC<LadderGameZoneProps> = ({
 
     // 3. 연계 매장 자동 매핑
     if (preset.storeId) {
-      const storePool = getSystemStorePool();
+      const storePool = gamePresetRepository.getSystemStorePool();
       const matchedStore = storePool.find((s) => s.id === preset.storeId);
       if (matchedStore) {
         setSelectedStore(matchedStore);

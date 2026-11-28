@@ -1,8 +1,8 @@
 import React from 'react';
 import { Coins, X, ShieldCheck, Share2, Users, Eye, Copy } from 'lucide-react';
 import { ElmInp01 } from '../../elements/Tokens';
-import { GoalItem, ExecutionRecord } from '../../data/goal-mock-data';
-import { maskAccountNo } from '../../data/accountStorePool';
+import type { ExecutionRecord, GoalItem } from '../../../contracts';
+import { maskAccountNumber } from '../../../shared/lib/securityGuards';
 
 interface GoalDetailModalsProps {
   currentGoal: GoalItem;
@@ -99,7 +99,7 @@ export const GoalDetailModals: React.FC<GoalDetailModalsProps> = ({
                     <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-300 font-sans font-bold">
                       {transferBank}
                     </span>
-                    <span>{maskAccountNo(transferAccountNo)}</span>
+                    <span>{maskAccountNumber(transferAccountNo)}</span>
                     <span className="text-slate-400 font-sans">({transferAccountHolder})</span>
                   </div>
                 </div>

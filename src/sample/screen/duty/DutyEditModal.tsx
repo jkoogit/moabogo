@@ -6,7 +6,8 @@ import {
   DutyRotationPolicy,
   DutyApprovalPolicy,
 } from '../../../types';
-import { INITIAL_DUTY_CATEGORIES } from '../../dutyStore';
+import { useRepositories } from '../../../app/RepositoryContext';
+import { dutyRepository } from '../../../services';
 import { DUTY_WEEKDAYS, renderDutyMarkdown } from './dutyUtils';
 
 interface DutyEditModalProps {
@@ -66,6 +67,9 @@ export const DutyEditModal: React.FC<DutyEditModalProps> = ({
   setDescPreviewMode,
   showToast,
 }) => {
+  const { dataSourceMode } = useRepositories();
+  const dutyCategories = dutyRepository.listDutyCategories({ mode: dataSourceMode });
+
   return (
     <ElmBsh01
       isOpen={isOpen}
@@ -99,7 +103,7 @@ export const DutyEditModal: React.FC<DutyEditModalProps> = ({
               onChange={(e) => setEditFormCategory(e.target.value)}
               className="w-full h-11 px-3 text-xs rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-slate-800 dark:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
             >
-              {INITIAL_DUTY_CATEGORIES.map((c) => (
+              {dutyCategories.map((c) => (
                 <option key={c.category_id} value={c.category_id}>
                   {c.icon} {c.name}
                 </option>

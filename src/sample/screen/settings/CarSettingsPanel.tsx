@@ -13,12 +13,14 @@ import {
 } from 'lucide-react';
 import { ElmSwt01 } from '../../elements/Tokens';
 import { Vehicle, VehicleFuelType, DuplicateExpenseCandidate } from '../car/types';
-import {
-  CarPreferencesState,
+import type {
   CarMaintenanceDefaultPreset,
-  maskPlateNumber,
+  CarPreferencesState,
+} from '../../../contracts';
+import {
   DEFAULT_CAR_MAINTENANCE_PRESETS,
-} from '../../data/servicePreferencesPool';
+  maskPlateNumber,
+} from '../../../shared/lib/preferencesDefaults';
 
 interface CarSettingsPanelProps {
   carPrefs: CarPreferencesState;

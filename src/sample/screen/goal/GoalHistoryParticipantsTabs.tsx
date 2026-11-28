@@ -10,8 +10,8 @@ import {
   Eye,
 } from 'lucide-react';
 import { ElmStt01, ElmCnt01, ElmPrf01 } from '../../elements/Tokens';
-import { GoalItem, ExecutionRecord } from '../../data/goal-mock-data';
-import { getMemberAllowanceAccount } from '../../data/accountStorePool';
+import type { ExecutionRecord, GoalItem } from '../../../contracts';
+import { preferencesRepository } from '../../../services';
 
 interface GoalHistoryTabProps {
   currentGoal: GoalItem;
@@ -111,7 +111,7 @@ export const GoalHistoryTab: React.FC<GoalHistoryTabProps> = ({
 
                 {(() => {
                   if (!rec.isAllowanceTarget || currentGoal.myRole === 'MANAGER') return null;
-                  const targetAllowance = getMemberAllowanceAccount('led-group-01', rec.companionName);
+                  const targetAllowance = preferencesRepository.getMemberAllowanceAccount('led-group-01', rec.companionName);
                   const hasRecipientAccount =
                     (targetAllowance.hasAccount && Boolean(targetAllowance.account?.accountNo)) ||
                     Boolean(rec.allowanceAccount);

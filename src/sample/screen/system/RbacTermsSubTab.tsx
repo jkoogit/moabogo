@@ -8,13 +8,12 @@ import {
   Clock,
   X,
 } from 'lucide-react';
-import {
+import type {
+  TermsCategoryType,
   TermsDocument,
   TermsHistoryItem,
-  TermsCategoryType,
-  loadManagedTerms,
-  saveManagedTerms,
-} from '../../data/systemGovernancePool';
+} from '../../../contracts';
+import { governanceRepository } from '../../../services';
 
 interface RbacTermsSubTabProps {
   onToast: (message: string) => void;
@@ -37,7 +36,7 @@ const calculateNextSubVersion = (rawVer: string): string => {
 };
 
 export const RbacTermsSubTab: React.FC<RbacTermsSubTabProps> = ({ onToast }) => {
-  const [terms, setTerms] = useState<TermsDocument[]>(() => loadManagedTerms());
+  const [terms, setTerms] = useState<TermsDocument[]>(() => governanceRepository.listManagedTerms());
   const [selectedTermCategory, setSelectedTermCategory] = useState<TermsCategoryType | 'ALL'>('ALL');
   const [selectedTermId, setSelectedTermId] = useState<string>(terms[0]?.id || 'term-svc-01');
   const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(null);
@@ -98,7 +97,7 @@ export const RbacTermsSubTab: React.FC<RbacTermsSubTabProps> = ({ onToast }) => 
     };
     const updated = [...terms, newDoc];
     setTerms(updated);
-    saveManagedTerms(updated);
+    governanceRepository.saveManagedTerms(updated);
     setSelectedTermId(newDoc.id);
     setIsTermModalOpen(false);
     onToast('새 약관이 성공적으로 등록되었습니다.');
@@ -143,7 +142,7 @@ export const RbacTermsSubTab: React.FC<RbacTermsSubTabProps> = ({ onToast }) => 
     });
 
     setTerms(updated);
-    saveManagedTerms(updated);
+    governanceRepository.saveManagedTerms(updated);
     setSelectedHistoryId(newHistItem.id);
     setBaseVersionForEdit(nextVer);
     setTermEditVersion(nextVer);
@@ -169,7 +168,7 @@ export const RbacTermsSubTab: React.FC<RbacTermsSubTabProps> = ({ onToast }) => 
       return t;
     });
     setTerms(updated);
-    saveManagedTerms(updated);
+    governanceRepository.saveManagedTerms(updated);
     setSelectedHistoryId(hist.id);
     setTermEditVersion(hist.version);
     setBaseVersionForEdit(hist.version);
@@ -197,7 +196,7 @@ export const RbacTermsSubTab: React.FC<RbacTermsSubTabProps> = ({ onToast }) => 
       return t;
     });
     setTerms(updated);
-    saveManagedTerms(updated);
+    governanceRepository.saveManagedTerms(updated);
     onToast(`${version} 개정 이력이 삭제되었습니다.`);
   };
 
@@ -210,7 +209,7 @@ export const RbacTermsSubTab: React.FC<RbacTermsSubTabProps> = ({ onToast }) => 
     if (!confirm(`'${target?.title}' 약관을 삭제하시겠습니까?`)) return;
     const updated = terms.filter((t) => t.id !== termId);
     setTerms(updated);
-    saveManagedTerms(updated);
+    governanceRepository.saveManagedTerms(updated);
     if (selectedTermId === termId) {
       setSelectedTermId(updated[0].id);
     }

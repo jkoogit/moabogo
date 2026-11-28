@@ -1,11 +1,11 @@
 import React from 'react';
 import { X, Trash2 } from 'lucide-react';
-import {
-  StorePreset,
-  StoreMenuItem,
-  RoulettePreset,
+import type {
   LadderGoalPreset,
-} from '../../data/systemStorePool';
+  RoulettePreset,
+  StoreMenuItem,
+  StorePreset,
+} from '../../../contracts';
 
 export const DEFAULT_MENU_ICONS = ['☕', '🥪', '🥗', '🍜', '🍰', '🥤', '🍱', '🍲', '🍕', '🍔', '🍙', '🍢', '🍦', '🍪'];
 

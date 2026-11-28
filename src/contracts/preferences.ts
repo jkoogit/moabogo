@@ -328,3 +328,96 @@ export interface SystemRetentionPolicy {
   /** [스트림 캐시 정책] INSTANT | 1_DAY | 30_DAYS */
   streamCachePolicy: 'INSTANT' | '1_DAY' | '30_DAYS';
 }
+
+/** [대시보드 위젯 식별자] SCR-DSH-01 벤토 위젯 ID 구분 */
+export type DashboardModuleId =
+  | 'bookshelf'
+  | 'inbound_radar'
+  | 'financial_brief'
+  | 'duty_widget'
+  | 'goal_widget'
+  | 'day_widget'
+  | 'routine_widget'
+  | 'car_widget'
+  | 'money_balance_widget'
+  | 'mypage_widget'
+  | 'quick_game'
+  | 'activity_feed';
+
+/** [대시보드 배치 프리셋] 추천 위젯 정렬 프리셋 키 */
+export type DashboardPreset = 'DEFAULT' | 'FINANCE_FIRST' | 'LIFE_FIRST' | 'QUICK_GAME';
+
+/** [대시보드 위젯 설정] 대시보드 개별 모듈 노출·정렬 계약 */
+export interface DashboardModuleConfig {
+  /** [위젯 식별자] 모듈 고유 ID */
+  id: DashboardModuleId;
+  /** [활성 여부] 대시보드 노출 On/Off */
+  enabled: boolean;
+  /** [위젯 제목] 표시 명칭 */
+  title: string;
+  /** [위젯 분류] 가계부 · 요청머니 · 일상 · 라이프 · 프로필 · 게임 · 활동이력 */
+  category: '가계부' | '요청머니' | '일상' | '라이프' | '프로필' | '게임' | '활동이력';
+  /** [위젯 설명] 기능 요약 설명 */
+  description: string;
+  /** [미리보기 썸네일] 선택적 프리뷰 경로 */
+  previewThumbnail?: string;
+  /** [세부 기능 목록] 주요 지원 기능 요약 */
+  detailFeatures?: string[];
+}
+
+/** [대시보드 모듈 별칭] 기존 화면 호환용 타입 별칭 */
+export type ModuleConfig = DashboardModuleConfig;
+
+/** [거래계좌 서비스 용도] 외부 거래계좌의 서비스별 적용 목적 */
+export type AccountServiceType =
+  | 'DEFAULT'
+  | 'ALLOWANCE'
+  | 'GOAL_CHEER'
+  | 'LIVING'
+  | 'MEETING';
+
+/** [외부 거래계좌 트리 노드] 계층형 폴더 트리 구조 계약 */
+export interface ExternalAccountTreeNode {
+  /** [노드 식별자] 폴더 고유 ID (root 포함) */
+  id: string;
+  /** [노드 명칭] 폴더 표시명 */
+  name: string;
+  /** [아이콘] 이모지 또는 아이콘 문자열 */
+  icon?: string;
+  /** [상위 노드 식별자] 부모 폴더 ID (루트는 null) */
+  parentId?: string | null;
+  /** [하위 노드 목록] 재귀 자식 폴더 목록 */
+  children?: ExternalAccountTreeNode[];
+  /** [소속 계좌 수] 하위 포함 집계 건수 */
+  count?: number;
+}
+
+/** [외부 거래계좌] 실생활 수취인/거래처 슬림 계좌 계약 */
+export interface ExternalTransactionAccount {
+  /** [거래계좌 식별자] 고유 ID */
+  id: string;
+  /** [폴더 식별자] 소속 트리 노드 ID */
+  folderId: string;
+  /** [예금주/상호] 표시용 수취인 또는 상호명 */
+  accountHolder: string;
+  /** [은행 명칭] 금융기관명 */
+  bankName: string;
+  /** [계좌번호] 송금 계좌번호 */
+  accountNo: string;
+  /** [실예금주명] 상호와 상이한 경우 실 예금주 */
+  depositor?: string;
+  /** [기본 계좌 여부] 기본 상속 계좌 여부 */
+  isDefault: boolean;
+  /** [적용 용도 목록] 지정된 서비스 용도 목록 */
+  assignedPurposes: AccountServiceType[];
+  /** [미사용 서비스 목록] Kill-Switch 차단 서비스 목록 */
+  disabledServices: AccountServiceType[];
+  /** [메모] 자동이체일 등 관리 메모 */
+  memo?: string;
+  /** [사용 빈도] 자동완성 우선순위 카운트 */
+  usageCount: number;
+  /** [최근 사용일시] 마지막 사용 일자 */
+  lastUsedAt?: string;
+  /** [생성일시] 등록 일자 */
+  createdAt: string;
+}

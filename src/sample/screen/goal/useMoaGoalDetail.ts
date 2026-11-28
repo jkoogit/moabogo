@@ -1,15 +1,12 @@
-import React, { useState, useMemo } from 'react';
-import {
+import React, { useState, useMemo, useEffect } from 'react';
+import type {
   GoalItem,
   GoalComment,
   ExecutionRecord,
-  INITIAL_GOAL_LIST,
-} from '../../data/goal-mock-data';
-import {
-  getMemberAllowanceAccount,
-  loadUserBankAccounts,
-  maskAccountNo,
-} from '../../data/accountStorePool';
+} from '../../../contracts';
+import { useRepositories } from '../../../app/RepositoryContext';
+import { goalRepository, preferencesRepository } from '../../../services';
+import { maskAccountNumber } from '../../../shared/lib/securityGuards';
 import {
   buildIdempotencyKey,
   buildSafeTossTransferUrl,
@@ -20,16 +17,29 @@ import { getGoalPlugin } from './plugins/registry';
 export type GoalDetailTab = 'STATUS' | 'HISTORY' | 'PARTICIPANTS';
 
 export function useMoaGoalDetail(goalId: string = 'goal-1') {
-  const [goals, setGoals] = useState<GoalItem[]>(INITIAL_GOAL_LIST);
+  const { dataSourceMode } = useRepositories();
+  const [goals, setGoals] = useState<GoalItem[]>(() =>
+    goalRepository.listGoals({ mode: dataSourceMode })
+  );
+
+  useEffect(() => {
+    setGoals(goalRepository.listGoals({ mode: dataSourceMode }));
+  }, [dataSourceMode]);
+
   const currentGoal = useMemo(
-    () => goals.find((g) => g.id === goalId) || goals[0],
+    () => goals.find((g) => g.id === goalId) || goals[0] || null,
     [goals, goalId]
   );
 
-  const plugin = useMemo(() => getGoalPlugin(currentGoal.category), [currentGoal.category]);
+  const plugin = useMemo(
+    () => getGoalPlugin(currentGoal?.category || 'HABIT'),
+    [currentGoal?.category]
+  );
 
   const [activeTab, setActiveTab] = useState<GoalDetailTab>('STATUS');
-  const [sliderTargetValue, setSliderTargetValue] = useState<number>(currentGoal.targetValue);
+  const [sliderTargetValue, setSliderTargetValue] = useState<number>(
+    currentGoal?.targetValue ?? 0
+  );
 
   const [recordValue, setRecordValue] = useState('');
   const [recordMemo, setRecordMemo] = useState('');
@@ -47,7 +57,7 @@ export function useMoaGoalDetail(goalId: string = 'goal-1') {
   const [transferMemo, setTransferMemo] = useState('목표 달성 축하 용돈');
   const [processedTransferKeys, setProcessedTransferKeys] = useState<Record<string, boolean>>({});
 
-  const myAccounts = useMemo(() => loadUserBankAccounts('u-1001-koo'), []);
+  const myAccounts = useMemo(() => preferencesRepository.getUserBankAccounts('u-1001-koo'), []);
   const hasSenderAccount = myAccounts.length > 0;
   const [transferBank, setTransferBank] = useState('토스뱅크');
   const [transferAccountNo, setTransferAccountNo] = useState('');
@@ -81,6 +91,7 @@ export function useMoaGoalDetail(goalId: string = 'goal-1') {
 
   const handleRegisterExecution = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (!currentGoal) return;
     if (!recordValue.trim()) {
       showToast('⚠️ 오늘의 실천 수치를 입력해주세요.');
       return;
@@ -121,15 +132,15 @@ export function useMoaGoalDetail(goalId: string = 'goal-1') {
           companions: g.companions.map((c) =>
             c.id === 'c1'
               ? {
-                  ...c,
-                  status: 'COMPLETED',
-                  progress: `${recordValue} ${g.unit} 달성`,
-                  currentValue: c.currentValue + valNum,
-                  achievementRate: Math.min(
-                    100,
-                    Math.round(((c.currentValue + valNum) / Math.max(1, c.targetValue)) * 100)
-                  ),
-                }
+                ...c,
+                status: 'COMPLETED',
+                progress: `${recordValue} ${g.unit} 달성`,
+                currentValue: c.currentValue + valNum,
+                achievementRate: Math.min(
+                  100,
+                  Math.round(((c.currentValue + valNum) / Math.max(1, c.targetValue)) * 100)
+                ),
+              }
               : c
           ),
         };
@@ -143,6 +154,7 @@ export function useMoaGoalDetail(goalId: string = 'goal-1') {
   };
 
   const handleToggleGoalCheer = () => {
+    if (!currentGoal) return;
     if (currentGoal.myRole === 'MANAGER') {
       showToast('⚠️ 관리자는 객관적 운영자로서 응원 작성이 제한됩니다.');
       return;
@@ -162,6 +174,7 @@ export function useMoaGoalDetail(goalId: string = 'goal-1') {
   };
 
   const handleToggleRecordCheer = (recordId: string) => {
+    if (!currentGoal) return;
     if (currentGoal.myRole === 'MANAGER') {
       showToast('⚠️ 관리자는 객관적 운영자로서 응원 작성이 제한됩니다.');
       return;
@@ -188,6 +201,7 @@ export function useMoaGoalDetail(goalId: string = 'goal-1') {
 
   const handleAddStatusComment = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (!currentGoal) return;
     if (currentGoal.myRole === 'MANAGER') {
       showToast('⚠️ 관리자는 소셜 응원 댓글 작성이 제한됩니다.');
       return;
@@ -212,6 +226,7 @@ export function useMoaGoalDetail(goalId: string = 'goal-1') {
   };
 
   const handleAddHistoryComment = (recordId: string) => {
+    if (!currentGoal) return;
     if (currentGoal.myRole === 'MANAGER') {
       showToast('⚠️ 관리자는 소셜 응원 댓글 작성이 제한됩니다.');
       return;
@@ -244,7 +259,7 @@ export function useMoaGoalDetail(goalId: string = 'goal-1') {
 
   const handleOpenTransferModal = (record: ExecutionRecord) => {
     setSelectedRecordForTransfer(record);
-    const allowance = getMemberAllowanceAccount('led-group-01', record.companionName);
+    const allowance = preferencesRepository.getMemberAllowanceAccount('led-group-01', record.companionName);
     if (allowance.hasAccount && allowance.account && allowance.account.accountNo) {
       setTransferBank(allowance.account.bankName);
       setTransferAccountNo(allowance.account.accountNo);
@@ -278,14 +293,14 @@ export function useMoaGoalDetail(goalId: string = 'goal-1') {
     }
     navigator.clipboard?.writeText(validation.sanitizedUrl);
     showToast(
-      `✓ 보안 검증 완료! 토스 안전 송금 링크(${transferBank} ${maskAccountNo(
+      `✓ 보안 검증 완료! 토스 안전 송금 링크(${transferBank} ${maskAccountNumber(
         transferAccountNo
       )}, ${amountNum.toLocaleString()}원)가 복사되었습니다.`
     );
   };
 
   const handleCompleteTransfer = () => {
-    if (!selectedRecordForTransfer) return;
+    if (!currentGoal || !selectedRecordForTransfer) return;
     const targetName = selectedRecordForTransfer.companionName;
     const amountNum = parseInt(transferAmount, 10) || 5000;
     const idemKey = buildIdempotencyKey('goal_allowance_transfer', [
@@ -304,7 +319,7 @@ export function useMoaGoalDetail(goalId: string = 'goal-1') {
       id: `tcm-${Date.now()}`,
       author: '구본영(나)',
       role: currentGoal.myRole,
-      text: `💸 [용돈이체 완료] ${targetName}에게 ${amountNum.toLocaleString()}원을 송금했습니다! (${transferBank} ${maskAccountNo(
+      text: `💸 [용돈이체 완료] ${targetName}에게 ${amountNum.toLocaleString()}원을 송금했습니다! (${transferBank} ${maskAccountNumber(
         transferAccountNo
       )} / ${transferMemo})`,
       createdAt: '방금 전',
@@ -330,7 +345,7 @@ export function useMoaGoalDetail(goalId: string = 'goal-1') {
   };
 
   const handleCompleteWithoutTransfer = () => {
-    if (!selectedRecordForTransfer) return;
+    if (!currentGoal || !selectedRecordForTransfer) return;
     const targetName = selectedRecordForTransfer.companionName;
     const amountNum = parseInt(transferAmount, 10) || 5000;
 
@@ -361,6 +376,7 @@ export function useMoaGoalDetail(goalId: string = 'goal-1') {
   };
 
   const handleCopySafeInviteLink = (roleType: 'companion' | 'viewer') => {
+    if (!currentGoal) return;
     const rawUrl =
       roleType === 'companion'
         ? `https://moabogo.app/goal/${currentGoal.id}?role=companion&code=GOL-8921`

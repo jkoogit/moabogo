@@ -42,14 +42,12 @@ import {
   loadRouletteRoomSnapshot,
 } from './rouletteSyncChannel';
 import { generateGameRoomId, buildRoomShareUrl } from '../ladder/ladderSyncChannel';
-import {
-  ROULETTE_PRESETS,
+import type {
   RoulettePreset,
   RoulettePresetItem,
   UserRoulettePreset,
-  loadUserPersonalRoulettePresets,
-} from '../../../sample/data/systemStorePool';
-import { loadSystemRoulettePresets } from '../../../sample/data/systemGovernancePool';
+} from '../../../contracts';
+import { gamePresetRepository, governanceRepository } from '../../../services';
 import {
   generateRouletteResultCardBlob,
   copyBlobToClipboard,
@@ -159,13 +157,17 @@ export const RouletteGameZone: React.FC<RouletteGameZoneProps> = ({
   });
 
   // 🎯 [실시간 거버넌스 바인딩] 시스템 및 개인 맞춤(목표/당번 포함) 룰렛 프리셋 실시간 동기화
-  const [systemPresets, setSystemPresets] = useState<RoulettePreset[]>(() => loadSystemRoulettePresets());
-  const [personalPresets, setPersonalPresets] = useState<UserRoulettePreset[]>(() => loadUserPersonalRoulettePresets());
+  const [systemPresets, setSystemPresets] = useState<RoulettePreset[]>(() =>
+    governanceRepository.listSystemRoulettePresets()
+  );
+  const [personalPresets, setPersonalPresets] = useState<UserRoulettePreset[]>(() =>
+    gamePresetRepository.getUserPersonalRoulettePresets()
+  );
 
   useEffect(() => {
     const handleStorageChange = () => {
-      setSystemPresets(loadSystemRoulettePresets());
-      setPersonalPresets(loadUserPersonalRoulettePresets());
+      setSystemPresets(governanceRepository.listSystemRoulettePresets());
+      setPersonalPresets(gamePresetRepository.getUserPersonalRoulettePresets());
     };
     window.addEventListener('storage', handleStorageChange);
     return () => window.removeEventListener('storage', handleStorageChange);

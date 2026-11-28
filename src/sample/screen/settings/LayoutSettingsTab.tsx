@@ -8,17 +8,18 @@ import {
   Sparkles,
   CheckCircle2,
 } from 'lucide-react';
-import {
-  ModuleConfig,
+import type {
+  CommonServicePreferences,
   DashboardModuleId,
   DashboardPreset,
-  DEFAULT_MODULES,
-  PRESET_LABELS,
-  loadDashboardModules,
-  saveDashboardModules,
+  ModuleConfig,
+} from '../../../contracts';
+import { preferencesRepository } from '../../../services';
+import {
   applyDashboardPreset,
-} from '../../data/dashboardConfigPool';
-import { CommonServicePreferences } from '../../data/servicePreferencesPool';
+  DASHBOARD_DEFAULT_MODULES,
+  DASHBOARD_PRESET_LABELS,
+} from '../../../shared/lib/preferencesDefaults';
 import { CommonServicePanel } from './CommonServicePanel';
 
 interface LayoutSettingsTabProps {
@@ -33,18 +34,18 @@ export const LayoutSettingsTab: React.FC<LayoutSettingsTabProps> = ({
   onNotify,
 }) => {
   const [dashboardModules, setDashboardModules] = useState<ModuleConfig[]>(() =>
-    loadDashboardModules()
+    preferencesRepository.getDashboardModules()
   );
   const [selectedPreset, setSelectedPreset] = useState<DashboardPreset>('DEFAULT');
   const [selectedPreviewModule, setSelectedPreviewModule] = useState<ModuleConfig>(() => {
-    const mods = loadDashboardModules();
-    return mods[0] || DEFAULT_MODULES[0];
+    const mods = preferencesRepository.getDashboardModules();
+    return mods[0] || DASHBOARD_DEFAULT_MODULES[0];
   });
 
   const handleToggleModule = (id: DashboardModuleId) => {
     setDashboardModules((prev) => {
       const updated = prev.map((m) => (m.id === id ? { ...m, enabled: !m.enabled } : m));
-      saveDashboardModules(updated);
+      preferencesRepository.saveDashboardModules(updated);
       const nextPreview = updated.find((m) => m.id === selectedPreviewModule.id);
       if (nextPreview) setSelectedPreviewModule(nextPreview);
       return updated;
@@ -60,7 +61,7 @@ export const LayoutSettingsTab: React.FC<LayoutSettingsTabProps> = ({
       const temp = updated[index];
       updated[index] = updated[targetIndex];
       updated[targetIndex] = temp;
-      saveDashboardModules(updated);
+      preferencesRepository.saveDashboardModules(updated);
       return updated;
     });
   };
@@ -69,7 +70,7 @@ export const LayoutSettingsTab: React.FC<LayoutSettingsTabProps> = ({
     setSelectedPreset(preset);
     const updated = applyDashboardPreset(preset, dashboardModules);
     setDashboardModules(updated);
-    saveDashboardModules(updated);
+    preferencesRepository.saveDashboardModules(updated);
     onNotify();
   };
 
@@ -101,7 +102,7 @@ export const LayoutSettingsTab: React.FC<LayoutSettingsTabProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           {(['DEFAULT', 'FINANCE_FIRST', 'LIFE_FIRST', 'QUICK_GAME'] as DashboardPreset[]).map(
             (presetKey) => {
-              const info = PRESET_LABELS[presetKey];
+              const info = DASHBOARD_PRESET_LABELS[presetKey];
               const isSelected = selectedPreset === presetKey;
               return (
                 <button

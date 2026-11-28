@@ -9,15 +9,21 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import type { Ledger } from '../contracts';
 import { useApiQuery } from '../hooks/useApi';
 import {
+  carRepository,
+  dutyRepository,
   financeRepository,
+  gamePresetRepository,
+  goalRepository,
+  governanceRepository,
   initSyncEngine,
   ledgerRepository,
   offlineRepository,
   preferencesRepository,
+  routineRepository,
   toLegacyLedger,
   type DataSourceMode,
 } from '../services';
-import { registerLocalAdapters } from '../adapters/local/localRepositoryAdapter';
+import { registerRuntimeAdapters } from '../adapters/runtime/runtimeStorageAdapter';
 
 export type QuickActionMode = 'MONEY' | 'DUTY' | null;
 
@@ -41,16 +47,24 @@ export interface RepositoryContextValue {
     finance: typeof financeRepository;
     offline: typeof offlineRepository;
     preferences: typeof preferencesRepository;
+    goal: typeof goalRepository;
+    car: typeof carRepository;
+    routine: typeof routineRepository;
+    duty: typeof dutyRepository;
+    gamePreset: typeof gamePresetRepository;
+    governance: typeof governanceRepository;
   };
 }
 
-const DEFAULT_FALLBACK_MODE: DataSourceMode =
-  (import.meta as ImportMeta & { env?: { MODE?: string } }).env?.MODE === 'production'
-    ? 'API_ONLY'
-    : 'API_WITH_LOCAL_FALLBACK';
+const IS_PRODUCTION =
+  (import.meta as ImportMeta & { env?: { MODE?: string } }).env?.MODE === 'production';
 
-// 부트스트랩 시 동기화: 초기 마운트 전에 포트가 즉시 사용 가능하도록 사전 등록
-registerLocalAdapters(DEFAULT_FALLBACK_MODE !== 'API_ONLY');
+const DEFAULT_FALLBACK_MODE: DataSourceMode = IS_PRODUCTION
+  ? 'API_ONLY'
+  : 'API_WITH_LOCAL_FALLBACK';
+
+// 부트스트랩 시 순수 런타임 IndexedDB/LocalStorage 어댑터는 항상 동기 선등록 (Mock 시드 0건)
+registerRuntimeAdapters();
 
 const RepositoryContext = createContext<RepositoryContextValue | null>(null);
 
@@ -64,13 +78,39 @@ export const RepositoryProvider: React.FC<RepositoryProviderProps> = ({
   children,
 }) => {
   const [dataSourceMode, setDataSourceMode] = useState<DataSourceMode>(initialMode);
+  const [adaptersReady, setAdaptersReady] = useState<boolean>(
+    () => IS_PRODUCTION || initialMode === 'API_ONLY'
+  );
   const [pendingQueueCount, setPendingQueueCount] = useState<number>(() =>
     offlineRepository.getPendingCount()
   );
   const [quickPopupMode, setQuickPopupMode] = useState<QuickActionMode>(null);
 
   useEffect(() => {
-    registerLocalAdapters(dataSourceMode !== 'API_ONLY');
+    if (IS_PRODUCTION) {
+      registerRuntimeAdapters();
+      setAdaptersReady(true);
+      return;
+    }
+    let cancelled = false;
+    void import('../adapters/local/localRepositoryAdapter')
+      .then(({ registerLocalAdapters }) => {
+        if (cancelled) return;
+        if (dataSourceMode === 'API_ONLY') {
+          registerLocalAdapters(false);
+          registerRuntimeAdapters();
+        } else {
+          registerLocalAdapters(true);
+        }
+        setPendingQueueCount(offlineRepository.getPendingCount());
+        setAdaptersReady(true);
+      })
+      .catch(() => {
+        if (!cancelled) setAdaptersReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [dataSourceMode]);
 
   useEffect(() => {
@@ -132,6 +172,12 @@ export const RepositoryProvider: React.FC<RepositoryProviderProps> = ({
         finance: financeRepository,
         offline: offlineRepository,
         preferences: preferencesRepository,
+        goal: goalRepository,
+        car: carRepository,
+        routine: routineRepository,
+        duty: dutyRepository,
+        gamePreset: gamePresetRepository,
+        governance: governanceRepository,
       },
     }),
     [
@@ -146,7 +192,11 @@ export const RepositoryProvider: React.FC<RepositoryProviderProps> = ({
     ]
   );
 
-  return <RepositoryContext.Provider value={value}>{children}</RepositoryContext.Provider>;
+  return (
+    <RepositoryContext.Provider value={value}>
+      {adaptersReady ? children : null}
+    </RepositoryContext.Provider>
+  );
 };
 
 /** Composition Root DI 컨텍스트 조회 훅 */

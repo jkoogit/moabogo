@@ -5,12 +5,13 @@ import {
   ElmCmb01,
   ElmFlt01,
 } from '../elements/Tokens';
-import {
-  GoalItem,
+import type {
   GoalCategory,
+  GoalItem,
   GoalRole,
-  INITIAL_GOAL_LIST,
-} from '../data/goal-mock-data';
+} from '../../contracts';
+import { useRepositories } from '../../app/RepositoryContext';
+import { goalRepository } from '../../services';
 import {
   Users,
   Eye,
@@ -33,7 +34,10 @@ export const SCR_GOL_01_모아목표관리: React.FC<{
   onSelectGoal?: (goalId: string) => void;
   onBack?: () => void;
 }> = ({ onSelectGoal, onBack }) => {
-  const [goals, setGoals] = useState<GoalItem[]>(INITIAL_GOAL_LIST);
+  const { dataSourceMode } = useRepositories();
+  const [goals, setGoals] = useState<GoalItem[]>(() =>
+    goalRepository.listGoals({ mode: dataSourceMode })
+  );
   const [categoryComboText, setCategoryComboText] = useState('전체 목표');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedRoles, setSelectedRoles] = useState<GoalRole[]>([]);

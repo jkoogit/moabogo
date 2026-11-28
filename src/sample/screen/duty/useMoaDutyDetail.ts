@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import {
+import type {
   MoaDuty,
   DutyExecutionLog,
   DutyRotationPolicy,
@@ -9,32 +9,37 @@ import {
   DutyStatsDataPoint,
   SubstituteSettlementItem,
   DutyComprehensiveReport,
-} from '../../../types';
+} from '../../../contracts';
+import { useRepositories } from '../../../app/RepositoryContext';
+import { dutyRepository } from '../../../services';
 import {
-  INITIAL_DUTIES,
-  INITIAL_DUTY_CATEGORIES,
-  INITIAL_DUTY_LOGS,
-  INITIAL_SUBSTITUTE_SETTLEMENTS,
   calculateNextAssignee,
   calculateDutyStats,
   calculateMemberRanks,
   calculateDutyKPIs,
   calculateSubstituteNetting,
   generateDutyComprehensiveReport,
-} from '../../dutyStore';
-import { OFFLINE_PROOF_CLEANING } from '../../shared/offlineProofAssets';
+} from '../../../shared/lib/dutyCalculations';
+import { OFFLINE_PROOF_CLEANING } from '../../../shared/lib/offlineProofAssets';
 import { validateDutyExternalUrl } from './dutyUtils';
 
 export type DutyDetailTab = 'EXECUTION' | 'STATS' | 'SUBSTITUTE' | 'LOGS' | 'MEMBERS';
 
 export function useMoaDutyDetail(dutyId: string = 'duty-01') {
-  const [duties, setDuties] = useState<MoaDuty[]>(INITIAL_DUTIES);
+  const { dataSourceMode } = useRepositories();
+  const [duties, setDuties] = useState<MoaDuty[]>(() =>
+    dutyRepository.listDuties({ mode: dataSourceMode })
+  );
   const [currentDutyId] = useState<string>(dutyId);
-  const [logs, setLogs] = useState<DutyExecutionLog[]>(INITIAL_DUTY_LOGS);
-  const [settlements] = useState<SubstituteSettlementItem[]>(INITIAL_SUBSTITUTE_SETTLEMENTS);
+  const [logs, setLogs] = useState<DutyExecutionLog[]>(() =>
+    dutyRepository.listDutyLogs({ mode: dataSourceMode })
+  );
+  const [settlements] = useState<SubstituteSettlementItem[]>(() =>
+    dutyRepository.listSubstituteSettlements({ mode: dataSourceMode })
+  );
 
   const duty = useMemo(() => {
-    return duties.find((d) => d.duty_id === currentDutyId) || duties[0];
+    return duties.find((d) => d.duty_id === currentDutyId) || duties[0] || null;
   }, [duties, currentDutyId]);
 
   const [isRecruitmentOpen, setIsRecruitmentOpen] = useState(true);
@@ -92,24 +97,27 @@ export function useMoaDutyDetail(dutyId: string = 'duty-01') {
   const nettingPairs = useMemo(() => calculateSubstituteNetting(settlements), [settlements]);
   const nextAssignee = useMemo(
     () =>
-      calculateNextAssignee(
-        duty.rotation_policy,
-        duty.participants,
-        duty.current_assigned_participant_id
-      ),
+      duty
+        ? calculateNextAssignee(
+            duty.rotation_policy,
+            duty.participants,
+            duty.current_assigned_participant_id
+          )
+        : null,
     [duty]
   );
 
   const shortInviteUrl = useMemo(() => {
+    if (!duty) return '';
     const code = duty.duty_id.replace('duty-', 'd-');
     const raw = `https://moabogo.app/i/${code}`;
     const check = validateDutyExternalUrl(raw);
     return check.valid && check.sanitizedUrl ? check.sanitizedUrl : raw;
-  }, [duty.duty_id]);
+  }, [duty]);
 
   const dutyLogs = useMemo(
-    () => logs.filter((l) => l.duty_id === duty.duty_id),
-    [logs, duty.duty_id]
+    () => (duty ? logs.filter((l) => l.duty_id === duty.duty_id) : []),
+    [logs, duty]
   );
 
   const filteredLogs = useMemo(() => {
@@ -126,6 +134,7 @@ export function useMoaDutyDetail(dutyId: string = 'duty-01') {
   }, [dutyLogs]);
 
   const handleOpenEditModal = () => {
+    if (!duty) return;
     setEditFormTitle(duty.duty_title);
     setEditFormDesc(duty.duty_description || '');
     setEditFormCategory(duty.category_id);
@@ -142,11 +151,14 @@ export function useMoaDutyDetail(dutyId: string = 'duty-01') {
 
   const handleSaveDutyEdit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!duty) return;
     if (!editFormTitle.trim()) {
       showToast('당번 명칭을 입력해주세요.');
       return;
     }
-    const catObj = INITIAL_DUTY_CATEGORIES.find((c) => c.category_id === editFormCategory);
+    const catObj = dutyRepository
+      .listDutyCategories({ mode: dataSourceMode })
+      .find((c) => c.category_id === editFormCategory);
 
     setDuties((prev) =>
       prev.map((d) =>
@@ -178,6 +190,7 @@ export function useMoaDutyDetail(dutyId: string = 'duty-01') {
 
   const handleSubmitProof = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!duty) return;
     if (!proofMemo.trim()) {
       showToast('완수 확인 메모를 작성해주세요.');
       return;
@@ -222,6 +235,7 @@ export function useMoaDutyDetail(dutyId: string = 'duty-01') {
   };
 
   const handleApproveDuty = () => {
+    if (!duty) return;
     setDuties((prev) =>
       prev.map((d) =>
         d.duty_id === duty.duty_id
@@ -234,6 +248,7 @@ export function useMoaDutyDetail(dutyId: string = 'duty-01') {
 
   const handleSubmitSubstitute = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!duty) return;
     if (subTargetType === 'DIRECT' && selectedSubTargetMemberIds.length === 0) {
       showToast('대신수행을 요청할 대상 구성원을 최소 1명 이상 선택해주세요.');
       return;
@@ -265,6 +280,7 @@ export function useMoaDutyDetail(dutyId: string = 'duty-01') {
   };
 
   const handleRemoveMember = (participantId: string, memberName: string) => {
+    if (!duty) return;
     if (duty.participants.length <= 1) {
       showToast('최소 1명 이상의 수행원이 유지되어야 합니다.');
       return;

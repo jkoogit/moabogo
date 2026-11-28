@@ -1,13 +1,7 @@
 import React, { useState } from 'react';
 import { Users } from 'lucide-react';
-import {
-  ScreenItem,
-  RoleGroupItem,
-  loadManagedScreens,
-  saveManagedScreens,
-  loadManagedRoles,
-  saveManagedRoles,
-} from '../../data/systemGovernancePool';
+import type { RoleGroupItem, ScreenItem } from '../../../contracts';
+import { governanceRepository } from '../../../services';
 import { RbacTermsSubTab } from './RbacTermsSubTab';
 import { RbacMenusSubTab, RbacScreensSubTab } from './RbacMenusScreensSubTabs';
 import {
@@ -24,19 +18,23 @@ interface RbacGovernanceTabProps {
 
 export const RbacGovernanceTab: React.FC<RbacGovernanceTabProps> = ({ onToast }) => {
   const [rbacSubTab, setRbacSubTab] = useState<RbacSubTabId>('TERMS');
-  const [screens, setScreens] = useState<ScreenItem[]>(() => loadManagedScreens());
-  const [roles, setRoles] = useState<RoleGroupItem[]>(() => loadManagedRoles());
+  const [screens, setScreens] = useState<ScreenItem[]>(() =>
+    governanceRepository.listManagedScreens()
+  );
+  const [roles, setRoles] = useState<RoleGroupItem[]>(() =>
+    governanceRepository.listManagedRoles()
+  );
 
   const handleSyncScreensAndRoles = (nextScreens: ScreenItem[], nextRoles: RoleGroupItem[]) => {
     setScreens(nextScreens);
-    saveManagedScreens(nextScreens);
+    governanceRepository.saveManagedScreens(nextScreens);
     setRoles(nextRoles);
-    saveManagedRoles(nextRoles);
+    governanceRepository.saveManagedRoles(nextRoles);
   };
 
   const handleUpdateRolesOnly = (nextRoles: RoleGroupItem[]) => {
     setRoles(nextRoles);
-    saveManagedRoles(nextRoles);
+    governanceRepository.saveManagedRoles(nextRoles);
   };
 
   return (

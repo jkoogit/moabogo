@@ -5,7 +5,7 @@ import {
   LadderResultMap,
   LADDER_COL_WIDTH,
 } from './types';
-import { StorePreset, StoreMenuItem } from '../../../sample/data/systemStorePool';
+import type { StoreMenuItem, StorePreset } from '../../../contracts';
 
 export const getStoreMenuEmoji = (item: StoreMenuItem): string => {
   if (item.iconName) return item.iconName;

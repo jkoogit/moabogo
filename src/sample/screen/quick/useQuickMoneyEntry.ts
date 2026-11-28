@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { addOfflineQueueItem } from '../../data/offlineQueueStore';
+import { offlineRepository } from '../../../services';
 import {
   buildOcrPreviewSvgDataUrl,
   createIdempotencyKey,
@@ -121,7 +121,7 @@ export function useQuickMoneyEntry(isOffline: boolean, onSuccess?: () => void) {
       isOffline || (typeof navigator !== 'undefined' && navigator.onLine === false);
 
     if (networkOffline) {
-      addOfflineQueueItem({
+      offlineRepository.enqueueItem({
         idempotencyKey,
         type: 'LEDGER_EXPENSE',
         title: `${isAssetTransfer ? '[TRANSFER] ' : ''}${merchant || '빠른 머니등록'}`,

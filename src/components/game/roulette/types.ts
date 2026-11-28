@@ -1,5 +1,5 @@
 import { RouletteSliceItem } from '../types';
-import { RoulettePreset } from '../../../sample/data/systemStorePool';
+import type { RoulettePreset } from '../../../contracts';
 
 export interface RouletteSlice {
   item: RouletteSliceItem;

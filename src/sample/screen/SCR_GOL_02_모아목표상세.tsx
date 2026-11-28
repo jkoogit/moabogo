@@ -31,6 +31,25 @@ export const SCR_GOL_02_모아목표상세: React.FC<{
   const state = useMoaGoalDetail(goalId);
   const { currentGoal, plugin } = state;
 
+  if (!currentGoal) {
+    return (
+      <div className="w-full max-w-4xl mx-auto px-4 py-12 text-center space-y-4">
+        <p className="text-sm font-semibold text-slate-500 dark:text-zinc-400">
+          조회된 결과가 없습니다.
+        </p>
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 text-xs font-bold cursor-pointer"
+          >
+            목록으로 돌아가기
+          </button>
+        )}
+      </div>
+    );
+  }
+
   const roleBadgeType =
     currentGoal.myRole === 'MANAGER'
       ? 'INDIGO'

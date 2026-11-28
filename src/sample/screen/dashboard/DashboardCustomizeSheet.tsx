@@ -1,12 +1,12 @@
 import React from 'react';
 import { ArrowDown, ArrowUp, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { ElmBsh01, ElmSwt01 } from '../../elements/Tokens';
-import {
+import type {
   DashboardModuleId,
   DashboardPreset,
   ModuleConfig,
-  PRESET_LABELS,
-} from '../../data/dashboardConfigPool';
+} from '../../../contracts';
+import { DASHBOARD_PRESET_LABELS } from '../../../shared/lib/preferencesDefaults';
 
 interface DashboardCustomizeSheetProps {
   isOpen: boolean;
@@ -108,7 +108,7 @@ export const DashboardCustomizeSheet: React.FC<DashboardCustomizeSheetProps> = (
                         : 'bg-slate-50 dark:bg-zinc-800 text-slate-700 dark:text-zinc-200 border-slate-200 dark:border-zinc-700 hover:border-indigo-400'
                     }`}
                   >
-                    {PRESET_LABELS[presetKey].title}
+                    {DASHBOARD_PRESET_LABELS[presetKey].title}
                   </button>
                 );
               }

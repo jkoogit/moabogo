@@ -318,9 +318,7 @@ export function resolveOfflineConflict(id: string, action: 'OVERWRITE' | 'DISCAR
 
 export function clearOfflineQueue(): void {
   try {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem(STORAGE_KEY);
-    }
+    writeMirrorToLocalStorage([]);
     void writeQueueToIDB([]);
     notifyQueueChange();
   } catch (err) {

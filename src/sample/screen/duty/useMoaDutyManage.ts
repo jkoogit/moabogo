@@ -1,17 +1,14 @@
 import React, { useState, useMemo } from 'react';
 import { CategoryTreeNode } from '../../elements/Tokens';
-import {
-  MoaDuty,
-  DutyCategory,
-  DutyRotationPolicy,
+import type {
   DutyApprovalPolicy,
-} from '../../../types';
-import {
-  INITIAL_DUTIES,
-  INITIAL_DUTY_CATEGORIES,
-  INITIAL_INVITATIONS,
+  DutyCategory,
   DutyInvitation,
-} from '../../dutyStore';
+  DutyRotationPolicy,
+  MoaDuty,
+} from '../../../contracts';
+import { useRepositories } from '../../../app/RepositoryContext';
+import { dutyRepository } from '../../../services';
 
 export type DutyManageTab = 'ALL' | 'MY' | 'SUBSTITUTE' | 'INVITATION';
 export type DutySortOption = 'DUE_DATE' | 'TITLE' | 'COMPLETED';
@@ -39,9 +36,16 @@ export const AVAILABLE_LEDGER_MEMBERS: LedgerMemberCandidate[] = [
 ];
 
 export function useMoaDutyManage() {
-  const [duties, setDuties] = useState<MoaDuty[]>(INITIAL_DUTIES);
-  const [categories] = useState<DutyCategory[]>(INITIAL_DUTY_CATEGORIES);
-  const [invitations, setInvitations] = useState<DutyInvitation[]>(INITIAL_INVITATIONS);
+  const { dataSourceMode } = useRepositories();
+  const [duties, setDuties] = useState<MoaDuty[]>(() =>
+    dutyRepository.listDuties({ mode: dataSourceMode })
+  );
+  const [categories] = useState<DutyCategory[]>(() =>
+    dutyRepository.listDutyCategories({ mode: dataSourceMode })
+  );
+  const [invitations, setInvitations] = useState<DutyInvitation[]>(() =>
+    dutyRepository.listInvitations({ mode: dataSourceMode })
+  );
 
   const [activeTab, setActiveTab] = useState<DutyManageTab>('ALL');
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);

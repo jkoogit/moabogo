@@ -7,10 +7,8 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { ThemeMode } from '../../../context/ThemeContext';
-import {
-  getCurrentUserDefaultAccount,
-  maskAccountNo,
-} from '../../data/accountStorePool';
+import { preferencesRepository } from '../../../services';
+import { maskAccountNumber } from '../../../shared/lib/securityGuards';
 import {
   BentoCardHeader,
   getBentoBorderClass,
@@ -127,7 +125,7 @@ export const MyPageBentoCard: React.FC<{
   onNotify?: (msg: string) => void;
 }> = ({ resolvedTheme, orderStyle, ledgerCount, onNavigate, onNotify }) => {
   const [isExpanded, setIsExpanded] = useState(true);
-  const defaultAccount = getCurrentUserDefaultAccount('u-1001-koo');
+  const defaultAccount = preferencesRepository.getCurrentUserDefaultAccount('u-1001-koo');
 
   const handleCopyAccount = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -136,7 +134,7 @@ export const MyPageBentoCard: React.FC<{
     if (navigator?.clipboard) {
       navigator.clipboard.writeText(copyText);
     }
-    onNotify?.(`✓ 대표 송금계좌가 복사되었습니다: ${defaultAccount.bankName} ${maskAccountNo(defaultAccount.accountNo)}`);
+    onNotify?.(`✓ 대표 송금계좌가 복사되었습니다: ${defaultAccount.bankName} ${maskAccountNumber(defaultAccount.accountNo)}`);
   };
 
   return (
@@ -194,7 +192,7 @@ export const MyPageBentoCard: React.FC<{
                     <span className="truncate">{defaultAccount.bankName} (대표)</span>
                   </div>
                   <div className="text-xs font-mono font-bold text-slate-800 dark:text-zinc-200 truncate mt-0.5">
-                    {maskAccountNo(defaultAccount.accountNo)}
+                    {maskAccountNumber(defaultAccount.accountNo)}
                   </div>
                 </div>
                 <button

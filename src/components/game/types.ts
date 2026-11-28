@@ -1,4 +1,4 @@
-import { StoreMenuItem } from '../../sample/data/systemStorePool';
+import type { StoreMenuItem } from '../../contracts';
 
 export interface Participant {
   id: string;

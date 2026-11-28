@@ -10,7 +10,8 @@
     "build:stg": "vite build --mode staging",
     "build:prod": "vite build --mode production",
     "start": "tsx server.ts",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "node --import tsx --test \"tests/**/*.test.ts\""
   },
   "dependencies": {
     "express": "^4.21.2",

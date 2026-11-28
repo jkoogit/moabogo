@@ -10,3 +10,8 @@ export * from './event';
 export * from './ocr';
 export * from './preferences';
 export * from './sync';
+export * from './goal';
+export * from './car';
+export * from './routine';
+export * from './game';
+export * from './governance';

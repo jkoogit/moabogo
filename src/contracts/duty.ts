@@ -538,3 +538,27 @@ export interface DutyComprehensiveReport {
   /** [상계 쌍 목록] 1:1 상계 정산 결과 목록 */
   netting_pairs: SubstituteNettingPair[];
 }
+
+/** [당번 초대 항목] 다른 사용자가 보낸 당번·목표 참여 초대 계약 */
+export interface DutyInvitation {
+  /** [초대 식별자] 초대 고유 ID */
+  invitation_id: string;
+  /** [당번 제목] 초대 대상 과업/목표 명칭 */
+  duty_title: string;
+  /** [카테고리 명칭] 분류 이름 */
+  category_name: string;
+  /** [초대자 명칭] 초대한 사용자 이름 */
+  inviter_name: string;
+  /** [초대 역할] ASSIGNEE | VIEWER */
+  role: DutyParticipantRole;
+  /** [미션 유형] DUTY | GOAL */
+  mission_type: 'DUTY' | 'GOAL';
+  /** [주기 라벨] 반복 주기 요약 설명 */
+  cycle_label: string;
+  /** [초대 일시] 초대 생성 시각 */
+  invited_at: string;
+  /** [초대 링크] 안전 도메인 검증 대상 초대 URL */
+  invite_link: string;
+  /** [초대 상태] PENDING | ACCEPTED | REJECTED */
+  status: 'PENDING' | 'ACCEPTED' | 'REJECTED';
+}
