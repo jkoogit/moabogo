@@ -38,10 +38,10 @@ function buildSeedSession(): OfflineAuthSession {
   const now = new Date();
   const exp = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
   return {
-    sessionId: 'sess_seed_koo_01',
-    userId: 'u-1001-koo',
-    email: 'jkok2j2m@gmail.com',
-    nickname: '구본영(호스트)',
+    sessionId: 'sess_seed_decoy_01',
+    userId: 'u-decoy-01',
+    email: 'host_decoy_01@example.invalid',
+    nickname: '가명_호스트01',
     provider: 'EMAIL',
     maskedToken: 'moa_idb_9f4a****c81e',
     issuedAt: formatDateTime(now),
@@ -165,9 +165,9 @@ export function issueOfflineSession(params: {
 
   const session: OfflineAuthSession = {
     sessionId: `sess_${Date.now().toString(36)}`,
-    userId: 'u-1001-koo',
-    email: params.email || 'jkok2j2m@gmail.com',
-    nickname: params.nickname || '구본영(호스트)',
+    userId: 'u-decoy-01',
+    email: params.email || 'host_decoy_01@example.invalid',
+    nickname: params.nickname || '가명_호스트01',
     provider: params.provider,
     maskedToken: `moa_idb_${randHead}****${randTail}`,
     issuedAt: formatDateTime(now),

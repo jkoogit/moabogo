@@ -4,26 +4,95 @@
 // DB 매핑: user_service_preferences (service_code = 'CAR'|'DAY'|'ROUTINE'|'OFFLINE'|'LEDGER')
 // ============================================================================
 
-import { Vehicle, CarUserSettings, VehicleMaintenanceRule } from '../screen/car/types';
-import { INITIAL_VEHICLES, INITIAL_CAR_SETTINGS } from '../screen/car/carMockData';
-import { DEFAULT_DISPLAY_SETTINGS, DisplaySettings } from '../screen/day/types';
+import type {
+  CarMaintenanceDefaultPreset,
+  CarMaintenanceRuleType,
+  CarPreferencesState,
+  CarUserSettings,
+  CommonServicePreferences,
+  DisplaySettings,
+  OfflineSyncPreferences,
+  RoutineExtendedPreferences,
+  Vehicle,
+} from '../../contracts';
+
+export type {
+  CarMaintenanceDefaultPreset,
+  CarPreferencesState,
+  CommonServicePreferences,
+  OfflineSyncPreferences,
+  RoutineExtendedPreferences,
+};
+
+const DEFAULT_CAR_VEHICLES: Vehicle[] = [
+  {
+    vehicle_id: 'veh-1',
+    owner_user_id: 'user-1',
+    shared_ledger_id: 'led-1',
+    nickname: '우리집 쏘렌토',
+    plate_number: '12가 3456',
+    manufacturer: '기아 (KIA)',
+    model_name: '쏘렌토 하이브리드 MQ4',
+    model_year: 2023,
+    fuel_type: 'HYBRID',
+    current_odometer_km: 48520,
+    is_primary: true,
+    is_active: true,
+    created_at: '2026-01-10',
+    updated_at: '2026-11-24',
+  },
+  {
+    vehicle_id: 'veh-2',
+    owner_user_id: 'user-1',
+    shared_ledger_id: 'led-2',
+    nickname: '출퇴근 레이 EV',
+    plate_number: '78나 9012',
+    manufacturer: '기아 (KIA)',
+    model_name: '더 뉴 레이 EV',
+    model_year: 2024,
+    fuel_type: 'EV',
+    current_odometer_km: 14200,
+    is_primary: false,
+    is_active: true,
+    created_at: '2026-03-15',
+    updated_at: '2026-11-20',
+  },
+];
+
+const DEFAULT_CAR_SETTINGS: CarUserSettings = {
+  sync_to_day_targets: ['INSURANCE', 'LEGAL_INSPECTION'],
+  auto_reconcile_duplicates: true,
+  privacy_mask_plate_number: true,
+};
+
+const DEFAULT_DAY_DISPLAY_SETTINGS: DisplaySettings = {
+  masterLedger: true,
+  masterDuty: true,
+  masterGoal: true,
+  masterRoutine: true,
+  masterDiary: true,
+  itemBilling: true,
+  itemFixedExpense: true,
+  itemSalary: true,
+  itemMyDuty: true,
+  itemAllDuty: true,
+  itemSubstitute: true,
+  itemGoalDeadline: true,
+  itemGoalMilestone: true,
+  itemRoutineMedicine: true,
+  itemRoutineTax: true,
+  pastYearsCount: 3,
+  collectImages: true,
+  collectAudio: true,
+  collectDocs: true,
+  panelPosition: 'RIGHT',
+  isHistoryVisible: true,
+  isHistoryContentCollapsed: false,
+};
 
 /* -------------------------------------------------------------------------
    1. 모아부릉 (CAR) 차량 목록, 프라이버시, 모아데이 투영, 소모품 주기 프리셋
    ------------------------------------------------------------------------- */
-export interface CarMaintenanceDefaultPreset {
-  ruleType: VehicleMaintenanceRule['rule_type'];
-  label: string;
-  intervalMonths?: number;
-  intervalKm?: number;
-  alertDaysBefore: number;
-}
-
-export interface CarPreferencesState {
-  vehicles: Vehicle[];
-  settings: CarUserSettings;
-  maintenancePresets: CarMaintenanceDefaultPreset[];
-}
 
 export const DEFAULT_CAR_MAINTENANCE_PRESETS: CarMaintenanceDefaultPreset[] = [
   { ruleType: 'ENGINE_OIL', label: '엔진오일 & 필터 세트', intervalMonths: 6, intervalKm: 10000, alertDaysBefore: 14 },
@@ -46,8 +115,8 @@ export function maskPlateNumber(plateNumber: string, shouldMask: boolean): strin
 
 export function loadCarPreferences(): CarPreferencesState {
   const fallback: CarPreferencesState = {
-    vehicles: INITIAL_VEHICLES,
-    settings: INITIAL_CAR_SETTINGS,
+    vehicles: DEFAULT_CAR_VEHICLES,
+    settings: DEFAULT_CAR_SETTINGS,
     maintenancePresets: DEFAULT_CAR_MAINTENANCE_PRESETS,
   };
   try {
@@ -55,9 +124,12 @@ export function loadCarPreferences(): CarPreferencesState {
     if (!raw) return fallback;
     const parsed = JSON.parse(raw);
     return {
-      vehicles: Array.isArray(parsed?.vehicles) && parsed.vehicles.length > 0 ? parsed.vehicles : INITIAL_VEHICLES,
+      vehicles:
+        Array.isArray(parsed?.vehicles) && parsed.vehicles.length > 0
+          ? parsed.vehicles
+          : DEFAULT_CAR_VEHICLES,
       settings: {
-        ...INITIAL_CAR_SETTINGS,
+        ...DEFAULT_CAR_SETTINGS,
         ...(parsed?.settings || {}),
       },
       maintenancePresets:
@@ -90,10 +162,10 @@ export const DAY_SETTINGS_UPDATED_EVENT = 'moabogo_day_settings_updated';
 export function loadDayDisplaySettings(): DisplaySettings {
   try {
     const raw = localStorage.getItem(DAY_SETTINGS_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_DISPLAY_SETTINGS };
-    return { ...DEFAULT_DISPLAY_SETTINGS, ...JSON.parse(raw) };
+    if (!raw) return { ...DEFAULT_DAY_DISPLAY_SETTINGS };
+    return { ...DEFAULT_DAY_DISPLAY_SETTINGS, ...JSON.parse(raw) };
   } catch {
-    return { ...DEFAULT_DISPLAY_SETTINGS };
+    return { ...DEFAULT_DAY_DISPLAY_SETTINGS };
   }
 }
 
@@ -111,12 +183,6 @@ export function saveDayDisplaySettings(settings: DisplaySettings): void {
 /* -------------------------------------------------------------------------
    3. 모아루틴 (ROUTINE) 운영 세부 기본값
    ------------------------------------------------------------------------- */
-export interface RoutineExtendedPreferences {
-  defaultBriefingTime: string;
-  streakGraceDays: 0 | 1 | 2;
-  mvnoDefaultMaxLines: number;
-  taxReminderDaysBefore: 1 | 3 | 5 | 7;
-}
 
 export const DEFAULT_ROUTINE_EXTENDED_PREFS: RoutineExtendedPreferences = {
   defaultBriefingTime: '08:30',
@@ -152,10 +218,6 @@ export function saveRoutineExtendedPreferences(prefs: RoutineExtendedPreferences
 /* -------------------------------------------------------------------------
    4. 오프라인·세션 (OFFLINE) 동기화 및 충돌 정책
    ------------------------------------------------------------------------- */
-export interface OfflineSyncPreferences {
-  autoSyncIntervalSec: 0 | 30 | 60 | 300;
-  defaultConflictPolicy: 'MANUAL_CONFIRM' | 'AUTO_OVERWRITE';
-}
 
 export const DEFAULT_OFFLINE_SYNC_PREFS: OfflineSyncPreferences = {
   autoSyncIntervalSec: 30,
@@ -189,15 +251,6 @@ export function saveOfflineSyncPreferences(prefs: OfflineSyncPreferences): void 
 /* -------------------------------------------------------------------------
    5. 전 서비스 공통 (LEDGER · MYP · 전 서비스 개인 알림)
    ------------------------------------------------------------------------- */
-export interface CommonServicePreferences {
-  defaultLedgerId: string;
-  expenseCategoryOrder: string[];
-  mypageQuickAccountCopy: boolean;
-  mypageProfileVisibility: 'PUBLIC_GROUP' | 'SUMMARY_ONLY' | 'PRIVATE';
-  notifyCar: boolean;
-  notifyDay: boolean;
-  notifyRoutine: boolean;
-}
 
 export const DEFAULT_EXPENSE_CATEGORY_ORDER: string[] = [
   '식비 & 장보기',

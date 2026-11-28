@@ -19,7 +19,7 @@ import {
   generateSettlementResultCardBlob,
   copyBlobToClipboard,
   downloadBlobAsFile,
-} from '../../../sample/utils/gameResultCardCanvas';
+} from '../../../shared/lib/gameResultCardCanvas';
 
 export interface SettlementGameZoneProps {
   members: Participant[];

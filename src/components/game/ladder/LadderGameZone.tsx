@@ -64,7 +64,7 @@ import {
   generateLadderResultCardBlob,
   copyBlobToClipboard,
   downloadBlobAsFile,
-} from '../../../sample/utils/gameResultCardCanvas';
+} from '../../../shared/lib/gameResultCardCanvas';
 
 const PRESET_AVATAR_EMOJIS = [
   '☕', '🧋', '🍰', '🍩', '🍕', '🍔', '🍺', '🥤',

@@ -54,7 +54,7 @@ import {
   generateRouletteResultCardBlob,
   copyBlobToClipboard,
   downloadBlobAsFile,
-} from '../../../sample/utils/gameResultCardCanvas';
+} from '../../../shared/lib/gameResultCardCanvas';
 
 export interface RouletteGameZoneProps {
   members: Participant[];

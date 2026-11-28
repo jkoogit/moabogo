@@ -3,25 +3,13 @@
 // 오프라인-우선(Offline-First) IndexedDB 동기화 엔진
 // - apiClient 오프라인 Mutation 자동 큐잉 (멱등키 보장)
 // - 백엔드 /api/v1/sync/batch 연동 & LWW(Last-Write-Wins) 충돌 해결 프로토콜
-// - OfflineSyncPreferences(autoSyncIntervalSec, defaultConflictPolicy) 실시간 반영
+// - WP-02 DI 경계: IOfflineQueueStorage · IOfflineSyncPreferencesProvider 포트 주입
 // ============================================================================
 
+import type { OfflineQueueItem, OfflineSyncPreferences } from '../contracts';
+import { buildIdempotencyKey } from '../shared/lib/securityGuards';
 import { apiClient, registerOfflineMutationHook } from './apiClient';
-import {
-  addOfflineQueueItem,
-  getOfflineQueue,
-  hydrateOfflineQueueFromIDB,
-  OfflineQueueItem,
-  replaceOfflineQueue,
-  resolveOfflineConflict,
-  syncOfflineQueue,
-} from '../sample/data/offlineQueueStore';
-import {
-  loadOfflineSyncPreferences,
-  OFFLINE_PREFS_UPDATED_EVENT,
-  OfflineSyncPreferences,
-} from '../sample/data/servicePreferencesPool';
-import { buildIdempotencyKey } from '../sample/shared/securityGuards';
+import type { IOfflineQueueStorage, IOfflineSyncPreferencesProvider } from './ports';
 
 export interface SyncBatchItemResultDto {
   id: string;
@@ -49,7 +37,46 @@ export interface SyncExecutionSummary {
   items: OfflineQueueItem[];
 }
 
+const DEFAULT_OFFLINE_SYNC_PREFS: OfflineSyncPreferences = {
+  autoSyncIntervalSec: 30,
+  defaultConflictPolicy: 'MANUAL_CONFIRM',
+};
+
+const noopQueueStorage: IOfflineQueueStorage = {
+  getQueue: () => [],
+  hydrateQueue: async () => [],
+  replaceQueue: (items) => items,
+  enqueueItem: (data) => ({
+    ...data,
+    id: `q-noop-${Date.now()}`,
+    timestamp: new Date().toISOString(),
+    status: 'PENDING',
+    retryCount: 0,
+  }),
+  clearQueue: () => {},
+  getPendingCount: () => 0,
+  syncQueueFallback: () => ({ syncedCount: 0, conflictCount: 0, items: [] }),
+  resolveConflictLocal: () => {},
+  subscribeQueueChange: () => () => {},
+};
+
+const noopPrefsProvider: IOfflineSyncPreferencesProvider = {
+  getPreferences: () => DEFAULT_OFFLINE_SYNC_PREFS,
+  subscribePreferencesChange: () => () => {},
+};
+
+let activeQueueStorage: IOfflineQueueStorage = noopQueueStorage;
+let activePrefsProvider: IOfflineSyncPreferencesProvider = noopPrefsProvider;
 let isSyncInFlight = false;
+
+/** [DI 포트 등록] 오프라인 큐 저장소 및 동기화 설정 공급자 주입 */
+export function configureSyncEnginePorts(ports: {
+  queueStorage?: IOfflineQueueStorage;
+  preferencesProvider?: IOfflineSyncPreferencesProvider;
+}): void {
+  if (ports.queueStorage) activeQueueStorage = ports.queueStorage;
+  if (ports.preferencesProvider) activePrefsProvider = ports.preferencesProvider;
+}
 
 function inferQueueTypeFromUrl(url: string): OfflineQueueItem['type'] {
   if (url.includes('/ledgers') || url.includes('/transactions')) return 'LEDGER_EXPENSE';
@@ -88,9 +115,9 @@ export async function runOfflineSync(options?: {
   conflictPolicy?: OfflineSyncPreferences['defaultConflictPolicy'];
   forceOfflineFallback?: boolean;
 }): Promise<SyncExecutionSummary> {
-  const prefs = loadOfflineSyncPreferences();
+  const prefs = activePrefsProvider.getPreferences();
   const policy = options?.conflictPolicy ?? prefs.defaultConflictPolicy;
-  const currentItems = await hydrateOfflineQueueFromIDB();
+  const currentItems = await activeQueueStorage.hydrateQueue();
   const pendingItems = currentItems.filter((item) => item.status === 'PENDING');
 
   if (pendingItems.length === 0 || isSyncInFlight) {
@@ -105,7 +132,7 @@ export async function runOfflineSync(options?: {
   }
 
   if (options?.forceOfflineFallback) {
-    const fallback = syncOfflineQueue();
+    const fallback = activeQueueStorage.syncQueueFallback();
     return {
       ...fallback,
       replayedCount: 0,
@@ -163,7 +190,7 @@ export async function runOfflineSync(options?: {
       };
     });
 
-    const persisted = replaceOfflineQueue(updatedItems);
+    const persisted = activeQueueStorage.replaceQueue(updatedItems);
     return {
       syncedCount: response.syncedCount,
       conflictCount: response.conflictCount,
@@ -173,8 +200,8 @@ export async function runOfflineSync(options?: {
       items: persisted,
     };
   } catch {
-    // 네트워크 미연결 또는 홈서버 재기동 시 로컬 폴백으로 무중단 동작
-    const fallback = syncOfflineQueue();
+    // 네트워크 미연결 또는 홈서버 재기동 시 로컬 IndexedDB 큐 폴백으로 무중단 동작
+    const fallback = activeQueueStorage.syncQueueFallback();
     return {
       ...fallback,
       replayedCount: 0,
@@ -193,7 +220,7 @@ export async function resolveSyncConflict(
   itemId: string,
   action: 'OVERWRITE' | 'DISCARD'
 ): Promise<OfflineQueueItem[]> {
-  const current = getOfflineQueue();
+  const current = activeQueueStorage.getQueue();
   const target = current.find((i) => i.id === itemId);
 
   if (target) {
@@ -210,14 +237,12 @@ export async function resolveSyncConflict(
     }
   }
 
-  resolveOfflineConflict(itemId, action);
-  return getOfflineQueue();
+  activeQueueStorage.resolveConflictLocal(itemId, action);
+  return activeQueueStorage.getQueue();
 }
 
 /**
  * 전역 오프라인 동기화 엔진 초기화
- * - apiClient 오프라인 Mutation 훅 등록
- * - 브라우저 online 복구 이벤트 및 설정 주기(autoSyncIntervalSec) 스케줄링
  */
 export function initSyncEngine(): () => void {
   registerOfflineMutationHook((envelope) => {
@@ -234,7 +259,7 @@ export function initSyncEngine(): () => void {
         JSON.stringify(envelope.body || {}),
       ]);
 
-    addOfflineQueueItem({
+    activeQueueStorage.enqueueItem({
       idempotencyKey: key,
       type: inferQueueTypeFromUrl(envelope.url),
       operationType: inferOperationFromMethod(envelope.method),
@@ -254,7 +279,7 @@ export function initSyncEngine(): () => void {
     return () => registerOfflineMutationHook(null);
   }
 
-  void hydrateOfflineQueueFromIDB();
+  void activeQueueStorage.hydrateQueue();
 
   let intervalHandle: number | null = null;
 
@@ -263,10 +288,10 @@ export function initSyncEngine(): () => void {
       window.clearInterval(intervalHandle);
       intervalHandle = null;
     }
-    const { autoSyncIntervalSec } = loadOfflineSyncPreferences();
+    const { autoSyncIntervalSec } = activePrefsProvider.getPreferences();
     if (autoSyncIntervalSec > 0) {
       intervalHandle = window.setInterval(() => {
-        if (navigator.onLine && getOfflineQueue().some((i) => i.status === 'PENDING')) {
+        if (navigator.onLine && activeQueueStorage.getQueue().some((i) => i.status === 'PENDING')) {
           void runOfflineSync();
         }
       }, autoSyncIntervalSec * 1000);
@@ -274,14 +299,14 @@ export function initSyncEngine(): () => void {
   };
 
   const handleOnline = () => {
-    if (getOfflineQueue().some((i) => i.status === 'PENDING')) {
+    if (activeQueueStorage.getQueue().some((i) => i.status === 'PENDING')) {
       void runOfflineSync();
     }
   };
 
   scheduleAutoSync();
   window.addEventListener('online', handleOnline);
-  window.addEventListener(OFFLINE_PREFS_UPDATED_EVENT, scheduleAutoSync);
+  const unsubscribePrefs = activePrefsProvider.subscribePreferencesChange(scheduleAutoSync);
 
   return () => {
     registerOfflineMutationHook(null);
@@ -289,6 +314,6 @@ export function initSyncEngine(): () => void {
       window.clearInterval(intervalHandle);
     }
     window.removeEventListener('online', handleOnline);
-    window.removeEventListener(OFFLINE_PREFS_UPDATED_EVENT, scheduleAutoSync);
+    unsubscribePrefs();
   };
 }

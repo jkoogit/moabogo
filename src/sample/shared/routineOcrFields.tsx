@@ -20,7 +20,7 @@ import {
   OcrInlineImagePreview,
   OcrResizableImagePopup,
   type RoutineAttachmentItem,
-} from './OcrImagePreviewer';
+} from '../../shared/lib/OcrImagePreviewer';
 
 export type { RoutineAttachmentItem };
 

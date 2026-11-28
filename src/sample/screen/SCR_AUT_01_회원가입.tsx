@@ -12,10 +12,8 @@ import {
   UserPlus,
   WifiOff,
 } from 'lucide-react';
-import {
-  issueOfflineSession,
-  OfflineAuthProvider,
-} from '../data/offlineSessionStore';
+import type { OfflineAuthProvider } from '../../contracts';
+import { offlineRepository } from '../../services/repositories';
 import {
   AuthFeedbackAlert,
   AuthFeedbackState,
@@ -168,7 +166,7 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
       message: `[${provider}] 소셜 계정 연동 가입이 진행됩니다. 잠시만 기다려주세요...`,
     });
     window.setTimeout(() => {
-      issueOfflineSession({
+      offlineRepository.issueSession({
         email: `${providerCode.toLowerCase()}_user@moabogo.app`,
         nickname: `${provider} 회원`,
         provider: providerCode,
@@ -213,7 +211,7 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
       return;
     }
 
-    issueOfflineSession({
+    offlineRepository.issueSession({
       email: email.trim(),
       nickname: nickname.trim(),
       provider: 'EMAIL',

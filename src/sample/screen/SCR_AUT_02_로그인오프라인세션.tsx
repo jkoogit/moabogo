@@ -15,16 +15,8 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import { getPendingCount } from '../data/offlineQueueStore';
-import {
-  getCachedOfflineSession,
-  hydrateOfflineSessionFromIDB,
-  issueOfflineSession,
-  OFFLINE_SESSION_CHANGED_EVENT,
-  OfflineAuthProvider,
-  OfflineAuthSession,
-  revokeOfflineSession,
-} from '../data/offlineSessionStore';
+import type { OfflineAuthProvider, OfflineAuthSession } from '../../contracts';
+import { offlineRepository } from '../../services/repositories';
 import {
   AuthFeedbackAlert,
   AuthFeedbackState,
@@ -49,8 +41,8 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
   onToggleOffline,
   onOpenOfflineViewer,
 }) => {
-  const [email, setEmail] = useState('jkok2j2m@gmail.com');
-  const [password, setPassword] = useState('moabogo2026!');
+  const [email, setEmail] = useState('host_decoy_01@example.invalid');
+  const [password, setPassword] = useState('moabogo-decoy-2026');
   const [keepOfflineSession, setKeepOfflineSession] = useState(true);
 
   const [is2FAEnabled, setIs2FAEnabled] = useState(false);
@@ -64,18 +56,20 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
     externalIsOffline !== undefined ? externalIsOffline : internalOffline;
 
   const [cachedSession, setCachedSession] = useState<OfflineAuthSession | null>(() =>
-    getCachedOfflineSession()
+    offlineRepository.getSession()
   );
-  const [pendingQueueCount, setPendingQueueCount] = useState<number>(() => getPendingCount());
+  const [pendingQueueCount, setPendingQueueCount] = useState<number>(() =>
+    offlineRepository.getPendingCount()
+  );
   const [feedback, setFeedback] = useState<AuthFeedbackState | null>(null);
 
   useEffect(() => {
-    void hydrateOfflineSessionFromIDB().then((session) => {
+    void offlineRepository.hydrateSession().then((session) => {
       setCachedSession(session);
     });
 
-    const syncSession = () => setCachedSession(getCachedOfflineSession());
-    const syncQueue = () => setPendingQueueCount(getPendingCount());
+    const syncSession = () => setCachedSession(offlineRepository.getSession());
+    const syncQueue = () => setPendingQueueCount(offlineRepository.getPendingCount());
 
     const handleOnline = () => {
       setInternalOffline(false);
@@ -94,13 +88,13 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
-    window.addEventListener(OFFLINE_SESSION_CHANGED_EVENT, syncSession);
-    window.addEventListener('moabogo:offline-queue-changed', syncQueue);
+    const unsubSession = offlineRepository.subscribeSessionChange(syncSession);
+    const unsubQueue = offlineRepository.subscribeQueueChange(syncQueue);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
-      window.removeEventListener(OFFLINE_SESSION_CHANGED_EVENT, syncSession);
-      window.removeEventListener('moabogo:offline-queue-changed', syncQueue);
+      unsubSession();
+      unsubQueue();
     };
   }, []);
 
@@ -114,14 +108,14 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
 
   const persistSessionIfEnabled = (provider: OfflineAuthProvider, targetEmail: string) => {
     if (keepOfflineSession) {
-      const issued = issueOfflineSession({
+      const issued = offlineRepository.issueSession({
         email: targetEmail,
-        nickname: '구본영(호스트)',
+        nickname: '가명_호스트01',
         provider,
       });
       setCachedSession(issued);
     } else {
-      revokeOfflineSession();
+      offlineRepository.revokeSession();
       setCachedSession(null);
     }
   };
@@ -282,9 +276,9 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
           pendingQueueCount={pendingQueueCount}
           onOfflineLogin={handleOfflineCachedLogin}
           onReissueSession={() => {
-            const issued = issueOfflineSession({
+            const issued = offlineRepository.issueSession({
               email,
-              nickname: '구본영(호스트)',
+              nickname: '가명_호스트01',
               provider: 'EMAIL',
             });
             setCachedSession(issued);
@@ -294,7 +288,7 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
             });
           }}
           onRevokeSession={() => {
-            revokeOfflineSession();
+            offlineRepository.revokeSession();
             setCachedSession(null);
             setFeedback({
               type: 'info',
