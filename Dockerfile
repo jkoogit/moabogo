@@ -27,9 +27,12 @@ RUN npm install -g tsx
 COPY package*.json ./
 RUN npm install --omit=dev
 
-# Copy compiled static assets and server source
+# Copy compiled static assets, server source, and runtime dependencies
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/server.ts ./server.ts
+COPY --from=builder /app/server ./server
+COPY --from=builder /app/src/contracts ./src/contracts
+COPY --from=builder /app/tsconfig.json ./tsconfig.json
 
 EXPOSE 3000
 
