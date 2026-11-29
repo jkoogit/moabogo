@@ -1,5 +1,5 @@
 // ============================================================================
-// src/shared/lib/routineOcrFields.tsx
+// src/shared/ui/ocr/RoutineOcrFields.tsx
 // 공통 멀티 파일첨부 · OCR 자동입력 표시, 원터치 확인(Confirm) 및 이미지 미리보기 컴포넌트
 // - 디자인 정책 §2.3 (타이틀/컨텐츠 DIV 분리) 및 §2.4 (OCR 이미지 미리보기/크기조절 팝업) 준수
 // ============================================================================
@@ -15,12 +15,9 @@ import {
   Eye,
   X,
 } from 'lucide-react';
-import { ElmSld03 } from '../ui';
-import {
-  OcrInlineImagePreview,
-  OcrResizableImagePopup,
-  type RoutineAttachmentItem,
-} from './OcrImagePreviewer';
+import { ElmSld03 } from '../navigation/ElmSld03';
+import { OcrInlineImagePreview, type RoutineAttachmentItem } from './OcrInlineImagePreview';
+import { OcrResizableImagePopup } from './OcrResizableImagePopup';
 
 export type { RoutineAttachmentItem };
 

@@ -185,4 +185,11 @@ describe('아키텍처 경계 불변식 가드 (WP-02 / WP-04)', () => {
       );
     }
   });
+
+  it('WP-08 가드: src/shared/lib/ 하위에 .tsx 확장자 파일 존재는 0건이다', () => {
+    const sharedLibFiles = allFiles.filter((f) => f.includes(`${path.sep}shared${path.sep}lib${path.sep}`));
+    const tsxFiles = sharedLibFiles.filter((f) => f.endsWith('.tsx'));
+    assert.deepEqual(tsxFiles, [], 'src/shared/lib/ 내부에 .tsx 파일이 존재하면 안 됩니다');
+  });
 });
+

@@ -62,3 +62,5 @@ export { ElmMkd01, type ElmMkd01Props } from './markdown/ElmMkd01';
 export { AppErrorBoundary, type AppErrorBoundaryProps } from './feedback/AppErrorBoundary';
 export { MoaLogo, type MoaLogoProps } from './brand/MoaLogo';
 export { ThemeToggle, type ThemeToggleProps } from './theme/ThemeToggle';
+export * from './ocr';
+

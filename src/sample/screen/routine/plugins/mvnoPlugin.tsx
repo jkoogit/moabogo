@@ -32,7 +32,7 @@ import {
   OcrFieldShell,
   RoutineAttachmentDropBar,
   RoutineUploadedFile,
-} from '../../../../shared/lib/routineOcrFields';
+} from '../../../../shared/ui';
 import {
   MvnoRoutine,
   MvnoRoundLineEntry,
