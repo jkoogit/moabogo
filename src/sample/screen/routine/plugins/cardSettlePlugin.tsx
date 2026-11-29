@@ -27,7 +27,7 @@ import {
   RoutineAttachmentDropBar,
   OcrFieldReviewMap,
   RoutineUploadedFile,
-} from '../../../../shared/lib/routineOcrFields';
+} from '../../../../shared/ui';
 import {
   CardSettlementRoutine,
   CardStatementItem,
