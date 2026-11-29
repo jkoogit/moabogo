@@ -1,15 +1,17 @@
 import React, { Suspense, useEffect, useRef, useState } from 'react';
-import { AppErrorBoundary } from './components/AppErrorBoundary';
-import { CommandPalette } from './components/CommandPalette';
-import { GlobalDrawerNav } from './components/GlobalDrawerNav';
 import { useTheme } from './context/ThemeContext';
 import type { Ledger } from './contracts';
-import { ElmNav01, ElmOff01 } from './sample/elements/Tokens';
-import { AppHeader, type DeviceViewportMode } from './app/AppHeader';
-import { QuickActionHost } from './app/QuickActionHost';
+import { AppErrorBoundary, ElmNav01, ElmOff01 } from './shared/ui';
+import {
+  AppHeader,
+  CommandPalette,
+  GlobalDrawerNav,
+  QuickActionHost,
+  ScrollTopFloatingWidget,
+  type DeviceViewportMode,
+} from './widgets/shell';
 import { useRepositories } from './app/RepositoryContext';
 import { MOBILE_NAV_ITEMS, renderScreenById, SCREEN_METAS } from './app/screenRegistry';
-import { ScrollTopFloatingWidget } from './app/ScrollTopFloatingWidget';
 
 function resolveInitialScreen(): string {
   if (typeof window === 'undefined') return 'SCR-GNT-01';
@@ -107,17 +109,17 @@ export default function App() {
   const currentScreenMeta =
     SCREEN_METAS.find((s) => s.id === currentScreen) || SCREEN_METAS[0];
   const isDawn = resolvedTheme === 'dawn';
-  const isDark = resolvedTheme === 'dark' || isDawn;
+  // dawn 은 라이트 오션블루 계열이므로 야간(dark) 전용 플래그와 분리한다.
+  const isDark = resolvedTheme === 'dark';
 
   return (
     <div
-      className={`min-h-screen flex flex-col font-sans transition-colors duration-200 overflow-x-hidden ${
-        isDawn
-          ? 'bg-[#070d1e] text-[#f0f6fc]'
-          : isDark
+      className={`min-h-screen flex flex-col font-sans transition-colors duration-200 overflow-x-hidden ${isDawn
+        ? 'bg-[#e4effc] text-[#0d2746]'
+        : isDark
           ? 'bg-[#121214] text-[#f4f4f6]'
           : 'bg-slate-100/70 text-slate-900'
-      }`}
+        }`}
     >
       <ElmOff01 isOffline={isOffline} pendingCount={pendingQueueCount} />
 
@@ -150,23 +152,31 @@ export default function App() {
         className="flex-1 flex items-start justify-center p-0 sm:p-4 overflow-y-auto pb-20 sm:pb-8"
       >
         <div
-          className={`w-full transition-all duration-300 ${
-            deviceView === 'FULL'
-              ? 'max-w-7xl'
-              : deviceView === 'TABLET'
+          className={`w-full transition-all duration-300 ${deviceView === 'FULL'
+            ? 'max-w-7xl'
+            : deviceView === 'TABLET'
               ? 'max-w-[860px] rounded-2xl shadow-xl border overflow-hidden my-4 ' +
-                (isDark ? 'border-slate-800 bg-slate-900' : 'border-slate-200 bg-white')
+              (isDawn
+                ? 'border-[#aed2f8] bg-[#f0f7ff]'
+                : isDark
+                  ? 'border-slate-800 bg-slate-900'
+                  : 'border-slate-200 bg-white')
               : 'max-w-[420px] rounded-3xl shadow-2xl border-2 overflow-hidden my-4 ' +
-                (isDark ? 'border-slate-800 bg-slate-900' : 'border-slate-300 bg-white')
-          }`}
+              (isDawn
+                ? 'border-[#aed2f8] bg-[#f0f7ff]'
+                : isDark
+                  ? 'border-slate-800 bg-slate-900'
+                  : 'border-slate-300 bg-white')
+            }`}
         >
           {deviceView !== 'FULL' && (
             <div
-              className={`px-4 py-2 border-b flex items-center justify-between text-[11px] ${
-                isDark
+              className={`px-4 py-2 border-b flex items-center justify-between text-[11px] ${isDawn
+                ? 'bg-[#dcebfb] border-[#aed2f8] text-[#173868]'
+                : isDark
                   ? 'bg-slate-800 border-slate-700 text-slate-300'
                   : 'bg-slate-100 border-slate-200 text-slate-600'
-              }`}
+                }`}
             >
               <span className="font-mono font-semibold">
                 {deviceView === 'TABLET' ? 'Tablet View (768px~1024px)' : 'Mobile Spacious (420px)'}

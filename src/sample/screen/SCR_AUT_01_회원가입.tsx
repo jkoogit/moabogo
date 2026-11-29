@@ -4,7 +4,7 @@ import {
   ElmInp01,
   ElmStt01,
   ElmTyp01,
-} from '../elements/Tokens';
+} from '../../shared/ui';
 import {
   CheckCircle2,
   Clock,

@@ -9,7 +9,7 @@ import {
   Users,
   Eye,
 } from 'lucide-react';
-import { ElmStt01, ElmCnt01, ElmPrf01 } from '../../elements/Tokens';
+import { ElmStt01, ElmCnt01, ElmPrf01 } from '../../../shared/ui';
 import type { ExecutionRecord, GoalItem } from '../../../contracts';
 import { preferencesRepository } from '../../../services';
 

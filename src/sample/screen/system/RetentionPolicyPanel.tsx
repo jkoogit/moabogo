@@ -1,6 +1,6 @@
 import React from 'react';
 import { HardDrive, Save } from 'lucide-react';
-import { ElmSwt01 } from '../../elements/Tokens';
+import { ElmSwt01 } from '../../../shared/ui';
 import type { SystemRetentionPolicy } from '../../../contracts';
 
 interface RetentionPolicyPanelProps {

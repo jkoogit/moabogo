@@ -5,8 +5,10 @@
   body {
     font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, 'Helvetica Neue', 'Segoe UI', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif;
   }
-  
-  code, pre, .font-mono {
+
+  code,
+  pre,
+  .font-mono {
     font-family: 'JetBrains Mono', monospace;
   }
 }
@@ -45,6 +47,9 @@ html.dawn body {
 
 /* =========================================================================
    1. 야간 (다크) : 딥 잉크 블랙 (Deep Obsidian & Midnight Black) 베이스
+      - [설계 원리] Tailwind 기본 .bg-white / .text-slate-* 유틸리티를 html.dark 하위에서
+        재정의한다. 개별 dark: 클래스보다 우선 적용되므로, 한 요소에 bg-white와 dark:bg-*를
+        함께 쓰지 않는 것이 캐스케이드 충돌을 막는 핵심 원칙이다.
       - 메인 캔버스: #090a0f (깊이감 있는 딥 옵시디언 블랙)
       - 카드 및 서피스: #111318 (세련된 미드나잇 잉크 블랙)
       - 컨트롤 및 보조 서피스: #1c1e26
@@ -53,15 +58,13 @@ html.dawn body {
 
 /* 기본 컨테이너 & 카드 */
 html.dark .bg-slate-50 {
-  background-color: #090a0f !important; /* 딥 옵시디언 메인 캔버스 */
+  background-color: #090a0f !important;
+  /* 딥 옵시디언 메인 캔버스 */
 }
 
 html.dark .bg-white {
-  background-color: #111318 !important; /* 미드나잇 잉크 블랙 카드 */
-}
-
-html.dark .bg-slate-100 {
-  background-color: #141720 !important; /* 서브 카드 타일 */
+  background-color: #111318 !important;
+  /* 미드나잇 잉크 블랙 카드 */
 }
 
 html.dark .bg-slate-200 {
@@ -77,7 +80,7 @@ html.dark .border-slate-100 {
   border-color: #171821 !important;
 }
 
-html.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+html.dark .divide-slate-100> :not([hidden])~ :not([hidden]) {
   border-color: #1e2029 !important;
 }
 
@@ -121,8 +124,10 @@ html.dark .text-slate-400 {
 /* [경고 / 주의 / 대기 (Warning)] */
 html.dark .text-amber-600,
 html.dark .text-amber-700 {
-  color: #fbbf24 !important; /* 눈부심 없는 따뜻한 골드 앰버 */
+  color: #fbbf24 !important;
+  /* 눈부심 없는 따뜻한 골드 앰버 */
 }
+
 html.dark .text-amber-500 {
   color: #fcd34d !important;
 }
@@ -130,8 +135,10 @@ html.dark .text-amber-500 {
 /* [안내 / 정보 (Info / Notice)] */
 html.dark .text-indigo-600,
 html.dark .text-indigo-700 {
-  color: #a5b4fc !important; /* 그레이 톤과 자연스럽게 녹아드는 소프트 라벤더 블루 */
+  color: #a5b4fc !important;
+  /* 그레이 톤과 자연스럽게 녹아드는 소프트 라벤더 블루 */
 }
+
 html.dark .text-indigo-500 {
   color: #c7d2fe !important;
 }
@@ -139,7 +146,8 @@ html.dark .text-indigo-500 {
 /* [자금 / 상환 (Money & Assets)] */
 html.dark .text-purple-700,
 html.dark .text-purple-600 {
-  color: #d8b4fe !important; /* 과하지 않은 소프트 바이올렛 */
+  color: #d8b4fe !important;
+  /* 과하지 않은 소프트 바이올렛 */
 }
 
 /* [완료 / 승인 (Success)] */
@@ -212,10 +220,12 @@ html.dark .bg-slate-100.text-slate-600 {
    ------------------------------------------------------------------------- */
 html.dark .bg-indigo-600,
 html.dark .bg-indigo-700 {
-  background-color: #323544 !important; /* 슬레이트 그레이 + 은은한 인디고 터치 */
+  background-color: #323544 !important;
+  /* 슬레이트 그레이 + 은은한 인디고 터치 */
   color: #e0e7ff !important;
   border: 1px solid #454961 !important;
 }
+
 html.dark .bg-indigo-600:hover,
 html.dark .bg-indigo-700:hover {
   background-color: #3f4357 !important;
@@ -224,10 +234,12 @@ html.dark .bg-indigo-700:hover {
 
 html.dark .bg-purple-600,
 html.dark .bg-purple-700 {
-  background-color: #362f42 !important; /* 슬레이트 그레이 + 은은한 퍼플 터치 */
+  background-color: #362f42 !important;
+  /* 슬레이트 그레이 + 은은한 퍼플 터치 */
   color: #f3e8ff !important;
   border: 1px solid #4d3f61 !important;
 }
+
 html.dark .bg-purple-600:hover,
 html.dark .bg-purple-700:hover {
   background-color: #443a54 !important;
@@ -248,12 +260,14 @@ html.dark textarea {
   color: #f4f4f6 !important;
   border-color: #2e2e34 !important;
 }
+
 html.dark input:focus,
 html.dark select:focus,
 html.dark textarea:focus {
   border-color: #4b4b55 !important;
   box-shadow: 0 0 0 2px rgba(82, 82, 91, 0.25) !important;
 }
+
 html.dark input::placeholder,
 html.dark textarea::placeholder {
   color: #585862 !important;
@@ -267,7 +281,10 @@ html.dark nav {
 
 
 /* =========================================================================
-   2. 여명 (블루) - 산뜻하고 시원한 오션 스카이 블루 시맨틱 규격 (다크와 화이트 모두와 완벽 차별화)
+   2. 여명 (블루) - 라이트 오션 스카이 블루 단일 팔레트 (다크·화이트와 명확히 구분되는 밝은 블루)
+      - [설계 원리] html.dawn 은 color-scheme: light 계열이므로 셸·헤더·카드 모두 밝은 아이스/파스텔
+        블루 배경과 딥 네이비(#0d2746) 고대비 텍스트를 사용한다. html.dark 와 동일한 시맨틱 뱃지·
+        상태 텍스트·포커스 규칙을 대칭 제공하여 테마 전환 시 깨짐을 방지한다.
    ========================================================================= */
 
 html.dawn {
@@ -275,20 +292,32 @@ html.dawn {
 }
 
 html.dawn body {
-  background-color: #e4effc !important; /* 산뜻한 아이스 블루 캔버스 메인 배경 */
+  background-color: #e4effc !important;
+  /* 산뜻한 아이스 블루 캔버스 메인 배경 */
   color: #0d2746 !important;
 }
 
 html.dawn .bg-slate-50 {
-  background-color: #e4effc !important; /* 소프트 아이스 블루 메인 배경 */
+  background-color: #e4effc !important;
+  /* 소프트 아이스 블루 메인 배경 */
 }
 
 html.dawn .bg-white {
-  background-color: #f0f7ff !important; /* 은은한 파스텔 블루빛 카드 배경 (순백색 탈피, 화사하고 부드러운 블루) */
+  background-color: #f0f7ff !important;
+  /* 은은한 파스텔 블루빛 카드 배경 */
 }
 
 html.dawn .bg-slate-100 {
-  background-color: #dcebfb !important; /* 차분하고 시원한 톤온톤 블루 보조 배경 */
+  background-color: #dcebfb !important;
+  /* 차분하고 시원한 톤온톤 블루 보조 배경 */
+  color: #173868 !important;
+  border-color: #b7d7f7 !important;
+}
+
+html.dawn .bg-slate-100.text-slate-600 {
+  background-color: #d4e7fb !important;
+  color: #1e4277 !important;
+  border-color: #aed2f8 !important;
 }
 
 html.dawn .bg-slate-200 {
@@ -296,23 +325,26 @@ html.dawn .bg-slate-200 {
 }
 
 html.dawn .border-slate-200 {
-  border-color: #aed2f8 !important; /* 맑고 선명한 스카이블루 테두리 */
+  border-color: #aed2f8 !important;
+  /* 맑고 선명한 스카이블루 테두리 */
 }
 
 html.dawn .border-slate-100 {
   border-color: #cce3fa !important;
 }
 
-html.dawn .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+html.dawn .divide-slate-100> :not([hidden])~ :not([hidden]) {
   border-color: #cce3fa !important;
 }
 
 html.dawn .text-slate-900 {
-  color: #0d2746 !important; /* 딥 네이비 최고 식별성 헤더 */
+  color: #0d2746 !important;
+  /* 딥 네이비 최고 식별성 헤더 */
 }
 
 html.dawn .text-slate-800 {
-  color: #173868 !important; /* 오션 네이비 카드 라벨 */
+  color: #173868 !important;
+  /* 오션 네이비 카드 라벨 */
 }
 
 html.dawn .text-slate-700 {
@@ -324,11 +356,74 @@ html.dawn .text-slate-600 {
 }
 
 html.dawn .text-slate-500 {
-  color: #2563eb !important; /* 여명 모드 카테고리 라벨: 비비드 블루 */
+  color: #1d4ed8 !important;
+  /* 여명 모드 카테고리 라벨: 고대비 로열 블루 */
 }
 
 html.dawn .text-slate-400 {
-  color: #5587c6 !important;
+  color: #4a77b5 !important;
+}
+
+/* 시맨틱 상태 텍스트 (html.dark 와 대칭 구성) */
+html.dawn .text-amber-600,
+html.dawn .text-amber-700 {
+  color: #b45309 !important;
+}
+
+html.dawn .text-amber-500 {
+  color: #d97706 !important;
+}
+
+html.dawn .text-indigo-600,
+html.dawn .text-indigo-700,
+html.dawn .text-indigo-500 {
+  color: #1d4ed8 !important;
+}
+
+html.dawn .text-purple-700,
+html.dawn .text-purple-600 {
+  color: #6d28d9 !important;
+}
+
+html.dawn .text-emerald-700,
+html.dawn .text-emerald-600 {
+  color: #047857 !important;
+}
+
+html.dawn .text-rose-700,
+html.dawn .text-rose-600 {
+  color: #be123c !important;
+}
+
+/* 시맨틱 상태 뱃지 (ELM-STT-01 / ELM-CNT-01 대칭) */
+html.dawn .bg-emerald-50 {
+  background-color: #dcfce7 !important;
+  color: #065f46 !important;
+  border-color: #86efac !important;
+}
+
+html.dawn .bg-amber-50 {
+  background-color: #fef3c7 !important;
+  color: #92400e !important;
+  border-color: #fcd34d !important;
+}
+
+html.dawn .bg-rose-50 {
+  background-color: #ffe4e6 !important;
+  color: #9f1239 !important;
+  border-color: #fda4af !important;
+}
+
+html.dawn .bg-purple-50 {
+  background-color: #f3e8ff !important;
+  color: #6b21a8 !important;
+  border-color: #d8b4fe !important;
+}
+
+html.dawn .bg-indigo-50 {
+  background-color: #e0effe !important;
+  color: #1d4ed8 !important;
+  border-color: #aed2f8 !important;
 }
 
 /* 여명 블루 버튼 */
@@ -338,6 +433,7 @@ html.dawn .bg-indigo-700 {
   color: #ffffff !important;
   border: 1px solid #1d4ed8 !important;
 }
+
 html.dawn .bg-indigo-600:hover,
 html.dawn .bg-indigo-700:hover {
   background-color: #1d4ed8 !important;
@@ -350,16 +446,16 @@ html.dawn .bg-purple-700 {
   border: 1px solid #4338ca !important;
 }
 
-html.dawn .bg-indigo-50 {
-  background-color: #e0effe !important;
-  color: #1d4ed8 !important;
-  border-color: #aed2f8 !important;
+html.dawn .bg-purple-600:hover,
+html.dawn .bg-purple-700:hover {
+  background-color: #4338ca !important;
 }
 
-html.dawn .text-indigo-600,
-html.dawn .text-indigo-700,
-html.dawn .text-indigo-500 {
-  color: #2563eb !important;
+html.dawn .bg-blue-600,
+html.dawn .bg-blue-500 {
+  background-color: #1d4ed8 !important;
+  color: #ffffff !important;
+  border: 1px solid #1e40af !important;
 }
 
 html.dawn input,
@@ -370,9 +466,16 @@ html.dawn textarea {
   border-color: #aed2f8 !important;
 }
 
+html.dawn input:focus,
+html.dawn select:focus,
+html.dawn textarea:focus {
+  border-color: #2563eb !important;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2) !important;
+}
+
 html.dawn input::placeholder,
 html.dawn textarea::placeholder {
-  color: #7da5d8 !important;
+  color: #638ec4 !important;
 }
 
 html.dawn nav {
@@ -385,13 +488,16 @@ html.dawn nav {
   width: 6px;
   height: 6px;
 }
+
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
 ::-webkit-scrollbar-thumb {
   background: rgba(148, 163, 184, 0.2);
   border-radius: 9999px;
 }
+
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.4);
 }

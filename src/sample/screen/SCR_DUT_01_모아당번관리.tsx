@@ -5,7 +5,7 @@ import {
   ElmTre02,
   ElmToast01,
   ElmSld03,
-} from '../elements/Tokens';
+} from '../../shared/ui';
 import { Plus, ChevronLeft } from 'lucide-react';
 import { useMoaDutyManage, DutySortOption } from './duty/useMoaDutyManage';
 import { DutyListSection } from './duty/DutyListSection';

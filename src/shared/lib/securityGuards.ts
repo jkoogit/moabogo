@@ -62,6 +62,20 @@ export interface UrlValidationResult {
 }
 
 /**
+ * 마크다운 링크(ElmMkdViewer) 안전 URL 스킴 검증
+ * - http://, https://, 상대경로(/), 해시(#)만 허용하고 javascript:/data:/vbscript: 스킴을 차단한다.
+ */
+export function isSafeMarkdownHref(rawHref: string): boolean {
+  const cleaned = (rawHref || '').replace(/[\u0000-\u001f\u007f\s]+/g, '').trim();
+  if (!cleaned) return false;
+  if (cleaned.startsWith('/') || cleaned.startsWith('#')) {
+    return !cleaned.startsWith('//');
+  }
+  const lower = cleaned.toLowerCase();
+  return lower.startsWith('https://') || lower.startsWith('http://');
+}
+
+/**
  * 외부 송금 딥링크 및 초대/공식 사이트 URL 화이트리스트 검증
  * - javascript:, data:, 임의 외부 피싱 도메인 원천 차단
  */

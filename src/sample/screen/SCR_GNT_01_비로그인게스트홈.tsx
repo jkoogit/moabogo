@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useTheme } from '../../context/ThemeContext';
-import { ElmRng01, ElmSld03, ElmToast01 } from '../elements/Tokens';
+import { ElmRng01, ElmSld03, ElmToast01 } from '../../shared/ui';
 import {
   Gamepad2,
   Wallet,
@@ -30,11 +30,11 @@ import {
   generateDefaultLadderGoals,
   SharedGameHistoryItem,
   loadTodaySharedGameHistory,
-} from '../../components/game';
-import { LadderResultModal } from '../../components/game/ladder/LadderModals';
-import { RouletteResultModal } from '../../components/game/roulette/RouletteModals';
-import { formatLadderResultText, formatStoreOrderText } from '../../components/game/ladder/ladderEngine';
-import { formatRouletteResultText } from '../../components/game/roulette/rouletteEngine';
+} from '../../widgets/game';
+import { LadderResultModal } from '../../widgets/game/ladder/LadderModals';
+import { RouletteResultModal } from '../../widgets/game/roulette/RouletteModals';
+import { formatLadderResultText, formatStoreOrderText } from '../../widgets/game/ladder/ladderEngine';
+import { formatRouletteResultText } from '../../widgets/game/roulette/rouletteEngine';
 import type { StorePreset } from '../../contracts';
 
 interface GameZoneErrorBoundaryState {
@@ -1082,17 +1082,21 @@ export const SCR_GNT_01_비로그인게스트홈: React.FC<{
       </section>
 
       {/* 이력 조회용 사다리 결과 모달 */}
-      {selectedHistoryItem?.gameType === 'LADDER' && selectedHistoryItem.data?.ladderResult && (
+      {selectedHistoryItem?.gameType === 'LADDER' && selectedHistoryItem.data?.ladderResult && (() => {
+        const ladderResults = selectedHistoryItem.data.ladderResult;
+        const historyMembers = selectedHistoryItem.data.members || [];
+        const historyStore = selectedHistoryItem.data.selectedStore || null;
+        return (
         <LadderResultModal
           isOpen={true}
           onClose={() => setSelectedHistoryItem(null)}
-          members={selectedHistoryItem.data.members || []}
-          results={selectedHistoryItem.data.ladderResult}
-          selectedStore={selectedHistoryItem.data.selectedStore || null}
+          members={historyMembers}
+          results={ladderResults}
+          selectedStore={historyStore}
           onCopyText={() => {
-            const text = selectedHistoryItem.data?.selectedStore
-              ? formatStoreOrderText(selectedHistoryItem.data.ladderResult, selectedHistoryItem.data.members || [], selectedHistoryItem.data.selectedStore)
-              : formatLadderResultText(selectedHistoryItem.data.ladderResult, selectedHistoryItem.data.members || [], null);
+            const text = historyStore
+              ? formatStoreOrderText(ladderResults, historyMembers, historyStore)
+              : formatLadderResultText(ladderResults, historyMembers, null);
             navigator.clipboard?.writeText(text);
             showToast('📋 사다리 결과 텍스트가 클립보드에 복사되었습니다.');
           }}
@@ -1105,16 +1109,21 @@ export const SCR_GNT_01_비로그인게스트홈: React.FC<{
           resolvedTheme={resolvedTheme}
           isDark={isDark}
         />
-      )}
+        );
+      })()}
 
       {/* 이력 조회용 룰렛 결과 모달 */}
-      {selectedHistoryItem?.gameType === 'ROULETTE' && selectedHistoryItem.data?.selectedWinner && (
+      {selectedHistoryItem?.gameType === 'ROULETTE' && selectedHistoryItem.data?.selectedWinner && (() => {
+        const winnerItem = selectedHistoryItem.data.selectedWinner;
+        const presetTitle = selectedHistoryItem.data.roulettePresetTitle || selectedHistoryItem.title;
+        const rouletteItems = selectedHistoryItem.data.rouletteItems || [];
+        return (
         <RouletteResultModal
           isOpen={true}
           onClose={() => setSelectedHistoryItem(null)}
-          winner={selectedHistoryItem.data.selectedWinner}
-          presetTitle={selectedHistoryItem.data.roulettePresetTitle || selectedHistoryItem.title}
-          items={selectedHistoryItem.data.rouletteItems || []}
+          winner={winnerItem}
+          presetTitle={presetTitle}
+          items={rouletteItems}
           onSpinAgain={() => {
             showToast('💡 마감된 공유 게임의 이력 조회 중입니다.', 'info');
           }}
@@ -1123,9 +1132,9 @@ export const SCR_GNT_01_비로그인게스트홈: React.FC<{
           }}
           onCopyText={() => {
             const text = formatRouletteResultText(
-              selectedHistoryItem.data.selectedWinner,
-              selectedHistoryItem.data.roulettePresetTitle || selectedHistoryItem.title,
-              selectedHistoryItem.data.rouletteItems || []
+              winnerItem,
+              presetTitle,
+              rouletteItems
             );
             navigator.clipboard?.writeText(text);
             showToast('📋 룰렛 결과 텍스트가 클립보드에 복사되었습니다.');
@@ -1139,7 +1148,8 @@ export const SCR_GNT_01_비로그인게스트홈: React.FC<{
           resolvedTheme={resolvedTheme}
           isDark={isDark}
         />
-      )}
+        );
+      })()}
 
       {/* 화면 하단 플로팅 상태 피드백 토스트 레이어 (ElmToast01 - 3초 자동 닫힘) */}
       <ElmToast01

@@ -7,7 +7,7 @@
 // - 계좌 용도 3단계: 기본 상속(Default Fallback) ➔ 개별 재정의(Override) ➔ 미사용(Kill-Switch)
 // ============================================================================
 
-import type { TreeNodeItem } from '../elements/Tokens';
+import type { TreeNodeItem } from '../../contracts';
 import { sanitizeForLocalStorage } from '../shared/securityGuards';
 
 // 1. 서비스별 계좌 용도 타입
@@ -586,10 +586,10 @@ export function recordAccountUsage(accountId: string): void {
   const next = accounts.map((acc) =>
     acc.id === accountId
       ? {
-          ...acc,
-          usageCount: acc.usageCount + 1,
-          lastUsedAt: new Date().toISOString().slice(0, 10),
-        }
+        ...acc,
+        usageCount: acc.usageCount + 1,
+        lastUsedAt: new Date().toISOString().slice(0, 10),
+      }
       : acc
   );
   saveExternalAccounts(next);

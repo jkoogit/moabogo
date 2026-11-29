@@ -2,7 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import { RepositoryProvider } from './app/RepositoryContext';
-import { AppErrorBoundary } from './components/AppErrorBoundary';
+import { AppErrorBoundary } from './shared/ui';
 import { ThemeProvider } from './context/ThemeContext';
 import './index.css';
 

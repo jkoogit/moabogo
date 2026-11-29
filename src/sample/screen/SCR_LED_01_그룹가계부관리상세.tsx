@@ -11,7 +11,7 @@ import {
   ElmTip01,
   ElmSld03,
   ElmHlp01,
-} from '../elements/Tokens';
+} from '../../shared/ui';
 import {
   Wallet,
   Users,
@@ -97,7 +97,7 @@ import {
   LedgerBankImportModal,
   LedgerNewLedgerModal,
   LedgerEditCoverModal,
-} from "../../components/ledger/modals";
+} from "../../widgets/ledger/modals";
 
 import {
   SAMPLE_RECEIPTS,
@@ -123,7 +123,7 @@ import {
   type FixedIncomeRule,
   type BankStatementImportItem,
   type DailyAggregationItem,
-} from '../../components/ledger/types';
+} from '../../widgets/ledger/types';
 
 export {
   SAMPLE_RECEIPTS,
@@ -162,7 +162,7 @@ import {
   adjustBrightness,
   getThicknessScale,
   type CartoonBookObjectProps,
-} from '../../components/ledger/CartoonBookObject';
+} from '../../widgets/ledger/CartoonBookObject';
 
 export {
   COVER_COLOR_PRESETS,
@@ -4984,7 +4984,7 @@ export const SCR_LED_01_그룹가계부관리상세: React.FC<SCR_LED_01_Props> 
       </div>
 
       {/* ==================================================================== */}
-      {/* 8대 핵심 독립 모달 레이어 (src/components/ledger/modals/ 모듈화) */}
+      {/* 8대 핵심 독립 모달 레이어 (src/widgets/ledger/modals/ 모듈화) */}
       {/* ==================================================================== */}
       {/* 1. Bento 멀티증빙 원자 대사 및 고해상도 라이트박스 뷰어 모달 */}
       <LedgerProofReconcileModal
@@ -5113,7 +5113,7 @@ export const SCR_LED_01_그룹가계부관리상세: React.FC<SCR_LED_01_Props> 
             [newBook.id]: [
               {
                 id: `m-${Date.now()}`,
-                name: "구본영(호스트/나)",
+                name: "모아 호스트(나)",
                 role: "OWNER",
                 isGuest: false,
                 joinedAt: new Date().toISOString().slice(0, 10),

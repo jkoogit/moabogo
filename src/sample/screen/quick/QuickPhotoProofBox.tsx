@@ -1,6 +1,6 @@
 import React from 'react';
 import { Camera, Upload, X, Zap } from 'lucide-react';
-import { ElmSld03 } from '../../elements/Tokens';
+import { ElmSld03 } from '../../../shared/ui';
 import { buildPhotoProofFallbackSvg, QUICK_PHOTO_PRESETS } from './quickEntryData';
 
 interface QuickPhotoProofBoxProps {

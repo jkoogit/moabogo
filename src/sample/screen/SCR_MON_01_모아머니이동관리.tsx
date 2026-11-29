@@ -7,7 +7,7 @@ import {
   ElmStt01,
   ElmChk01,
   ElmBsh01,
-} from '../elements/Tokens';
+} from '../../shared/ui';
 import {
   Coins,
   Send,

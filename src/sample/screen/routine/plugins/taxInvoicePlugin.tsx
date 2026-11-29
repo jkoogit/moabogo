@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { FileSpreadsheet, Check, Building2, ChevronRight } from 'lucide-react';
-import { ElmInp01, ElmSel01 } from '../../../elements/Tokens';
+import { ElmInp01, ElmSel01 } from '../../../../shared/ui';
 import { maskBusinessNumber } from '../../../shared/securityGuards';
 import {
   OcrConfirmBadge,
@@ -13,7 +13,7 @@ import {
   RoutineAttachmentDropBar,
   OcrFieldReviewMap,
   RoutineUploadedFile,
-} from '../../../shared/routineOcrFields';
+} from '../../../../shared/lib/routineOcrFields';
 import {
   TaxInvoiceRoutine,
   ROUTINE_CATEGORY_META,

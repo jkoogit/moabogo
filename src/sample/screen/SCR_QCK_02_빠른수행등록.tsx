@@ -5,7 +5,7 @@ import {
   ElmInp01,
   ElmRng01,
   ElmSel01,
-} from '../elements/Tokens';
+} from '../../shared/ui';
 import { QuickSheetShell } from './quick/QuickSheetShell';
 import { QuickOfflineBanner, QuickSuccessBanner } from './quick/QuickFeedbackBanners';
 import { QuickPhotoProofBox } from './quick/QuickPhotoProofBox';

@@ -13,14 +13,14 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { ElmInp01, ElmSel01, ElmSld03 } from '../../../elements/Tokens';
+import { ElmInp01, ElmSel01, ElmSld03 } from '../../../../shared/ui';
 import {
   OcrConfirmBadge,
   OcrFieldShell,
   RoutineAttachmentDropBar,
   OcrFieldReviewMap,
   RoutineUploadedFile,
-} from '../../../shared/routineOcrFields';
+} from '../../../../shared/lib/routineOcrFields';
 import {
   MedicineRoutine,
   MedicineDrugItem,

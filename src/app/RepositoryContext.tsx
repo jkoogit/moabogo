@@ -199,6 +199,11 @@ export const RepositoryProvider: React.FC<RepositoryProviderProps> = ({
   );
 };
 
+/** Composition Root DI 컨텍스트 선택적 조회 훅 (테스트/독립 위젯 환경에서 Provider 미존재 시 null 반환) */
+export function useOptionalRepositories(): RepositoryContextValue | null {
+  return useContext(RepositoryContext);
+}
+
 /** Composition Root DI 컨텍스트 조회 훅 */
 export function useRepositories(): RepositoryContextValue {
   const ctx = useContext(RepositoryContext);

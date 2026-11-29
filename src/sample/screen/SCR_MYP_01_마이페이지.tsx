@@ -36,7 +36,7 @@ import {
   EyeOff,
   Users,
 } from 'lucide-react';
-import { ElmTyp01, ElmToast01, ElmInp01, ElmSel01 } from '../elements/Tokens';
+import { ElmTyp01, ElmToast01, ElmInp01, ElmSel01 } from '../../shared/ui';
 import type { UserBankAccount } from '../../contracts';
 import { preferencesRepository } from '../../services';
 import { maskAccountNumber } from '../../shared/lib/securityGuards';

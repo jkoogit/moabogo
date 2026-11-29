@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CloudOff, KeyRound, RefreshCw, ShieldAlert, Trash2 } from 'lucide-react';
-import { ElmRad01 } from '../../elements/Tokens';
+import { ElmRad01 } from '../../../shared/ui';
 import type {
   OfflineAuthSession,
   OfflineQueueItem,

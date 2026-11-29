@@ -1,6 +1,6 @@
 import React from 'react';
 import { Target, X } from 'lucide-react';
-import { ElmInp01, ElmSel01, ElmSel02 } from '../../elements/Tokens';
+import { ElmInp01, ElmSel01, ElmSel02 } from '../../../shared/ui';
 import { getGoalCategoryOptions, getGoalPlugin } from './plugins/registry';
 
 interface GoalCreateModalProps {

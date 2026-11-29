@@ -1,6 +1,6 @@
 import React from 'react';
 import { Users, X, UserPlus, Eye as EyeIcon, Edit3 } from 'lucide-react';
-import { ElmBsh01, ElmInp04, ElmTxt01 } from '../../elements/Tokens';
+import { ElmBsh01, ElmInp04, ElmTxt01 } from '../../../shared/ui';
 import { DutyCategory, DutyRotationPolicy, DutyApprovalPolicy } from '../../../types';
 import {
   AVAILABLE_LEDGER_MEMBERS,

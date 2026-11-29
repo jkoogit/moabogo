@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { Trash2 } from 'lucide-react';
-import { ElmBsh01, ElmInp01, ElmSld03 } from '../../elements/Tokens';
+import { ElmBsh01, ElmInp01, ElmSld03 } from '../../../shared/ui';
 import { RoutineCategory, RoutineItem, CreateRoutinePayload } from './types';
 import { getEnabledRoutinePlugins, getRoutinePlugin } from './plugins/registry';
 import {

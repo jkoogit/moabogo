@@ -5,7 +5,7 @@ import {
   ElmStt01,
   ElmSwt01,
   ElmTyp01,
-} from '../elements/Tokens';
+} from '../../shared/ui';
 import {
   ArrowLeft,
   Database,

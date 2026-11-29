@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Sun, Moon, Sparkles, Monitor } from 'lucide-react';
 import { useTheme } from '../../../context/ThemeContext';
-import { ElmSwt01, ElmRad01 } from '../../elements/Tokens';
+import { ElmSwt01, ElmRad01 } from '../../../shared/ui';
 import {
   loadRoutinePluginSettings,
   saveRoutinePluginSettings,

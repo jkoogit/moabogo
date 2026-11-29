@@ -1,6 +1,6 @@
 import React from 'react';
 import { ArrowDown, ArrowUp, RotateCcw, SlidersHorizontal } from 'lucide-react';
-import { ElmBsh01, ElmSwt01 } from '../../elements/Tokens';
+import { ElmBsh01, ElmSwt01 } from '../../../shared/ui';
 import type {
   DashboardModuleId,
   DashboardPreset,

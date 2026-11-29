@@ -140,7 +140,7 @@ export const SCREEN_METAS: ScreenMeta[] = [
   { id: 'SCR-SET-01', name: '사용자 맞춤 설정 (테마/배치/계좌)', category: '시스템 관리' },
   { id: 'SCR-OFF-01', name: '오프라인 PWA 동기화 & Stale 검증', category: '시스템 관리' },
   { id: 'SCR-SYS-01', name: '시스템 운영관리 관제 (BKL-SYS-01)', category: '시스템 관리' },
-  { id: 'SCR-SMP-01', name: '14종 공통 토큰 규격 쇼케이스', category: '디자인 표준 (docs/03)' },
+  { id: 'SCR-SMP-01', name: '31종 공통 토큰 규격 쇼케이스', category: '디자인 표준 (docs/03)' },
 ];
 
 export const MOBILE_NAV_ITEMS = [
