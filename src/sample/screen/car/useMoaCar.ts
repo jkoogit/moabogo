@@ -10,7 +10,6 @@ import {
   CarUserSettings,
 } from './types';
 import { useRepositories } from '../../../app/RepositoryContext';
-import { carRepository, preferencesRepository } from '../../../services';
 
 const TODAY_STR = '2026-11-25';
 
@@ -63,39 +62,56 @@ export function calculateMaintenanceFsm(
 }
 
 export function useMoaCar() {
-  const { dataSourceMode } = useRepositories();
+  const { dataSourceMode, repositories: { car, preferences } } = useRepositories();
   const [vehicles, setVehicles] = useState<Vehicle[]>(
-    () => preferencesRepository.getCarPreferences().vehicles
+    () => preferences.getCarPreferences().vehicles
   );
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>(
     () =>
-      preferencesRepository.getCarPreferences().vehicles.find((v) => v.is_primary)?.vehicle_id ||
-      preferencesRepository.getCarPreferences().vehicles[0]?.vehicle_id ||
+      preferences.getCarPreferences().vehicles.find((v) => v.is_primary)?.vehicle_id ||
+      preferences.getCarPreferences().vehicles[0]?.vehicle_id ||
       'veh-1'
   );
   const [logs, setLogs] = useState<VehicleLog[]>(() =>
-    carRepository.listVehicleLogs({ mode: dataSourceMode })
+    car.listVehicleLogs({ mode: dataSourceMode })
   );
   const [rules, setRules] = useState<VehicleMaintenanceRule[]>(() =>
-    carRepository.listMaintenanceRules({ mode: dataSourceMode })
+    car.listMaintenanceRules({ mode: dataSourceMode })
   );
   const [activeTab, setActiveTab] = useState<CarFilterTab>('ALL');
   const [duplicates, setDuplicates] = useState<DuplicateExpenseCandidate[]>(() =>
-    carRepository.listDuplicateCandidates({ mode: dataSourceMode })
+    car.listDuplicateCandidates({ mode: dataSourceMode })
   );
   const [userSettings, setUserSettings] = useState<CarUserSettings>(
-    () => preferencesRepository.getCarPreferences().settings
+    () => preferences.getCarPreferences().settings
   );
 
   // SCR-SET-01 등 외부 설정 변경 시 실시간 동기화
   useEffect(() => {
     const syncFromStore = () => {
-      const detail = preferencesRepository.getCarPreferences();
+      const detail = preferences.getCarPreferences();
       setVehicles(detail.vehicles);
       setUserSettings(detail.settings);
     };
-    return preferencesRepository.subscribePreferencesUpdated('CAR', syncFromStore);
-  }, []);
+    return preferences.subscribePreferencesUpdated('CAR', syncFromStore);
+  }, [preferences]);
+
+  // 원격 API 동기화 (WP-07 apiClient 연동)
+  useEffect(() => {
+    let isMounted = true;
+    car.fetchVehicleLogs({ mode: dataSourceMode })
+      .then((remoteLogs) => {
+        if (isMounted && remoteLogs && remoteLogs.length > 0) {
+          setLogs(remoteLogs);
+        }
+      })
+      .catch(() => {
+        // 네트워크 장애 시 로컬 스토어 유지
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [car, dataSourceMode]);
 
   // 현재 선택된 차량
   const currentVehicle = useMemo(() => {
@@ -166,8 +182,8 @@ export function useMoaCar() {
           ? { ...v, current_odometer_km: newOdometerKm, updated_at: TODAY_STR }
           : v
       );
-      const currentPrefs = preferencesRepository.getCarPreferences();
-      preferencesRepository.saveCarPreferences({ ...currentPrefs, vehicles: updated });
+      const currentPrefs = preferences.getCarPreferences();
+      preferences.saveCarPreferences({ ...currentPrefs, vehicles: updated });
       return updated;
     });
   }, [selectedVehicleId]);
@@ -183,8 +199,8 @@ export function useMoaCar() {
     };
     setVehicles((prev) => {
       const updated = [...prev, created];
-      const currentPrefs = preferencesRepository.getCarPreferences();
-      preferencesRepository.saveCarPreferences({ ...currentPrefs, vehicles: updated });
+      const currentPrefs = preferences.getCarPreferences();
+      preferences.saveCarPreferences({ ...currentPrefs, vehicles: updated });
       return updated;
     });
     setSelectedVehicleId(id);
@@ -411,8 +427,8 @@ export function useMoaCar() {
   const updateCarUserSettings = useCallback((newSettings: Partial<CarUserSettings>) => {
     setUserSettings((prev) => {
       const updated = { ...prev, ...newSettings };
-      const currentPrefs = preferencesRepository.getCarPreferences();
-      preferencesRepository.saveCarPreferences({ ...currentPrefs, settings: updated });
+      const currentPrefs = preferences.getCarPreferences();
+      preferences.saveCarPreferences({ ...currentPrefs, settings: updated });
       return updated;
     });
   }, []);

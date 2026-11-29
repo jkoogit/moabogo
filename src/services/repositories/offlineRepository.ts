@@ -10,7 +10,7 @@ import type {
   OfflineQueueItem,
   OfflineSyncPreferences,
 } from '../../contracts';
-import type { IOfflineQueueStorage, IOfflineSessionStorage } from '../ports';
+import type { IOfflineQueueStorage, IOfflineRepository, IOfflineSessionStorage } from '../ports';
 import { resolveSyncConflict, runOfflineSync, SyncExecutionSummary } from '../syncEngine';
 
 const noopQueuePort: IOfflineQueueStorage = {
@@ -62,7 +62,7 @@ export function configureOfflineRepositoryPorts(ports: {
   if (ports.sessionStorage) sessionPort = ports.sessionStorage;
 }
 
-export const offlineRepository = {
+export const offlineRepository: IOfflineRepository = {
   getQueue: (): OfflineQueueItem[] => queuePort.getQueue(),
   hydrateQueue: (): Promise<OfflineQueueItem[]> => queuePort.hydrateQueue(),
   enqueueItem: (

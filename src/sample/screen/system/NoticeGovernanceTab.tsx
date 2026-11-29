@@ -18,15 +18,16 @@ import type {
   NoticeTargetType,
   SystemNoticeItem,
 } from '../../../contracts';
-import { governanceRepository } from '../../../services';
+import { useRepositories } from '../../../app/RepositoryContext';
 
 interface NoticeGovernanceTabProps {
   onToast: (message: string) => void;
 }
 
 export const NoticeGovernanceTab: React.FC<NoticeGovernanceTabProps> = ({ onToast }) => {
+  const { repositories: { governance } } = useRepositories();
   const [notices, setNotices] = useState<SystemNoticeItem[]>(() =>
-    governanceRepository.listSystemNotices()
+    governance.listSystemNotices()
   );
   const [isNoticeModalOpen, setIsNoticeModalOpen] = useState<boolean>(false);
   const [editingNotice, setEditingNotice] = useState<SystemNoticeItem | null>(null);
@@ -108,7 +109,7 @@ export const NoticeGovernanceTab: React.FC<NoticeGovernanceTabProps> = ({ onToas
       updated = [newNotice, ...notices];
     }
     setNotices(updated);
-    governanceRepository.saveSystemNotices(updated);
+    governance.saveSystemNotices(updated);
     setIsNoticeModalOpen(false);
     onToast(editingNotice ? '공지가 수정되었습니다.' : '새 공지가 등록되었습니다.');
   };
@@ -117,7 +118,7 @@ export const NoticeGovernanceTab: React.FC<NoticeGovernanceTabProps> = ({ onToas
     if (!confirm('해당 공지를 삭제하시겠습니까?')) return;
     const updated = notices.filter((n) => n.id !== noticeId);
     setNotices(updated);
-    governanceRepository.saveSystemNotices(updated);
+    governance.saveSystemNotices(updated);
     onToast('공지가 삭제되었습니다.');
   };
 
@@ -126,7 +127,7 @@ export const NoticeGovernanceTab: React.FC<NoticeGovernanceTabProps> = ({ onToas
       n.id === noticeId ? { ...n, isEnabled: !n.isEnabled } : n
     );
     setNotices(updated);
-    governanceRepository.saveSystemNotices(updated);
+    governance.saveSystemNotices(updated);
     onToast('공지 게시 상태가 변경되었습니다.');
   };
 

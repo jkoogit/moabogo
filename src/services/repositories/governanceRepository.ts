@@ -27,7 +27,7 @@ import {
   DEFAULT_NOTIFICATION_MATRIX,
   DEFAULT_RETENTION_POLICY,
 } from '../../shared/lib/governanceDefaults';
-import type { IGovernancePort } from '../ports';
+import type { IGovernancePort, IGovernanceRepository } from '../ports';
 import type { RepositoryContext } from './repositoryContract';
 
 let activeGovernancePort: IGovernancePort | null = null;
@@ -43,7 +43,7 @@ function canUsePort(ctx?: RepositoryContext): boolean {
   return true;
 }
 
-export const governanceRepository = {
+export const governanceRepository: IGovernanceRepository = {
   getAuthSecurityConfig(ctx?: RepositoryContext): SystemAuthSecurityConfig {
     if (!canUsePort(ctx)) return { ...DEFAULT_AUTH_SECURITY_CONFIG };
     return activeGovernancePort!.getAuthSecurityConfig();

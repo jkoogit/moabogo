@@ -11,8 +11,9 @@ import type {
   MoaDuty,
   SubstituteSettlementItem,
 } from '../../contracts';
-import type { IDutyLocalAdapter } from '../ports';
-import type { RepositoryContext } from './repositoryContract';
+import { apiClient } from '../apiClient';
+import type { IDutyLocalAdapter, IDutyRepository } from '../ports';
+import { type RepositoryContext, shouldUseOfflineFallback } from './repositoryContract';
 
 let activeDutyPort: IDutyLocalAdapter | null = null;
 
@@ -27,10 +28,30 @@ function canUseLocalDutyPort(ctx?: RepositoryContext): boolean {
   return true;
 }
 
-export const dutyRepository = {
+export const dutyRepository: IDutyRepository = {
   listDuties(ctx?: RepositoryContext): MoaDuty[] {
     if (!canUseLocalDutyPort(ctx)) return [];
     return activeDutyPort!.listDuties();
+  },
+
+  async fetchDuties(ctx?: RepositoryContext): Promise<MoaDuty[]> {
+    if (ctx?.mode === 'LOCAL_ONLY') {
+      return activeDutyPort ? activeDutyPort.listDuties() : [];
+    }
+    if (ctx?.isOffline) {
+      return [];
+    }
+    try {
+      return await apiClient.get<MoaDuty[]>('/api/v1/duties', {
+        signal: ctx?.signal,
+        transformResponse: false,
+      });
+    } catch (err) {
+      if (shouldUseOfflineFallback(err, ctx)) {
+        return activeDutyPort ? activeDutyPort.listDuties() : [];
+      }
+      throw err;
+    }
   },
 
   listDutyCategories(ctx?: RepositoryContext): DutyCategory[] {

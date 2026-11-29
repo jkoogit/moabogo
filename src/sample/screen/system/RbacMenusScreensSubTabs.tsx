@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { MenuItem, RoleGroupItem, ScreenItem } from '../../../contracts';
-import { governanceRepository } from '../../../services';
+import { useRepositories } from '../../../app/RepositoryContext';
 
 /* =========================================================================
    2. 메뉴 관리 Sub-Tab
@@ -20,7 +20,8 @@ interface RbacMenusSubTabProps {
 }
 
 export const RbacMenusSubTab: React.FC<RbacMenusSubTabProps> = ({ onToast }) => {
-  const [menus, setMenus] = useState<MenuItem[]>(() => governanceRepository.listManagedMenus());
+  const { repositories: { governance } } = useRepositories();
+  const [menus, setMenus] = useState<MenuItem[]>(() => governance.listManagedMenus());
   const [isMenuModalOpen, setIsMenuModalOpen] = useState<boolean>(false);
   const [editingMenu, setEditingMenu] = useState<MenuItem | null>(null);
   const [menuFormId, setMenuFormId] = useState<string>('');
@@ -102,7 +103,7 @@ export const RbacMenusSubTab: React.FC<RbacMenusSubTabProps> = ({ onToast }) => 
       updated = [...menus, newItem].sort((a, b) => a.order - b.order);
     }
     setMenus(updated);
-    governanceRepository.saveManagedMenus(updated);
+    governance.saveManagedMenus(updated);
     setIsMenuModalOpen(false);
     onToast(editingMenu ? '메뉴가 수정되었습니다.' : '새 메뉴가 등록되었습니다.');
   };
@@ -111,7 +112,7 @@ export const RbacMenusSubTab: React.FC<RbacMenusSubTabProps> = ({ onToast }) => 
     if (!confirm(`'${menuId}' 메뉴를 삭제하시겠습니까?`)) return;
     const updated = menus.filter((m) => m.id !== menuId);
     setMenus(updated);
-    governanceRepository.saveManagedMenus(updated);
+    governance.saveManagedMenus(updated);
     onToast('메뉴가 삭제되었습니다.');
   };
 

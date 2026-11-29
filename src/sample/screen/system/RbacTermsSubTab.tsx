@@ -13,7 +13,7 @@ import type {
   TermsDocument,
   TermsHistoryItem,
 } from '../../../contracts';
-import { governanceRepository } from '../../../services';
+import { useRepositories } from '../../../app/RepositoryContext';
 
 interface RbacTermsSubTabProps {
   onToast: (message: string) => void;
@@ -36,7 +36,8 @@ const calculateNextSubVersion = (rawVer: string): string => {
 };
 
 export const RbacTermsSubTab: React.FC<RbacTermsSubTabProps> = ({ onToast }) => {
-  const [terms, setTerms] = useState<TermsDocument[]>(() => governanceRepository.listManagedTerms());
+  const { repositories: { governance } } = useRepositories();
+  const [terms, setTerms] = useState<TermsDocument[]>(() => governance.listManagedTerms());
   const [selectedTermCategory, setSelectedTermCategory] = useState<TermsCategoryType | 'ALL'>('ALL');
   const [selectedTermId, setSelectedTermId] = useState<string>(terms[0]?.id || 'term-svc-01');
   const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(null);
@@ -97,7 +98,7 @@ export const RbacTermsSubTab: React.FC<RbacTermsSubTabProps> = ({ onToast }) => 
     };
     const updated = [...terms, newDoc];
     setTerms(updated);
-    governanceRepository.saveManagedTerms(updated);
+    governance.saveManagedTerms(updated);
     setSelectedTermId(newDoc.id);
     setIsTermModalOpen(false);
     onToast('새 약관이 성공적으로 등록되었습니다.');
@@ -142,7 +143,7 @@ export const RbacTermsSubTab: React.FC<RbacTermsSubTabProps> = ({ onToast }) => 
     });
 
     setTerms(updated);
-    governanceRepository.saveManagedTerms(updated);
+    governance.saveManagedTerms(updated);
     setSelectedHistoryId(newHistItem.id);
     setBaseVersionForEdit(nextVer);
     setTermEditVersion(nextVer);
@@ -168,7 +169,7 @@ export const RbacTermsSubTab: React.FC<RbacTermsSubTabProps> = ({ onToast }) => 
       return t;
     });
     setTerms(updated);
-    governanceRepository.saveManagedTerms(updated);
+    governance.saveManagedTerms(updated);
     setSelectedHistoryId(hist.id);
     setTermEditVersion(hist.version);
     setBaseVersionForEdit(hist.version);
@@ -196,7 +197,7 @@ export const RbacTermsSubTab: React.FC<RbacTermsSubTabProps> = ({ onToast }) => 
       return t;
     });
     setTerms(updated);
-    governanceRepository.saveManagedTerms(updated);
+    governance.saveManagedTerms(updated);
     onToast(`${version} 개정 이력이 삭제되었습니다.`);
   };
 
@@ -209,7 +210,7 @@ export const RbacTermsSubTab: React.FC<RbacTermsSubTabProps> = ({ onToast }) => 
     if (!confirm(`'${target?.title}' 약관을 삭제하시겠습니까?`)) return;
     const updated = terms.filter((t) => t.id !== termId);
     setTerms(updated);
-    governanceRepository.saveManagedTerms(updated);
+    governance.saveManagedTerms(updated);
     if (selectedTermId === termId) {
       setSelectedTermId(updated[0].id);
     }
@@ -232,19 +233,18 @@ export const RbacTermsSubTab: React.FC<RbacTermsSubTabProps> = ({ onToast }) => 
               key={cat}
               type="button"
               onClick={() => setSelectedTermCategory(cat)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                selectedTermCategory === cat
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400'
-              }`}
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${selectedTermCategory === cat
+                ? 'bg-indigo-600 text-white'
+                : 'bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400'
+                }`}
             >
               {cat === 'ALL'
                 ? '전체 약관'
                 : cat === 'SERVICE'
-                ? '서비스이용약관'
-                : cat === 'PRIVACY'
-                ? '개인정보수집'
-                : '이벤트알림'}
+                  ? '서비스이용약관'
+                  : cat === 'PRIVACY'
+                    ? '개인정보수집'
+                    : '이벤트알림'}
             </button>
           ))}
         </div>
@@ -270,11 +270,10 @@ export const RbacTermsSubTab: React.FC<RbacTermsSubTabProps> = ({ onToast }) => 
                   setSelectedTermId(t.id);
                   setIsEditingTerm(false);
                 }}
-                className={`p-3 rounded-xl border text-xs cursor-pointer transition-all flex flex-col justify-between space-y-2.5 ${
-                  isSel
-                    ? 'border-indigo-600 bg-indigo-50/40 dark:bg-indigo-950/30 ring-1 ring-indigo-500/20'
-                    : 'border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#131B2E] hover:border-slate-300'
-                }`}
+                className={`p-3 rounded-xl border text-xs cursor-pointer transition-all flex flex-col justify-between space-y-2.5 ${isSel
+                  ? 'border-indigo-600 bg-indigo-50/40 dark:bg-indigo-950/30 ring-1 ring-indigo-500/20'
+                  : 'border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#131B2E] hover:border-slate-300'
+                  }`}
               >
                 <div className="flex items-start justify-between">
                   <span className="text-[10px] px-1.5 py-0.5 rounded font-bold font-mono bg-slate-100 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400">
@@ -440,11 +439,10 @@ export const RbacTermsSubTab: React.FC<RbacTermsSubTabProps> = ({ onToast }) => 
                         setBaseVersionForEdit(h.version);
                       }
                     }}
-                    className={`p-2.5 rounded-xl border text-xs flex items-center justify-between gap-3 transition-all cursor-pointer ${
-                      isHistorySelected
-                        ? 'border-indigo-600 bg-indigo-50/50 dark:bg-indigo-950/40 ring-1 ring-indigo-500/30'
-                        : 'border-slate-200 dark:border-zinc-800 bg-slate-50/50 dark:bg-[#0E131F]/50 hover:border-slate-300'
-                    }`}
+                    className={`p-2.5 rounded-xl border text-xs flex items-center justify-between gap-3 transition-all cursor-pointer ${isHistorySelected
+                      ? 'border-indigo-600 bg-indigo-50/50 dark:bg-indigo-950/40 ring-1 ring-indigo-500/30'
+                      : 'border-slate-200 dark:border-zinc-800 bg-slate-50/50 dark:bg-[#0E131F]/50 hover:border-slate-300'
+                      }`}
                   >
                     <div className="min-w-0 flex-1 flex items-center gap-2.5">
                       <div onClick={(e) => e.stopPropagation()}>

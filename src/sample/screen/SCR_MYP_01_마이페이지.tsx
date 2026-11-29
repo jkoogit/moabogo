@@ -38,7 +38,7 @@ import {
 } from 'lucide-react';
 import { ElmTyp01, ElmToast01, ElmInp01, ElmSel01 } from '../../shared/ui';
 import type { UserBankAccount } from '../../contracts';
-import { preferencesRepository } from '../../services';
+import { useRepositories } from '../../app/RepositoryContext';
 import { maskAccountNumber } from '../../shared/lib/securityGuards';
 
 export interface SCR_MYP_01_Props {
@@ -58,9 +58,10 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
   onNavigateToDuty,
   onNavigateToGoal,
 }) => {
+  const { repositories: { preferences } } = useRepositories();
   // 1. 계좌 상태 (SSOT: accountStorePool)
   const [bankAccounts, setBankAccounts] = useState<UserBankAccount[]>(() =>
-    preferencesRepository.getUserBankAccounts('u-1001-koo')
+    preferences.getUserBankAccounts('u-1001-koo')
   );
   const [showMaskedAccount, setShowMaskedAccount] = useState<Record<string, boolean>>({});
 
@@ -114,7 +115,7 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
       isDefault: acc.id === accountId,
     }));
     setBankAccounts(updated);
-    preferencesRepository.saveUserBankAccounts(updated, 'u-1001-koo');
+    preferences.saveUserBankAccounts(updated, 'u-1001-koo');
     showToast('대표 송금계좌가 변경되었습니다.');
   };
 

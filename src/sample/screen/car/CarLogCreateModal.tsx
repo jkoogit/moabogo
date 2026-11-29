@@ -21,7 +21,6 @@ import {
 } from 'lucide-react';
 import { VehicleLogType, PaymentMethodType, VehicleLog, MoaDayScheduleCandidate } from './types';
 import { useRepositories } from '../../../app/RepositoryContext';
-import { carRepository } from '../../../services';
 import { PhotoViewerModal } from './PhotoViewerModal';
 import { MoaDayScheduleLinkModal } from './MoaDayScheduleLinkModal';
 import { OcrMemoBoardModal } from './OcrMemoBoardModal';
@@ -211,9 +210,9 @@ export const CarLogCreateModal: React.FC<CarLogCreateModalProps> = ({
     else if (type === 'INSURANCE') setSummary('2026 자동차보험 갱신 연납');
   };
 
-  const { dataSourceMode } = useRepositories();
-  const paymentTargetDetailsMap = carRepository.getPaymentTargetDetails({ mode: dataSourceMode });
-  const daySchedulePool = carRepository.listDaySchedulePool({ mode: dataSourceMode });
+  const { dataSourceMode, repositories: { car } } = useRepositories();
+  const paymentTargetDetailsMap = car.getPaymentTargetDetails({ mode: dataSourceMode });
+  const daySchedulePool = car.listDaySchedulePool({ mode: dataSourceMode });
 
   // 결제수단 변경 시 상세 대상 기본값 동기화
   const handlePaymentMethodChange = (pm: PaymentMethodType) => {
@@ -264,7 +263,7 @@ export const CarLogCreateModal: React.FC<CarLogCreateModalProps> = ({
   // 파일별 OCR 분석 버튼 클릭 시 입력폼에 자동 매핑 (사용자 피드백 6.a)
   const handleRunOcrForDoc = (doc: AttachedDocItem) => {
     if (doc.category === 'INSURANCE') {
-      const preset = carRepository.getInsurancePreset({ mode: dataSourceMode });
+      const preset = car.getInsurancePreset({ mode: dataSourceMode });
       if (preset) {
         setInsuranceCompany(preset.insurance_company);
         setInsurancePolicyNo(preset.insurance_policy_no);

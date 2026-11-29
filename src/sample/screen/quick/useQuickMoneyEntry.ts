@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { offlineRepository } from '../../../services';
+import { useRepositories } from '../../../app/RepositoryContext';
 import {
   buildOcrPreviewSvgDataUrl,
   createIdempotencyKey,
@@ -18,6 +18,7 @@ export interface MoneySubmitResult {
 
 /** SCR_QCK_01 비즈니스 상태 · OCR 2단계 추출 · 오프라인 큐 제출 훅 */
 export function useQuickMoneyEntry(isOffline: boolean, onSuccess?: () => void) {
+  const { repositories: { offline } } = useRepositories();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [entryType, setEntryType] = useState<MoneyEntryType>('RECEIPT_EXPENSE');
@@ -121,7 +122,7 @@ export function useQuickMoneyEntry(isOffline: boolean, onSuccess?: () => void) {
       isOffline || (typeof navigator !== 'undefined' && navigator.onLine === false);
 
     if (networkOffline) {
-      offlineRepository.enqueueItem({
+      offline.enqueueItem({
         idempotencyKey,
         type: 'LEDGER_EXPENSE',
         title: `${isAssetTransfer ? '[TRANSFER] ' : ''}${merchant || '빠른 머니등록'}`,

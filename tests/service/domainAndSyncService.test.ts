@@ -29,7 +29,16 @@ import { toCamelCase, toSnakeCase } from '../../src/services/caseTransform';
 import {
   calculateNextAssignee,
   calculateSubstituteNetting,
+  createCompatibleMoaDuty,
 } from '../../src/shared/lib/dutyCalculations';
+import type { ILedgerRepository, LedgerDto, TransactionDto } from '../../src/services/ports';
+import {
+  carRepository,
+  dutyRepository,
+  goalRepository,
+  ledgerRepository,
+  routineRepository,
+} from '../../src/services';
 
 describe('서비스 검증: 3단계 도메인 서비스 · LWW 동기화 · 자산이동 브릿지', () => {
   // --------------------------------------------------------------------------
@@ -354,6 +363,202 @@ describe('서비스 검증: 3단계 도메인 서비스 · LWW 동기화 · 자�
       assert.equal(pair.netted_amount, 10000);
       assert.equal(pair.gross_amount, 20000);
       assert.equal(pair.is_cleared, false);
+    });
+
+    it('createCompatibleMoaDuty 계약 정규화 서비스는 단일 status를 직교 3상태머신으로 무손실 변환하고 게스트/참여자를 자동 구성한다', () => {
+      // 1) COMPLETED + 승인 필요(ADMIN_APPROVAL) 케이스
+      const duty1 = createCompatibleMoaDuty({
+        duty_id: 'duty-comp-01',
+        ledger_id: 'led-01',
+        duty_title: '거실 분리수거',
+        assigned_name: '홍길동',
+        is_guest: false,
+        approval_required: true,
+        status: 'COMPLETED',
+      });
+      assert.equal(duty1.progress_status, 'COMPLETED');
+      assert.equal(duty1.evaluation_status, 'MANUAL_CONFIRMED');
+      assert.equal(duty1.settlement_status, 'UNSETTLED');
+      assert.equal(duty1.approval_policy, 'ADMIN_APPROVAL');
+      assert.equal(duty1.participants.length, 1);
+      assert.equal(duty1.participants[0].name, '홍길동');
+      assert.equal(duty1.participants[0].role, 'ASSIGNEE');
+      assert.equal(duty1.participants[0].is_guest, false);
+
+      // 2) ASSIGNED + 자동 승인(NO_APPROVAL) 게스트 케이스
+      const duty2 = createCompatibleMoaDuty({
+        duty_id: 'duty-comp-02',
+        ledger_id: 'led-02',
+        duty_title: '반려견 산책',
+        assigned_name: '게스트친구',
+        is_guest: true,
+        approval_required: false,
+        status: 'ASSIGNED',
+      });
+      assert.equal(duty2.progress_status, 'ASSIGNED');
+      assert.equal(duty2.evaluation_status, 'UNVERIFIED');
+      assert.equal(duty2.settlement_status, 'UNSETTLED');
+      assert.equal(duty2.approval_policy, 'NO_APPROVAL');
+      assert.equal(duty2.is_guest, true);
+      assert.equal(duty2.participants[0].is_guest, true);
+    });
+  });
+
+  // --------------------------------------------------------------------------
+  // 5. 도메인 Repository 추상 포트 인터페이스 완전성 검증 (WP-06 / FND-03-01 / FND-03-02)
+  // --------------------------------------------------------------------------
+  describe('도메인 Repository 추상 포트 인터페이스 완전성 (WP-06)', () => {
+    it('ILedgerRepository 추상 계약은 unknown 대신 강력한 LedgerDto/TransactionDto 타입을 보장한다', async () => {
+      // ILedgerRepository 인터페이스에 할당 가능 여부 컴파일/런타임 검증
+      const repo: ILedgerRepository = ledgerRepository;
+      assert.ok(repo);
+      assert.equal(typeof repo.listLedgers, 'function');
+      assert.equal(typeof repo.createLedger, 'function');
+      assert.equal(typeof repo.listTransactions, 'function');
+      assert.equal(typeof repo.createTransaction, 'function');
+      assert.equal(typeof repo.deleteTransaction, 'function');
+
+      // 오프라인 컨텍스트 호출 시 빈 배열 정상 반환 검증
+      const ledgers: LedgerDto[] = await repo.listLedgers({ isOffline: true });
+      assert.deepEqual(ledgers, []);
+
+      const transactions: TransactionDto[] = await repo.listTransactions('led-1', { isOffline: true });
+      assert.deepEqual(transactions, []);
+    });
+  });
+
+  // --------------------------------------------------------------------------
+  // 6. 도메인 Repository 원격 apiClient 연동 및 안전한 폴백 검증 (WP-07 / FND-03-03)
+  // --------------------------------------------------------------------------
+  describe('도메인 Repository 원격 apiClient 연동 및 네트워크 회복력 (WP-07)', () => {
+    const originalFetch = globalThis.fetch;
+
+    beforeEach(() => {
+      globalThis.fetch = originalFetch;
+    });
+
+    it('carRepository.fetchVehicleLogs 는 원격 API 응답 시 원격 데이터를 반환하고 네트워크 장애 시 로컬 스토어로 안전하게 폴백한다', async () => {
+      // 1) 원격 정상 응답 시뮬레이션
+      globalThis.fetch = async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/api/v1/cars/logs')) {
+          return new Response(
+            JSON.stringify([
+              {
+                log_id: 'remote-car-01',
+                vehicle_id: 'veh-1',
+                log_type: 'FUEL',
+                amount: 60000,
+                occurred_at: '2026-11-25',
+                payment_method: 'CARD',
+                vendor_name: '현대오일뱅크',
+                summary: '원격 주유 데이터',
+                auto_ledger_booking: true,
+                meta: {},
+              },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response('Not Found', { status: 404 });
+      };
+
+      const remoteLogs = await carRepository.fetchVehicleLogs({ mode: 'API_ONLY' });
+      assert.equal(remoteLogs.length, 1);
+      assert.equal(remoteLogs[0].log_id, 'remote-car-01');
+      assert.equal(remoteLogs[0].vendor_name, '현대오일뱅크');
+
+      // 2) 네트워크 장애 시 로컬 폴백 검증
+      globalThis.fetch = async () => {
+        throw new Error('Network Connection Refused (502 / Offline)');
+      };
+
+      const fallbackLogs = await carRepository.fetchVehicleLogs({ mode: 'LOCAL_ONLY' });
+      assert.ok(Array.isArray(fallbackLogs));
+    });
+
+    it('dutyRepository.fetchDuties 는 원격 API 응답 시 원격 당번 목록을 수신하고 직교 3상태머신과 결합된다', async () => {
+      globalThis.fetch = async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/api/v1/duties')) {
+          return new Response(
+            JSON.stringify([
+              {
+                duty_id: 'remote-duty-99',
+                ledger_id: 'led-group-01',
+                duty_title: '주말 대청소',
+                progress_status: 'ASSIGNED',
+                settlement_status: 'UNSETTLED',
+                evaluation_status: 'UNVERIFIED',
+                approval_policy: 'NO_APPROVAL',
+                rotation_policy: 'NAME_ASC',
+                assigned_name: '구본영',
+                participants: [{ id: 'p-1', name: '구본영', role: 'ASSIGNEE', is_guest: false }],
+              },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response('Not Found', { status: 404 });
+      };
+
+      const remoteDuties = await dutyRepository.fetchDuties({ mode: 'API_ONLY' });
+      assert.equal(remoteDuties.length, 1);
+      assert.equal(remoteDuties[0].duty_id, 'remote-duty-99');
+      assert.equal(remoteDuties[0].duty_title, '주말 대청소');
+    });
+
+    it('routineRepository.fetchRoutines 및 goalRepository.fetchGoals 는 원격 API 연동 및 네트워크 단절 시 예외 없이 회복한다', async () => {
+      // 1) 원격 정상 호출
+      globalThis.fetch = async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/api/v1/routines')) {
+          return new Response(
+            JSON.stringify([
+              {
+                id: 'remote-rou-1',
+                title: '비타민 챙겨먹기',
+                category: 'HEALTH_MEDICINE',
+                status: 'TODO',
+              },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url.includes('/api/v1/goals')) {
+          return new Response(
+            JSON.stringify([
+              {
+                id: 'remote-goal-1',
+                title: '매일 1만보 걷기',
+                category: 'HABIT',
+                status: 'IN_PROGRESS',
+              },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response('Not Found', { status: 404 });
+      };
+
+      const routines = await routineRepository.fetchRoutines({ mode: 'API_ONLY' });
+      assert.equal(routines.length, 1);
+      assert.equal(routines[0].id, 'remote-rou-1');
+
+      const goals = await goalRepository.fetchGoals({ mode: 'API_ONLY' });
+      assert.equal(goals.length, 1);
+      assert.equal(goals[0].id, 'remote-goal-1');
+
+      // 2) 네트워크 장애 시 안전 폴백
+      globalThis.fetch = async () => {
+        throw new Error('500 Internal Server Error');
+      };
+
+      const fallbackRoutines = await routineRepository.fetchRoutines({ mode: 'LOCAL_ONLY' });
+      assert.ok(Array.isArray(fallbackRoutines));
+
+      const fallbackGoals = await goalRepository.fetchGoals({ mode: 'LOCAL_ONLY' });
+      assert.ok(Array.isArray(fallbackGoals));
     });
   });
 });

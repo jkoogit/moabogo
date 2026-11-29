@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import type {
   MoaDuty,
   DutyExecutionLog,
@@ -11,7 +11,6 @@ import type {
   DutyComprehensiveReport,
 } from '../../../contracts';
 import { useRepositories } from '../../../app/RepositoryContext';
-import { dutyRepository } from '../../../services';
 import {
   calculateNextAssignee,
   calculateDutyStats,
@@ -26,17 +25,34 @@ import { validateDutyExternalUrl } from './dutyUtils';
 export type DutyDetailTab = 'EXECUTION' | 'STATS' | 'SUBSTITUTE' | 'LOGS' | 'MEMBERS';
 
 export function useMoaDutyDetail(dutyId: string = 'duty-01') {
-  const { dataSourceMode } = useRepositories();
+  const { dataSourceMode, repositories: { duty: dutyRepo } } = useRepositories();
   const [duties, setDuties] = useState<MoaDuty[]>(() =>
-    dutyRepository.listDuties({ mode: dataSourceMode })
+    dutyRepo.listDuties({ mode: dataSourceMode })
   );
   const [currentDutyId] = useState<string>(dutyId);
   const [logs, setLogs] = useState<DutyExecutionLog[]>(() =>
-    dutyRepository.listDutyLogs({ mode: dataSourceMode })
+    dutyRepo.listDutyLogs({ mode: dataSourceMode })
   );
   const [settlements] = useState<SubstituteSettlementItem[]>(() =>
-    dutyRepository.listSubstituteSettlements({ mode: dataSourceMode })
+    dutyRepo.listSubstituteSettlements({ mode: dataSourceMode })
   );
+
+  // 원격 API 동기화 (WP-07 apiClient 연동)
+  useEffect(() => {
+    let isMounted = true;
+    dutyRepo.fetchDuties({ mode: dataSourceMode })
+      .then((remoteDuties) => {
+        if (isMounted && remoteDuties && remoteDuties.length > 0) {
+          setDuties(remoteDuties);
+        }
+      })
+      .catch(() => {
+        // fallback
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [dutyRepo, dataSourceMode]);
 
   const duty = useMemo(() => {
     return duties.find((d) => d.duty_id === currentDutyId) || duties[0] || null;
@@ -156,7 +172,7 @@ export function useMoaDutyDetail(dutyId: string = 'duty-01') {
       showToast('당번 명칭을 입력해주세요.');
       return;
     }
-    const catObj = dutyRepository
+    const catObj = dutyRepo
       .listDutyCategories({ mode: dataSourceMode })
       .find((c) => c.category_id === editFormCategory);
 

@@ -23,12 +23,6 @@ import type {
 } from '../../../contracts';
 import { useRepositories } from '../../../app/RepositoryContext';
 import {
-  dutyRepository,
-  gamePresetRepository,
-  goalRepository,
-  governanceRepository,
-} from '../../../services';
-import {
   checkPresetSourceSyncStatus,
   exportUserStoresToCsv,
 } from '../../../shared/lib/storePresetUtils';
@@ -41,30 +35,30 @@ interface StorePresetTabProps {
 }
 
 export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
-  const { dataSourceMode } = useRepositories();
-  const availableGoals = goalRepository.listGoals({ mode: dataSourceMode });
-  const availableDuties = dutyRepository.listDuties({ mode: dataSourceMode });
+  const { dataSourceMode, repositories: { duty, goal, gamePreset, governance } } = useRepositories();
+  const availableGoals = goal.listGoals({ mode: dataSourceMode });
+  const availableDuties = duty.listDuties({ mode: dataSourceMode });
 
   const [storeSubTab, setStoreSubTab] = useState<'STORES' | 'LADDER_PRESETS' | 'ROULETTE_PRESETS'>(
     'STORES'
   );
   const [userStorePref, setUserStorePref] = useState<UserStorePreference>(() =>
-    gamePresetRepository.getUserStorePreference({ mode: dataSourceMode })
+    gamePreset.getUserStorePreference({ mode: dataSourceMode })
   );
   const [customStores, setCustomStores] = useState<StorePreset[]>(() =>
-    gamePresetRepository.getUserCustomStores({ mode: dataSourceMode })
+    gamePreset.getUserCustomStores({ mode: dataSourceMode })
   );
   const [personalLadderPresets, setPersonalLadderPresets] = useState<UserLadderPreset[]>(() =>
-    gamePresetRepository.getUserPersonalLadderPresets({ mode: dataSourceMode })
+    gamePreset.getUserPersonalLadderPresets({ mode: dataSourceMode })
   );
   const [personalRoulettePresets, setPersonalRoulettePresets] = useState<UserRoulettePreset[]>(() =>
-    gamePresetRepository.getUserPersonalRoulettePresets({ mode: dataSourceMode })
+    gamePreset.getUserPersonalRoulettePresets({ mode: dataSourceMode })
   );
   const [systemLadderList, setSystemLadderList] = useState<LadderGoalPreset[]>(() =>
-    governanceRepository.listSystemLadderPresets({ mode: dataSourceMode })
+    governance.listSystemLadderPresets({ mode: dataSourceMode })
   );
   const [systemRouletteList, setSystemRouletteList] = useState<RoulettePreset[]>(() =>
-    governanceRepository.listSystemRoulettePresets({ mode: dataSourceMode })
+    governance.listSystemRoulettePresets({ mode: dataSourceMode })
   );
 
   const [selectedMenuStore, setSelectedMenuStore] = useState<StorePreset | null>(null);
@@ -100,18 +94,18 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
 
   useEffect(() => {
     const handleStorageChange = () => {
-      setCustomStores(gamePresetRepository.getUserCustomStores({ mode: dataSourceMode }));
+      setCustomStores(gamePreset.getUserCustomStores({ mode: dataSourceMode }));
       setPersonalLadderPresets(
-        gamePresetRepository.getUserPersonalLadderPresets({ mode: dataSourceMode })
+        gamePreset.getUserPersonalLadderPresets({ mode: dataSourceMode })
       );
       setPersonalRoulettePresets(
-        gamePresetRepository.getUserPersonalRoulettePresets({ mode: dataSourceMode })
+        gamePreset.getUserPersonalRoulettePresets({ mode: dataSourceMode })
       );
       setSystemLadderList(
-        governanceRepository.listSystemLadderPresets({ mode: dataSourceMode })
+        governance.listSystemLadderPresets({ mode: dataSourceMode })
       );
       setSystemRouletteList(
-        governanceRepository.listSystemRoulettePresets({ mode: dataSourceMode })
+        governance.listSystemRoulettePresets({ mode: dataSourceMode })
       );
     };
     window.addEventListener('storage', handleStorageChange);
@@ -124,7 +118,7 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
       ? customStores.map((s) => (s.id === storeData.id ? storeData : s))
       : [storeData, ...customStores];
     setCustomStores(updated);
-    gamePresetRepository.saveUserCustomStores(updated);
+    gamePreset.saveUserCustomStores(updated);
 
     if (!userStorePref.myStoreIds.includes(storeData.id)) {
       const nextPref = {
@@ -132,7 +126,7 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
         myStoreIds: [...userStorePref.myStoreIds, storeData.id],
       };
       setUserStorePref(nextPref);
-      gamePresetRepository.saveUserStorePreference(nextPref);
+      gamePreset.saveUserStorePreference(nextPref);
     }
     setIsStoreManualModalOpen(false);
     setEditingCustomStore(null);
@@ -143,7 +137,7 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
     if (window.confirm('등록한 맞춤 매장을 삭제하시겠습니까?')) {
       const updated = customStores.filter((s) => s.id !== storeId);
       setCustomStores(updated);
-      gamePresetRepository.saveUserCustomStores(updated);
+      gamePreset.saveUserCustomStores(updated);
       const nextPref = {
         selectedStoreId:
           userStorePref.selectedStoreId === storeId
@@ -152,7 +146,7 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
         myStoreIds: userStorePref.myStoreIds.filter((id) => id !== storeId),
       };
       setUserStorePref(nextPref);
-      gamePresetRepository.saveUserStorePreference(nextPref);
+      gamePreset.saveUserStorePreference(nextPref);
       onNotify('맞춤 매장이 삭제되었습니다.');
     }
   };
@@ -177,14 +171,14 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
 
     const updated = [newStore, ...customStores];
     setCustomStores(updated);
-    gamePresetRepository.saveUserCustomStores(updated);
+    gamePreset.saveUserCustomStores(updated);
 
     const nextPref = {
       ...userStorePref,
       myStoreIds: [...userStorePref.myStoreIds, newId],
     };
     setUserStorePref(nextPref);
-    gamePresetRepository.saveUserStorePreference(nextPref);
+    gamePreset.saveUserStorePreference(nextPref);
     onNotify(
       `✓ '${baseStore.name}' 매장이 ${
         includeMenus ? '메뉴 포함하여' : '매장 정보만'
@@ -193,7 +187,7 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
   };
 
   const handleExportStoresCsv = () => {
-    const storesToExport = gamePresetRepository
+    const storesToExport = gamePreset
       .getAllAvailableStorePool({ mode: dataSourceMode })
       .filter(
         (s) => userStorePref.myStoreIds.includes(s.id) || customStores.some((c) => c.id === s.id)
@@ -287,7 +281,7 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
 
   const handleImportLadderPresets = () => {
     if (selectedSystemLadderIds.length === 0) return;
-    const updated = gamePresetRepository.copySystemLadderPresetsToUser(
+    const updated = gamePreset.copySystemLadderPresetsToUser(
       systemLadderList,
       selectedSystemLadderIds,
       { mode: dataSourceMode }
@@ -304,7 +298,7 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
       ? personalLadderPresets.map((p) => (p.id === presetData.id ? presetData : p))
       : [presetData, ...personalLadderPresets];
     setPersonalLadderPresets(updated);
-    gamePresetRepository.saveUserPersonalLadderPresets(updated);
+    gamePreset.saveUserPersonalLadderPresets(updated);
     setIsLadderManualModalOpen(false);
     setEditingLadderPreset(null);
     onNotify('✓ 사다리 프리셋이 저장되었습니다.');
@@ -314,14 +308,14 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
     if (window.confirm('이 사다리 프리셋을 삭제하시겠습니까?')) {
       const updated = personalLadderPresets.filter((p) => p.id !== presetId);
       setPersonalLadderPresets(updated);
-      gamePresetRepository.saveUserPersonalLadderPresets(updated);
+      gamePreset.saveUserPersonalLadderPresets(updated);
       onNotify('사다리 프리셋이 삭제되었습니다.');
     }
   };
 
   const handleImportRoulettePresets = () => {
     if (selectedSystemRouletteIds.length === 0) return;
-    const updated = gamePresetRepository.copySystemRoulettePresetsToUser(
+    const updated = gamePreset.copySystemRoulettePresetsToUser(
       systemRouletteList,
       selectedSystemRouletteIds,
       { mode: dataSourceMode }
@@ -338,7 +332,7 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
       ? personalRoulettePresets.map((p) => (p.id === presetData.id ? presetData : p))
       : [presetData, ...personalRoulettePresets];
     setPersonalRoulettePresets(updated);
-    gamePresetRepository.saveUserPersonalRoulettePresets(updated);
+    gamePreset.saveUserPersonalRoulettePresets(updated);
     setIsRouletteManualModalOpen(false);
     setEditingRoulettePreset(null);
     onNotify('✓ 룰렛 프리셋이 저장되었습니다.');
@@ -348,7 +342,7 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
     if (window.confirm('이 룰렛 프리셋을 삭제하시겠습니까?')) {
       const updated = personalRoulettePresets.filter((p) => p.id !== presetId);
       setPersonalRoulettePresets(updated);
-      gamePresetRepository.saveUserPersonalRoulettePresets(updated);
+      gamePreset.saveUserPersonalRoulettePresets(updated);
       onNotify('룰렛 프리셋이 삭제되었습니다.');
     }
   };
@@ -365,7 +359,7 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
     };
     const updated = personalLadderPresets.map((p) => (p.id === preset.id ? updatedPreset : p));
     setPersonalLadderPresets(updated);
-    gamePresetRepository.saveUserPersonalLadderPresets(updated);
+    gamePreset.saveUserPersonalLadderPresets(updated);
     onNotify('✓ 사다리 프리셋 구성원이 동기화되었습니다.');
   };
 
@@ -386,7 +380,7 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
     };
     const updated = personalRoulettePresets.map((p) => (p.id === preset.id ? updatedPreset : p));
     setPersonalRoulettePresets(updated);
-    gamePresetRepository.saveUserPersonalRoulettePresets(updated);
+    gamePreset.saveUserPersonalRoulettePresets(updated);
     onNotify('✓ 룰렛 프리셋 구성원이 동기화되었습니다.');
   };
 
@@ -403,7 +397,7 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
         selectedStoreId: newSelected,
         myStoreIds: newIds,
       };
-      gamePresetRepository.saveUserStorePreference(next);
+      gamePreset.saveUserStorePreference(next);
       return next;
     });
   };
@@ -417,7 +411,7 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
           ? prev.myStoreIds
           : [...prev.myStoreIds, storeId],
       };
-      gamePresetRepository.saveUserStorePreference(next);
+      gamePreset.saveUserStorePreference(next);
       return next;
     });
   };
@@ -583,7 +577,7 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {gamePresetRepository.getSystemStorePool({ mode: dataSourceMode }).map((baseStore) => {
+                  {gamePreset.getSystemStorePool({ mode: dataSourceMode }).map((baseStore) => {
                     const linkedLadder = systemLadderList.filter((p) => p.storeId === baseStore.id);
                     return (
                       <div
@@ -617,7 +611,7 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      const nextPresets = gamePresetRepository.copySystemLadderPresetsToUser(
+                                      const nextPresets = gamePreset.copySystemLadderPresetsToUser(
                                         systemLadderList,
                                         [lad.id],
                                         { mode: dataSourceMode }
@@ -664,7 +658,7 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
 
             {/* Stores Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {gamePresetRepository
+              {gamePreset
                 .getAllAvailableStorePool({ mode: dataSourceMode })
                 .filter((s) => {
                   if (storeFilterCategory === '전체') return true;
@@ -1518,7 +1512,7 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
           setEditingLadderPreset(null);
         }}
         preset={editingLadderPreset}
-        availableStores={gamePresetRepository.getAllAvailableStorePool({ mode: dataSourceMode })}
+        availableStores={gamePreset.getAllAvailableStorePool({ mode: dataSourceMode })}
         onSave={handleSavePersonalLadderPreset}
         onNotify={onNotify}
       />
@@ -1571,7 +1565,7 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
         onUploadSuccess={(importedStores) => {
           const updated = [...importedStores, ...customStores];
           setCustomStores(updated);
-          gamePresetRepository.saveUserCustomStores(updated);
+          gamePreset.saveUserCustomStores(updated);
           const nextPref = {
             ...userStorePref,
             myStoreIds: Array.from(
@@ -1579,7 +1573,7 @@ export const StorePresetTab: React.FC<StorePresetTabProps> = ({ onNotify }) => {
             ),
           };
           setUserStorePref(nextPref);
-          gamePresetRepository.saveUserStorePreference(nextPref);
+          gamePreset.saveUserStorePreference(nextPref);
           setIsStoreExcelModalOpen(false);
           onNotify(`✓ ${importedStores.length}개 매장이 일괄 등록되었습니다.`);
         }}

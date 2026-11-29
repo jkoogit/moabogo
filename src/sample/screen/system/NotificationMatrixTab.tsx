@@ -10,19 +10,20 @@ import {
   Clock,
 } from 'lucide-react';
 import type { SystemNotificationMatrix } from '../../../contracts';
-import { governanceRepository } from '../../../services';
+import { useRepositories } from '../../../app/RepositoryContext';
 
 interface NotificationMatrixTabProps {
   onToast: (message: string) => void;
 }
 
 export const NotificationMatrixTab: React.FC<NotificationMatrixTabProps> = ({ onToast }) => {
+  const { repositories: { governance } } = useRepositories();
   const [notifyMatrix, setNotifyMatrix] = useState<SystemNotificationMatrix>(() =>
-    governanceRepository.getNotificationMatrix()
+    governance.getNotificationMatrix()
   );
 
   const handleSaveNotifyMatrix = () => {
-    governanceRepository.saveNotificationMatrix(notifyMatrix);
+    governance.saveNotificationMatrix(notifyMatrix);
     onToast('알림 발송 매트릭스 정책이 저장되었습니다.');
   };
 

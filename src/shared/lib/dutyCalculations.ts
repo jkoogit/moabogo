@@ -5,10 +5,15 @@
 // ============================================================================
 
 import type {
+  CreateCompatibleMoaDutyInput,
   DutyComprehensiveReport,
+  DutyEvaluationStatus,
   DutyExecutionLog,
+  DutyLegacyStatus,
   DutyParticipant,
+  DutyProgressStatus,
   DutyRotationPolicy,
+  DutySettlementStatus,
   DutyStatsDataPoint,
   DutyStatsPeriod,
   MemberContributionRank,
@@ -382,5 +387,72 @@ export function generateDutyComprehensiveReport(
     longest_streak_days: totalLogs > 0 ? 12 : 0,
     summary_memo: `본 보고서는 모아당번 직교 3상태머신과 금전관리 3대 원칙(단일 귀속성, TRANSFER 격리, 태깅 분리)을 준수하여 발행된 공식 인증 활동 보고서입니다. 총 ${duties.length}개 과업 중 ${totalLogs}회의 실적이 완수되었으며, 상호 품앗이 정산 ${settlements.length}건 중 ${settlements.filter((s) => s.settlement_status === 'SETTLED').length}건이 안전하게 정산되었습니다.`,
     netting_pairs: netting,
+  };
+}
+
+/**
+ * [MoaDuty 계약 정규화 헬퍼] 구형 단일 status와 직교 3상태머신 필드를 상호 동기화하여 드리프트를 차단 (FND-03-04)
+ */
+export function createCompatibleMoaDuty(input: CreateCompatibleMoaDutyInput): MoaDuty {
+  const legacyStatus: DutyLegacyStatus = input.status ?? 'ASSIGNED';
+  const progressStatus: DutyProgressStatus =
+    input.progress_status ??
+    (legacyStatus === 'COMPLETED'
+      ? 'COMPLETED'
+      : legacyStatus === 'ENDED'
+      ? 'SUBMITTED'
+      : 'ASSIGNED');
+  const evaluationStatus: DutyEvaluationStatus =
+    input.evaluation_status ??
+    (legacyStatus === 'COMPLETED'
+      ? input.approval_required
+        ? 'MANUAL_CONFIRMED'
+        : 'AUTO_APPROVED'
+      : 'UNVERIFIED');
+  const settlementStatus: DutySettlementStatus = input.settlement_status ?? 'UNSETTLED';
+
+  return {
+    duty_id: input.duty_id,
+    ledger_id: input.ledger_id,
+    category_id: input.category_id ?? 'cat-general',
+    category_name: input.category_name ?? '생활/가사',
+    mission_type: 'DUTY',
+    duty_title: input.duty_title,
+    sub_category: '일반 당번',
+    rotation_policy: 'NAME_ASC',
+    cycle_config: {
+      cycle_type: 'WEEKLY',
+      target_count_per_cycle: 1,
+    },
+    approval_policy: input.approval_required ? 'ADMIN_APPROVAL' : 'NO_APPROVAL',
+    duration_type: 'INDEFINITE',
+    completed_count: legacyStatus === 'COMPLETED' ? 1 : 0,
+    can_substitute: true,
+    participants: [
+      {
+        participant_id: `dp-${input.duty_id}-1`,
+        user_id: input.assigned_user_id,
+        name: input.assigned_name,
+        role: 'ASSIGNEE',
+        is_guest: input.is_guest,
+        order_index: 0,
+        invitation_status: 'ACCEPTED',
+      },
+    ],
+    current_assigned_participant_id: `dp-${input.duty_id}-1`,
+    current_assigned_name: input.assigned_name,
+    progress_status: progressStatus,
+    settlement_status: settlementStatus,
+    evaluation_status: evaluationStatus,
+    assigned_user_id: input.assigned_user_id,
+    assigned_name: input.assigned_name,
+    is_guest: input.is_guest,
+    approval_required: input.approval_required,
+    status: legacyStatus,
+    proof_image_url: input.proof_image_url,
+    submitted_at: input.submitted_at,
+    approved_by: input.approved_by,
+    approved_at: input.approved_at,
+    created_at: input.created_at ?? new Date().toISOString(),
   };
 }

@@ -21,11 +21,17 @@ import type {
   LadderGoalPreset,
   Ledger,
   LedgerAllowanceMember,
+  LedgerBindingOption,
+  LedgerRole,
+  LedgerType,
   ManagedUser,
   MasterDetailCode,
   MenuItem,
   MoaDayScheduleCandidate,
   MoaDuty,
+  OcrEngineType,
+  OcrLineItem,
+  OcrTaskStatus,
   OfflineAuthProvider,
   OfflineAuthSession,
   OfflineQueueItem,
@@ -36,6 +42,8 @@ import type {
   RoutineExtendedPreferences,
   RoutineItem,
   ScreenItem,
+  StandaloneEvent,
+  StandaloneEventType,
   StorePreset,
   SubstituteSettlementItem,
   SystemAuthSecurityConfig,
@@ -45,6 +53,7 @@ import type {
   SystemRetentionPolicy,
   TermsDocument,
   Transaction,
+  TransactionType,
   UserBankAccount,
   UserLadderPreset,
   UserRoulettePreset,
@@ -53,6 +62,129 @@ import type {
   VehicleMaintenanceRule,
 } from '../../contracts';
 import type { RepositoryContext } from '../repositories/repositoryContract';
+import type { SyncExecutionSummary } from '../syncEngine';
+
+/** [가계부 DTO] 프론트엔드 camelCase 직렬화 가계부 데이터 전송 객체 (FND-03-01) */
+export interface LedgerDto {
+  ledgerId: string;
+  ownerId: string;
+  ledgerName: string;
+  ledgerType: LedgerType;
+  isInstance?: boolean;
+  role?: LedgerRole;
+  createdAt: string;
+}
+
+/** [가계부 생성 입력] 신규 가계부 개설 요청 DTO (FND-03-01) */
+export interface CreateLedgerInput {
+  ledgerName: string;
+  ledgerType: LedgerType;
+  isInstance?: boolean;
+}
+
+/** [거래 DTO] 프론트엔드 camelCase 직렬화 거래 원장 데이터 전송 객체 (FND-03-01) */
+export interface TransactionDto {
+  transactionId: string;
+  ledgerId: string;
+  userId: string;
+  transactionType: TransactionType;
+  amount: number;
+  merchantName: string;
+  categoryName: string;
+  transactionDate: string;
+  isAssetTransfer: boolean;
+  createdAt: string;
+  note?: string;
+}
+
+/** [거래 생성 입력] 신규 거래 기장 요청 DTO (FND-03-01) */
+export interface CreateTransactionInput {
+  transactionType: TransactionType;
+  amount: number;
+  merchantName: string;
+  categoryName: string;
+  transactionDate: string;
+  isAssetTransfer: boolean;
+  note?: string;
+  force?: boolean;
+}
+
+/** [정산 이벤트 참여자 입력 DTO] */
+export interface SettleEventParticipantInput {
+  name: string;
+  isGuest: boolean;
+  userId?: string;
+}
+
+/** [정산 이벤트 생성 입력 DTO] */
+export interface SettleEventInput {
+  eventType: StandaloneEventType;
+  eventTitle: string;
+  totalAmount: number;
+  participants: SettleEventParticipantInput[];
+  bindingOption: LedgerBindingOption;
+}
+
+/** [독립 이벤트 참여자 camelCase DTO] */
+export interface StandaloneEventParticipantDto {
+  participantId: string;
+  userId?: string;
+  name: string;
+  isGuest: boolean;
+  amountDue: number;
+  isSettled: boolean;
+  isMapped: boolean;
+}
+
+/** [독립 이벤트 camelCase DTO] */
+export interface StandaloneEventDto {
+  eventId: string;
+  createdBy: string;
+  eventType: StandaloneEventType;
+  eventTitle: string;
+  totalAmount: number;
+  bindingOption: LedgerBindingOption;
+  hasGuests: boolean;
+  createdAt: string;
+  participants: StandaloneEventParticipantDto[];
+}
+
+/** [OCR 업로드 입력 DTO] */
+export interface OcrUploadInput {
+  imageName: string;
+  imageBase64?: string;
+  userOcrKey?: string;
+}
+
+/** [OCR 업로드 응답 DTO] */
+export interface OcrUploadResponseDto {
+  taskId: string;
+  status: string;
+  message?: string;
+}
+
+/** [OCR 추출 결과 camelCase DTO] */
+export interface OcrResultDto {
+  merchantName: string;
+  amount: number;
+  transactionDate: string;
+  items?: OcrLineItem[];
+  isValidated: boolean;
+  flaggedFields: string[];
+  engineUsed: OcrEngineType;
+}
+
+/** [OCR 작업 camelCase DTO] */
+export interface OcrTaskDto {
+  taskId: string;
+  userId: string;
+  imageHash: string;
+  status: OcrTaskStatus;
+  ocrResult?: OcrResultDto;
+  retryCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
 
 /** [세션 토큰 공급자 포트] ApiClient가 인증 헤더를 주입받기 위한 포트 */
 export interface ISessionTokenProvider {
@@ -167,13 +299,156 @@ export interface ILedgerLocalAdapter {
   listTransactions(ledgerId: string): Transaction[];
 }
 
-/** [가계부 Repository 포트] 화면/훅이 의존하는 가계부 추상 계약 */
+/** [가계부 Repository 포트] 화면/훅이 의존하는 가계부 추상 계약 (FND-03-01) */
 export interface ILedgerRepository {
-  listLedgers(ctx?: RepositoryContext): Promise<unknown[]>;
-  createLedger(input: unknown, ctx?: RepositoryContext): Promise<unknown>;
-  listTransactions(ledgerId: string, ctx?: RepositoryContext): Promise<unknown[]>;
-  createTransaction(ledgerId: string, input: unknown, ctx?: RepositoryContext): Promise<unknown>;
+  listLedgers(ctx?: RepositoryContext): Promise<LedgerDto[]>;
+  createLedger(input: CreateLedgerInput, ctx?: RepositoryContext): Promise<LedgerDto>;
+  listTransactions(ledgerId: string, ctx?: RepositoryContext): Promise<TransactionDto[]>;
+  createTransaction(ledgerId: string, input: CreateTransactionInput, ctx?: RepositoryContext): Promise<TransactionDto>;
   deleteTransaction(transactionId: string, ctx?: RepositoryContext): Promise<{ success: boolean; deletedId: string }>;
+}
+
+/** [모아부릉 Repository 포트] 차량 운행·정비·중복지출·모아데이 일정 조회 추상 계약 (FND-03-02 / WP-07) */
+export interface ICarRepository {
+  listVehicleLogs(ctx?: RepositoryContext): VehicleLog[];
+  fetchVehicleLogs(ctx?: RepositoryContext): Promise<VehicleLog[]>;
+  listMaintenanceRules(ctx?: RepositoryContext): VehicleMaintenanceRule[];
+  listDuplicateCandidates(ctx?: RepositoryContext): DuplicateExpenseCandidate[];
+  listDaySchedulePool(ctx?: RepositoryContext): MoaDayScheduleCandidate[];
+  getInsurancePreset(ctx?: RepositoryContext): CarInsurancePreset | null;
+  getPaymentTargetDetails(ctx?: RepositoryContext): Record<string, string[]>;
+}
+
+/** [모아당번 Repository 포트] 당번·카테고리·로그·상계정산·초대 조회 추상 계약 (FND-03-02 / WP-07) */
+export interface IDutyRepository {
+  listDuties(ctx?: RepositoryContext): MoaDuty[];
+  fetchDuties(ctx?: RepositoryContext): Promise<MoaDuty[]>;
+  listDutyCategories(ctx?: RepositoryContext): DutyCategory[];
+  listDutyLogs(ctx?: RepositoryContext): DutyExecutionLog[];
+  listSubstituteSettlements(ctx?: RepositoryContext): SubstituteSettlementItem[];
+  listInvitations(ctx?: RepositoryContext): DutyInvitation[];
+}
+
+/** [모아루틴 Repository 포트] 4대 루틴 목록 조회 추상 계약 (FND-03-02 / WP-07) */
+export interface IRoutineRepository {
+  listRoutines(ctx?: RepositoryContext): RoutineItem[];
+  fetchRoutines(ctx?: RepositoryContext): Promise<RoutineItem[]>;
+}
+
+/** [모아목표 Repository 포트] 목표 목록 및 단건 조회 추상 계약 (FND-03-02 / WP-07) */
+export interface IGoalRepository {
+  listGoals(ctx?: RepositoryContext): GoalItem[];
+  fetchGoals(ctx?: RepositoryContext): Promise<GoalItem[]>;
+  getGoalById(id: string, ctx?: RepositoryContext): GoalItem | null;
+}
+
+/** [금융/정산·OCR Repository 포트] 정산 이벤트, OCR 2단계 파이프라인, 당번·용돈·대여 원격 조회 추상 계약 (FND-03-02) */
+export interface IFinanceRepository {
+  listEvents(ctx?: RepositoryContext): Promise<StandaloneEventDto[]>;
+  settleEvent(input: SettleEventInput, ctx?: RepositoryContext): Promise<StandaloneEventDto>;
+  linkEventToLedger(
+    eventId: string,
+    ledgerId?: string,
+    ctx?: RepositoryContext
+  ): Promise<Record<string, unknown>>;
+  uploadOcrReceipt(
+    input: OcrUploadInput,
+    ctx?: RepositoryContext
+  ): Promise<OcrUploadResponseDto>;
+  getOcrTask(taskId: string, ctx?: RepositoryContext): Promise<OcrTaskDto>;
+  updateUserOcrKey(
+    personalOcrKey: string,
+    ctx?: RepositoryContext
+  ): Promise<{ success: boolean; personalOcrKey: string }>;
+  listDuties<T = Record<string, unknown>>(ctx?: RepositoryContext): Promise<T[]>;
+  listAllowances<T = Record<string, unknown>>(ctx?: RepositoryContext): Promise<T[]>;
+  listLoans<T = Record<string, unknown>>(ctx?: RepositoryContext): Promise<T[]>;
+}
+
+/** [오프라인 동기화/인증 Repository 포트] 대기열 관리, 충돌 해결, 즉시 동기화, 세션 관리 추상 계약 (FND-03-02) */
+export interface IOfflineRepository {
+  getQueue(): OfflineQueueItem[];
+  hydrateQueue(): Promise<OfflineQueueItem[]>;
+  enqueueItem(
+    data: Omit<OfflineQueueItem, 'id' | 'timestamp' | 'status' | 'retryCount'>
+  ): OfflineQueueItem;
+  clearQueue(): void;
+  getPendingCount(): number;
+  subscribeQueueChange(listener: () => void): () => void;
+  syncNow(options?: {
+    conflictPolicy?: OfflineSyncPreferences['defaultConflictPolicy'];
+    forceOfflineFallback?: boolean;
+  }): Promise<SyncExecutionSummary>;
+  resolveConflict(itemId: string, action: 'OVERWRITE' | 'DISCARD'): Promise<OfflineQueueItem[]>;
+  getSession(): OfflineAuthSession | null;
+  hydrateSession(): Promise<OfflineAuthSession | null>;
+  issueSession(params: {
+    email: string;
+    nickname?: string;
+    provider: OfflineAuthProvider;
+  }): OfflineAuthSession;
+  extendSession(): OfflineAuthSession | null;
+  revokeSession(): void;
+  subscribeSessionChange(listener: () => void): () => void;
+}
+
+/** [사용자 설정 Repository 포트] 차량·루틴·오프라인·공통 설정 및 계좌·대시보드 CRUD 추상 계약 (FND-03-02) */
+export type IPreferencesRepository = IPreferencesPort;
+
+/** [게임/매장 프리셋 Repository 포트] 시스템 매장 풀 및 사다리·룰렛 프리셋 복제/조회 추상 계약 (FND-03-02) */
+export interface IGamePresetRepository {
+  getSystemStorePool(ctx?: RepositoryContext): StorePreset[];
+  getUserStorePreference(ctx?: RepositoryContext): UserStorePreference;
+  saveUserStorePreference(pref: UserStorePreference): void;
+  getUserCustomStores(ctx?: RepositoryContext): StorePreset[];
+  saveUserCustomStores(stores: StorePreset[]): void;
+  getAllAvailableStorePool(ctx?: RepositoryContext): StorePreset[];
+  getUserPersonalLadderPresets(ctx?: RepositoryContext): UserLadderPreset[];
+  saveUserPersonalLadderPresets(presets: UserLadderPreset[]): void;
+  getUserPersonalRoulettePresets(ctx?: RepositoryContext): UserRoulettePreset[];
+  saveUserPersonalRoulettePresets(presets: UserRoulettePreset[]): void;
+  copySystemLadderPresetsToUser(
+    systemPresets: LadderGoalPreset[],
+    targetSystemIds: string[],
+    ctx?: RepositoryContext
+  ): UserLadderPreset[];
+  copySystemRoulettePresetsToUser(
+    systemPresets: RoulettePreset[],
+    targetSystemIds: string[],
+    ctx?: RepositoryContext
+  ): UserRoulettePreset[];
+}
+
+/** [시스템 거버넌스 Repository 포트] 인증·알림·보존·컴플라이언스·RBAC·약관·마스터코드·공지 R/W 추상 계약 (FND-03-02) */
+export interface IGovernanceRepository {
+  getAuthSecurityConfig(ctx?: RepositoryContext): SystemAuthSecurityConfig;
+  saveAuthSecurityConfig(config: SystemAuthSecurityConfig): void;
+  getNotificationMatrix(ctx?: RepositoryContext): SystemNotificationMatrix;
+  saveNotificationMatrix(matrix: SystemNotificationMatrix): void;
+  getRetentionPolicy(ctx?: RepositoryContext): SystemRetentionPolicy;
+  saveRetentionPolicy(policy: SystemRetentionPolicy): void;
+  getFinancialCompliance(ctx?: RepositoryContext): SystemFinancialCompliance;
+  saveFinancialCompliance(config: SystemFinancialCompliance): void;
+  listManagedMenus(ctx?: RepositoryContext): MenuItem[];
+  saveManagedMenus(menus: MenuItem[]): void;
+  listManagedScreens(ctx?: RepositoryContext): ScreenItem[];
+  saveManagedScreens(screens: ScreenItem[]): void;
+  listManagedRoles(ctx?: RepositoryContext): RoleGroupItem[];
+  saveManagedRoles(roles: RoleGroupItem[]): void;
+  listManagedUsers(ctx?: RepositoryContext): ManagedUser[];
+  saveManagedUsers(users: ManagedUser[]): void;
+  listManagedTerms(ctx?: RepositoryContext): TermsDocument[];
+  saveManagedTerms(terms: TermsDocument[]): void;
+  listMasterDetailCodes(ctx?: RepositoryContext): MasterDetailCode[];
+  saveMasterDetailCodes(codes: MasterDetailCode[]): void;
+  getSystemStorePool(ctx?: RepositoryContext): StorePreset[];
+  saveSystemStorePool(stores: StorePreset[]): void;
+  listSystemLadderPresets(ctx?: RepositoryContext): LadderGoalPreset[];
+  saveSystemLadderPresets(presets: LadderGoalPreset[]): void;
+  listSystemRoulettePresets(ctx?: RepositoryContext): RoulettePreset[];
+  saveSystemRoulettePresets(presets: RoulettePreset[]): void;
+  listSystemNotices(ctx?: RepositoryContext): SystemNoticeItem[];
+  saveSystemNotices(notices: SystemNoticeItem[]): void;
 }
 
 /** [모아목표 로컬 Mock 어댑터 포트] LOCAL_ONLY / 폴백 모드 전용 목표 조회 계약 */

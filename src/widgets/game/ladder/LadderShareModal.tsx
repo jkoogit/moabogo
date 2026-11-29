@@ -7,7 +7,6 @@ import { X, Check, Sparkles, Store, ChevronRight, Copy, Camera, Download, Trophy
 import { TARGET_ICONS, GoalPresetItem, Participant } from '../types';
 import { ArrivalPopupData, LadderGoal, LadderResultMap } from './types';
 import type { StoreMenuItem, StorePreset } from '../../../contracts';
-import { gamePresetRepository } from '../../../services';
 import { getStoreMenuEmoji } from './ladderEngine';
 
 /** [역할] 모달 Props */

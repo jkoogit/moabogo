@@ -4,7 +4,6 @@ import { useTheme } from '../../context/ThemeContext';
 import { ElmTyp01, ElmSld03 } from '../../shared/ui';
 import { DuplicateExpenseReconcileModal } from './car/DuplicateExpenseReconcileModal';
 import { useRepositories } from '../../app/RepositoryContext';
-import { carRepository, governanceRepository, preferencesRepository } from '../../services';
 import type {
   CarPreferencesState,
   CommonServicePreferences,
@@ -42,44 +41,44 @@ const SETTINGS_TABS = [
 
 export const SCR_SET_01_사용자설정: React.FC = () => {
   const { theme } = useTheme();
+  const { dataSourceMode, repositories: { car, governance, preferences } } = useRepositories();
   const [activeTab, setActiveTab] = useState<string>('THEME');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // 모아부릉·모아데이·오프라인·공통 SSOT 설정
   const [carPrefs, setCarPrefs] = useState<CarPreferencesState>(() =>
-    preferencesRepository.getCarPreferences()
+    preferences.getCarPreferences()
   );
   const [daySettings, setDaySettings] = useState<DisplaySettings>(() =>
-    preferencesRepository.getDayDisplaySettings()
+    preferences.getDayDisplaySettings()
   );
   const [offlinePrefs, setOfflinePrefs] = useState<OfflineSyncPreferences>(() =>
-    preferencesRepository.getOfflineSyncPreferences()
+    preferences.getOfflineSyncPreferences()
   );
   const [commonPrefs, setCommonPrefs] = useState<CommonServicePreferences>(() =>
-    preferencesRepository.getCommonServicePreferences()
+    preferences.getCommonServicePreferences()
   );
   const [isCarReconcileModalOpen, setIsCarReconcileModalOpen] = useState(false);
-  const { dataSourceMode } = useRepositories();
   const [duplicateCandidates, setDuplicateCandidates] = useState(() =>
-    carRepository.listDuplicateCandidates({ mode: dataSourceMode })
+    car.listDuplicateCandidates({ mode: dataSourceMode })
   );
 
   // 시스템 전역 거버넌스 정책 연동 (DI: governanceRepository)
   const [financialCompliance] = useState(() =>
-    governanceRepository.getFinancialCompliance({ mode: dataSourceMode })
+    governance.getFinancialCompliance({ mode: dataSourceMode })
   );
   const [sysNotifyMatrix] = useState(() =>
-    governanceRepository.getNotificationMatrix({ mode: dataSourceMode })
+    governance.getNotificationMatrix({ mode: dataSourceMode })
   );
   const [activeSystemNotices] = useState(() =>
-    governanceRepository.listSystemNotices({ mode: dataSourceMode }).filter((n) => n.isEnabled)
+    governance.listSystemNotices({ mode: dataSourceMode }).filter((n) => n.isEnabled)
   );
   const [showNoticeBanner, setShowNoticeBanner] = useState<boolean>(true);
 
   useEffect(() => {
-    const syncDay = () => setDaySettings(preferencesRepository.getDayDisplaySettings());
-    return preferencesRepository.subscribePreferencesUpdated('DAY', syncDay);
-  }, []);
+    const syncDay = () => setDaySettings(preferences.getDayDisplaySettings());
+    return preferences.subscribePreferencesUpdated('DAY', syncDay);
+  }, [preferences]);
 
   const showQuickToast = (msg?: string) => {
     setToastMessage(
@@ -90,13 +89,13 @@ export const SCR_SET_01_사용자설정: React.FC = () => {
 
   const handleUpdateCarPrefs = (next: CarPreferencesState) => {
     setCarPrefs(next);
-    preferencesRepository.saveCarPreferences(next);
+    preferences.saveCarPreferences(next);
   };
 
   const handleUpdateDaySettings = (patch: Partial<DisplaySettings>) => {
     setDaySettings((prev) => {
       const updated = { ...prev, ...patch };
-      preferencesRepository.saveDayDisplaySettings(updated);
+      preferences.saveDayDisplaySettings(updated);
       return updated;
     });
     showQuickToast();
@@ -104,12 +103,12 @@ export const SCR_SET_01_사용자설정: React.FC = () => {
 
   const handleUpdateOfflinePrefs = (next: OfflineSyncPreferences) => {
     setOfflinePrefs(next);
-    preferencesRepository.saveOfflineSyncPreferences(next);
+    preferences.saveOfflineSyncPreferences(next);
   };
 
   const handleUpdateCommonPrefs = (next: CommonServicePreferences) => {
     setCommonPrefs(next);
-    preferencesRepository.saveCommonServicePreferences(next);
+    preferences.saveCommonServicePreferences(next);
   };
 
   return (

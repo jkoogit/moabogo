@@ -22,6 +22,16 @@ import {
   routineRepository,
   toLegacyLedger,
   type DataSourceMode,
+  type ICarRepository,
+  type IDutyRepository,
+  type IFinanceRepository,
+  type IGamePresetRepository,
+  type IGoalRepository,
+  type IGovernanceRepository,
+  type ILedgerRepository,
+  type IOfflineRepository,
+  type IPreferencesRepository,
+  type IRoutineRepository,
 } from '../services';
 import { registerRuntimeAdapters } from '../adapters/runtime/runtimeStorageAdapter';
 
@@ -41,18 +51,18 @@ export interface RepositoryContextValue {
   quickPopupMode: QuickActionMode;
   openQuickAction: (mode: Exclude<QuickActionMode, null>) => void;
   closeQuickAction: () => void;
-  /** DI Repository 인스턴스 접근자 */
+  /** DI Repository 인스턴스 접근자 (FND-03-02 추상 포트 인터페이스 바인딩) */
   repositories: {
-    ledger: typeof ledgerRepository;
-    finance: typeof financeRepository;
-    offline: typeof offlineRepository;
-    preferences: typeof preferencesRepository;
-    goal: typeof goalRepository;
-    car: typeof carRepository;
-    routine: typeof routineRepository;
-    duty: typeof dutyRepository;
-    gamePreset: typeof gamePresetRepository;
-    governance: typeof governanceRepository;
+    ledger: ILedgerRepository;
+    finance: IFinanceRepository;
+    offline: IOfflineRepository;
+    preferences: IPreferencesRepository;
+    goal: IGoalRepository;
+    car: ICarRepository;
+    routine: IRoutineRepository;
+    duty: IDutyRepository;
+    gamePreset: IGamePresetRepository;
+    governance: IGovernanceRepository;
   };
 }
 

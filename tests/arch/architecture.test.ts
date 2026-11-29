@@ -170,4 +170,19 @@ describe('아키텍처 경계 불변식 가드 (WP-02 / WP-04)', () => {
       assert.equal(content.includes('구본영'), false, `${path.relative(SRC_ROOT, file)}: 실명 PII 잔존`);
     }
   });
+
+  it('WP-06 가드: src/contracts/** 내부는 function 및 class 선언이 0건이다 (순수 타입/스키마 계약 SSOT)', () => {
+    const contractFiles = allFiles.filter((f) => f.includes(`${path.sep}contracts${path.sep}`));
+    assert.ok(contractFiles.length > 0, 'contracts 파일 목록이 비어있지 않아야 함');
+    const funcOrClassRegex = /^\s*(export\s+)?(async\s+)?function\b|^\s*(export\s+)?class\b/m;
+    for (const file of contractFiles) {
+      const content = fs.readFileSync(file, 'utf8');
+      const match = funcOrClassRegex.exec(content);
+      assert.equal(
+        match,
+        null,
+        `${path.relative(SRC_ROOT, file)}: 런타임 function 또는 class 선언이 발견됨 (${match?.[0]})`
+      );
+    }
+  });
 });

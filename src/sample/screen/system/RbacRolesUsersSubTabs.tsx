@@ -14,7 +14,7 @@ import {
   KeyRound,
 } from 'lucide-react';
 import type { ManagedUser, RoleGroupItem, ScreenItem } from '../../../contracts';
-import { governanceRepository } from '../../../services';
+import { useRepositories } from '../../../app/RepositoryContext';
 
 /* =========================================================================
    4. 권한그룹 관리 Sub-Tab
@@ -339,7 +339,8 @@ interface RbacUsersSubTabProps {
 }
 
 export const RbacUsersSubTab: React.FC<RbacUsersSubTabProps> = ({ onToast }) => {
-  const [users, setUsers] = useState<ManagedUser[]>(() => governanceRepository.listManagedUsers());
+  const { repositories: { governance } } = useRepositories();
+  const [users, setUsers] = useState<ManagedUser[]>(() => governance.listManagedUsers());
   const [selectedUserForDetail, setSelectedUserForDetail] = useState<ManagedUser | null>(null);
   const [userViewMode, setUserViewMode] = useState<'LIST' | 'CARD'>('LIST');
   const [userFilterRole, setUserFilterRole] = useState<string>('ALL');
@@ -366,7 +367,7 @@ export const RbacUsersSubTab: React.FC<RbacUsersSubTabProps> = ({ onToast }) => 
       return u;
     });
     setUsers(updated);
-    governanceRepository.saveManagedUsers(updated);
+    governance.saveManagedUsers(updated);
     onToast('사용자 계정 상태가 변경되었습니다.');
   };
 

@@ -5,7 +5,6 @@ import type {
   ExecutionRecord,
 } from '../../../contracts';
 import { useRepositories } from '../../../app/RepositoryContext';
-import { goalRepository, preferencesRepository } from '../../../services';
 import { maskAccountNumber } from '../../../shared/lib/securityGuards';
 import {
   buildIdempotencyKey,
@@ -17,14 +16,31 @@ import { getGoalPlugin } from './plugins/registry';
 export type GoalDetailTab = 'STATUS' | 'HISTORY' | 'PARTICIPANTS';
 
 export function useMoaGoalDetail(goalId: string = 'goal-1') {
-  const { dataSourceMode } = useRepositories();
+  const { dataSourceMode, repositories: { goal: goalRepo, preferences: prefsRepo } } = useRepositories();
   const [goals, setGoals] = useState<GoalItem[]>(() =>
-    goalRepository.listGoals({ mode: dataSourceMode })
+    goalRepo.listGoals({ mode: dataSourceMode })
   );
 
   useEffect(() => {
-    setGoals(goalRepository.listGoals({ mode: dataSourceMode }));
-  }, [dataSourceMode]);
+    setGoals(goalRepo.listGoals({ mode: dataSourceMode }));
+  }, [dataSourceMode, goalRepo]);
+
+  // 원격 API 동기화 (WP-07 apiClient 연동)
+  useEffect(() => {
+    let isMounted = true;
+    goalRepo.fetchGoals({ mode: dataSourceMode })
+      .then((remoteGoals) => {
+        if (isMounted && remoteGoals && remoteGoals.length > 0) {
+          setGoals(remoteGoals);
+        }
+      })
+      .catch(() => {
+        // fallback
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [goalRepo, dataSourceMode]);
 
   const currentGoal = useMemo(
     () => goals.find((g) => g.id === goalId) || goals[0] || null,
@@ -57,7 +73,7 @@ export function useMoaGoalDetail(goalId: string = 'goal-1') {
   const [transferMemo, setTransferMemo] = useState('목표 달성 축하 용돈');
   const [processedTransferKeys, setProcessedTransferKeys] = useState<Record<string, boolean>>({});
 
-  const myAccounts = useMemo(() => preferencesRepository.getUserBankAccounts('u-1001-koo'), []);
+  const myAccounts = useMemo(() => prefsRepo.getUserBankAccounts('u-1001-koo'), [prefsRepo]);
   const hasSenderAccount = myAccounts.length > 0;
   const [transferBank, setTransferBank] = useState('토스뱅크');
   const [transferAccountNo, setTransferAccountNo] = useState('');
@@ -259,7 +275,7 @@ export function useMoaGoalDetail(goalId: string = 'goal-1') {
 
   const handleOpenTransferModal = (record: ExecutionRecord) => {
     setSelectedRecordForTransfer(record);
-    const allowance = preferencesRepository.getMemberAllowanceAccount('led-group-01', record.companionName);
+    const allowance = prefsRepo.getMemberAllowanceAccount('led-group-01', record.companionName);
     if (allowance.hasAccount && allowance.account && allowance.account.accountNo) {
       setTransferBank(allowance.account.bankName);
       setTransferAccountNo(allowance.account.accountNo);

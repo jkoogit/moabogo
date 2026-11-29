@@ -7,7 +7,7 @@ import { PRESET_CHARACTERS, Participant } from '../types';
 import type { LadderGoalPreset, StorePreset } from '../../../contracts';
 import type { LadderGoal, LadderRung } from './types';
 import { generateLadderRungs, generateDefaultLadderGoals, computeLadderPaths } from './ladderEngine';
-import { gamePresetRepository, governanceRepository } from '../../../services';
+import { useRepositories } from '../../../app/RepositoryContext';
 import type { LadderChannelHandle } from './ladderSyncChannel';
 
 /** [역할] 사다리 프리셋·가중치 제어 훅 파라미터 */
@@ -68,14 +68,15 @@ export function useLadderPresetAndWeight(params: UseLadderPresetAndWeightParams)
     showToast,
   } = params;
 
+  const { repositories: { gamePreset, governance } } = useRepositories();
   const [systemLadderPresets, setSystemLadderPresets] = useState<LadderGoalPreset[]>(() =>
-    governanceRepository.listSystemLadderPresets()
+    governance.listSystemLadderPresets()
   );
   const [selectedLadderPresetTitle, setSelectedLadderPresetTitle] = useState<string>('');
 
   useEffect(() => {
     const handleStorageChange = () => {
-      setSystemLadderPresets(governanceRepository.listSystemLadderPresets());
+      setSystemLadderPresets(governance.listSystemLadderPresets());
     };
     window.addEventListener('storage', handleStorageChange);
     return () => window.removeEventListener('storage', handleStorageChange);
@@ -125,7 +126,7 @@ export function useLadderPresetAndWeight(params: UseLadderPresetAndWeightParams)
 
     // 3. 연계 매장 자동 매핑
     if (preset.storeId) {
-      const storePool = gamePresetRepository.getSystemStorePool();
+      const storePool = gamePreset.getSystemStorePool();
       const matchedStore = storePool.find((s) => s.id === preset.storeId);
       if (matchedStore) {
         setSelectedStore(matchedStore);

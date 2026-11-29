@@ -23,7 +23,6 @@ import {
   maskUsimSerial,
 } from './types';
 import { useRepositories } from '../../../app/RepositoryContext';
-import { routineRepository } from '../../../services';
 import { sanitizeForLocalStorage } from '../../shared/securityGuards';
 import { publishLedgerTransfer } from '../../shared/ledgerTransferBridge';
 import { isRoutineItemUrgent } from './plugins/registry';
@@ -63,8 +62,8 @@ function buildMedicineSlotsFromDrugs(
     preset === '4_TIMES'
       ? ['아침', '점심', '저녁', '취침전']
       : preset === '3_TIMES'
-      ? ['아침', '점심', '저녁']
-      : ['아침', '저녁'];
+        ? ['아침', '점심', '저녁']
+        : ['아침', '저녁'];
 
   if (drugs.length === 0) {
     return orderedLabels.map((label) => ({
@@ -169,9 +168,9 @@ function buildStepOcrExtraction(item: MvnoRoutine, stepKey: MvnoOcrStepKey): str
 }
 
 export function useMoaRoutine() {
-  const { dataSourceMode } = useRepositories();
+  const { dataSourceMode, repositories: { routine } } = useRepositories();
   const [routines, setRoutines] = useState<RoutineItem[]>(() => {
-    const fallbackRoutines = routineRepository.listRoutines({ mode: dataSourceMode });
+    const fallbackRoutines = routine.listRoutines({ mode: dataSourceMode });
     if (typeof window === 'undefined') return fallbackRoutines;
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY);
@@ -184,6 +183,23 @@ export function useMoaRoutine() {
     }
     return fallbackRoutines;
   });
+
+  // 원격 API 동기화 (WP-07 apiClient 연동)
+  useEffect(() => {
+    let isMounted = true;
+    routine.fetchRoutines({ mode: dataSourceMode })
+      .then((remoteRoutines) => {
+        if (isMounted && remoteRoutines && remoteRoutines.length > 0) {
+          setRoutines(remoteRoutines);
+        }
+      })
+      .catch(() => {
+        // fallback
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [routine, dataSourceMode]);
 
   const [selectedCategory, setSelectedCategory] = useState<RoutineFilterCategory>('ALL');
   const [viewMode, setViewMode] = useState<RoutineViewMode>('CARD');
@@ -323,12 +339,12 @@ export function useMoaRoutine() {
             ocrCaptureSteps: item.ocrCaptureSteps.map((step) =>
               step.stepKey === stepKey
                 ? {
-                    ...step,
-                    captured: true,
-                    capturedAt: ROUTINE_TODAY_ISO,
-                    extractedSummary: extracted,
-                    ocrReview: 'AUTO_UNCONFIRMED',
-                  }
+                  ...step,
+                  captured: true,
+                  capturedAt: ROUTINE_TODAY_ISO,
+                  extractedSummary: extracted,
+                  ocrReview: 'AUTO_UNCONFIRMED',
+                }
                 : step
             ),
           };
@@ -424,11 +440,11 @@ export function useMoaRoutine() {
             cards: item.cards.map((c) =>
               c.cardId === cardId
                 ? {
-                    ...c,
-                    status: nextStatus,
-                    repaidAmount: nextStatus === 'TRANSFERRED' ? c.amount : 0,
-                    transferredAt: nextStatus === 'TRANSFERRED' ? stamp : undefined,
-                  }
+                  ...c,
+                  status: nextStatus,
+                  repaidAmount: nextStatus === 'TRANSFERRED' ? c.amount : 0,
+                  transferredAt: nextStatus === 'TRANSFERRED' ? stamp : undefined,
+                }
                 : c
             ),
           };
@@ -802,7 +818,7 @@ export function useMoaRoutine() {
             : Math.round(supply * 0.1);
         const hasOcr = Boolean(
           (payload.attachments?.length || 0) > 0 ||
-            Object.keys(payload.ocrReviewMap || {}).length > 0
+          Object.keys(payload.ocrReviewMap || {}).length > 0
         );
         const allConfirmed =
           hasOcr &&
@@ -843,20 +859,20 @@ export function useMoaRoutine() {
           payload.cards && payload.cards.length > 0
             ? payload.cards
             : [
-                {
-                  cardId: `${id}-card1`,
-                  cardName: payload.initialCardName?.trim() || '주력 신용카드',
-                  itemCategory: 'CARD' as const,
-                  targetBank: payload.initialCardBank?.trim() || '우리은행',
-                  targetAccountNo: '1002-****-1120',
-                  paymentDay: 23,
-                  depositDate: payload.dueDate || '2026-11-23',
-                  amount: Math.max(0, payload.initialCardAmount || 500000),
-                  repaidAmount: Math.max(0, payload.initialRepaidAmount || 0),
-                  syncSource: 'MANUAL' as const,
-                  status: 'PENDING' as const,
-                },
-              ];
+              {
+                cardId: `${id}-card1`,
+                cardName: payload.initialCardName?.trim() || '주력 신용카드',
+                itemCategory: 'CARD' as const,
+                targetBank: payload.initialCardBank?.trim() || '우리은행',
+                targetAccountNo: '1002-****-1120',
+                paymentDay: 23,
+                depositDate: payload.dueDate || '2026-11-23',
+                amount: Math.max(0, payload.initialCardAmount || 500000),
+                repaidAmount: Math.max(0, payload.initialRepaidAmount || 0),
+                syncSource: 'MANUAL' as const,
+                status: 'PENDING' as const,
+              },
+            ];
 
         newItem = {
           id,
@@ -895,9 +911,9 @@ export function useMoaRoutine() {
   );
 
   const resetDemoData = useCallback(() => {
-    setRoutines(routineRepository.listRoutines({ mode: dataSourceMode }));
+    setRoutines(routine.listRoutines({ mode: dataSourceMode }));
     showToast('초기 샘플 루틴 데이터로 복원되었습니다.', 'info');
-  }, [dataSourceMode, showToast]);
+  }, [routine, dataSourceMode, showToast]);
 
   // --- 파생 통계 및 필터링 ---
   const categoryCounts = useMemo(() => {

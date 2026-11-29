@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { CategoryTreeNode } from '../../../shared/ui';
 import type {
   DutyApprovalPolicy,
@@ -8,7 +8,6 @@ import type {
   MoaDuty,
 } from '../../../contracts';
 import { useRepositories } from '../../../app/RepositoryContext';
-import { dutyRepository } from '../../../services';
 
 export type DutyManageTab = 'ALL' | 'MY' | 'SUBSTITUTE' | 'INVITATION';
 export type DutySortOption = 'DUE_DATE' | 'TITLE' | 'COMPLETED';
@@ -36,16 +35,33 @@ export const AVAILABLE_LEDGER_MEMBERS: LedgerMemberCandidate[] = [
 ];
 
 export function useMoaDutyManage() {
-  const { dataSourceMode } = useRepositories();
+  const { dataSourceMode, repositories: { duty } } = useRepositories();
   const [duties, setDuties] = useState<MoaDuty[]>(() =>
-    dutyRepository.listDuties({ mode: dataSourceMode })
+    duty.listDuties({ mode: dataSourceMode })
   );
   const [categories] = useState<DutyCategory[]>(() =>
-    dutyRepository.listDutyCategories({ mode: dataSourceMode })
+    duty.listDutyCategories({ mode: dataSourceMode })
   );
   const [invitations, setInvitations] = useState<DutyInvitation[]>(() =>
-    dutyRepository.listInvitations({ mode: dataSourceMode })
+    duty.listInvitations({ mode: dataSourceMode })
   );
+
+  // 원격 API 동기화 (WP-07 apiClient 연동)
+  useEffect(() => {
+    let isMounted = true;
+    duty.fetchDuties({ mode: dataSourceMode })
+      .then((remoteDuties) => {
+        if (isMounted && remoteDuties && remoteDuties.length > 0) {
+          setDuties(remoteDuties);
+        }
+      })
+      .catch(() => {
+        // 로컬 fallback 유지
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [duty, dataSourceMode]);
 
   const [activeTab, setActiveTab] = useState<DutyManageTab>('ALL');
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);

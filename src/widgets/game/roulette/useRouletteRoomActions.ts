@@ -4,6 +4,7 @@
 
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { RouletteSliceItem, saveSharedGameHistory } from '../types';
+import { apiClient } from '../../../services';
 import { generateGameRoomId, buildRoomShareUrl } from '../ladder/ladderSyncChannel';
 import { RouletteChannelHandle, RouletteSyncState, saveRouletteRoomSnapshot } from './rouletteSyncChannel';
 
@@ -84,18 +85,14 @@ export function useRouletteRoomActions(params: UseRouletteRoomActionsParams) {
 
       saveRouletteRoomSnapshot(targetRoomId, stateSnapshot);
 
-      fetch('/api/v1/games/rooms', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      apiClient
+        .post<{ hostToken?: string }>('/api/v1/games/rooms', {
           roomId: targetRoomId,
           gameType: 'ROULETTE',
           hostTabId: currentTabId,
           hostName: '호스트',
           data: stateSnapshot,
-        }),
-      })
-        .then((res) => res.json())
+        })
         .then((data) => {
           if (data?.hostToken) {
             setHostToken(data.hostToken);
@@ -112,10 +109,8 @@ export function useRouletteRoomActions(params: UseRouletteRoomActionsParams) {
         });
     } else {
       const existingToken = getHostToken(targetRoomId);
-      fetch('/api/v1/games/rooms', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      apiClient
+        .post<{ hostToken?: string }>('/api/v1/games/rooms', {
           roomId: targetRoomId,
           gameType: 'ROULETTE',
           hostTabId: currentTabId,
@@ -131,9 +126,7 @@ export function useRouletteRoomActions(params: UseRouletteRoomActionsParams) {
             excludeWinnerMode: excludeWinnerModeRef.current,
             timestamp: Date.now(),
           },
-        }),
-      })
-        .then((res) => res.json())
+        })
         .then((data) => {
           if (data?.hostToken) {
             setHostToken(data.hostToken);

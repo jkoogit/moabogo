@@ -10,7 +10,7 @@ import {
   Trash2,
   Store,
 } from 'lucide-react';
-import { governanceRepository } from '../../../services';
+import { useRepositories } from '../../../app/RepositoryContext';
 import type {
   LadderGoalPreset,
   RoulettePreset,
@@ -29,13 +29,14 @@ interface GamePoolTabProps {
 }
 
 export const GamePoolTab: React.FC<GamePoolTabProps> = ({ onToast }) => {
+  const { repositories: { governance } } = useRepositories();
   const csvFileInputRef = useRef<HTMLInputElement>(null);
   const [csvSampleMenuOpen, setCsvSampleMenuOpen] = useState<boolean>(false);
   const [gameSubTab, setGameSubTab] = useState<'LADDER' | 'ROULETTE'>('LADDER');
   const [ladderSubView, setLadderSubView] = useState<'STORE_MENU' | 'LADDER_PRESET'>('STORE_MENU');
 
   const [systemStores, setSystemStores] = useState<StorePreset[]>(() =>
-    governanceRepository.getSystemStorePool()
+    governance.getSystemStorePool()
   );
   const [selectedStoreId, setSelectedStoreId] = useState<string>(
     systemStores[0]?.id || ''
@@ -61,7 +62,7 @@ export const GamePoolTab: React.FC<GamePoolTabProps> = ({ onToast }) => {
   const [storeMenuFilterCat, setStoreMenuFilterCat] = useState<string>('전체');
 
   const [ladderPresets, setLadderPresets] = useState<LadderGoalPreset[]>(() =>
-    governanceRepository.listSystemLadderPresets()
+    governance.listSystemLadderPresets()
   );
   const [isLadderPresetModalOpen, setIsLadderPresetModalOpen] = useState<boolean>(false);
   const [editingLadderPreset, setEditingLadderPreset] = useState<LadderGoalPreset | null>(null);
@@ -73,7 +74,7 @@ export const GamePoolTab: React.FC<GamePoolTabProps> = ({ onToast }) => {
   const [ladderFormStoreId, setLadderFormStoreId] = useState<string>('');
 
   const [roulettePresets, setRoulettePresets] = useState<RoulettePreset[]>(() =>
-    governanceRepository.listSystemRoulettePresets()
+    governance.listSystemRoulettePresets()
   );
   const [isRoulettePresetModalOpen, setIsRoulettePresetModalOpen] = useState<boolean>(false);
   const [editingRoulettePreset, setEditingRoulettePreset] = useState<RoulettePreset | null>(null);
@@ -205,7 +206,7 @@ export const GamePoolTab: React.FC<GamePoolTabProps> = ({ onToast }) => {
       setSelectedStoreId(newStore.id);
     }
     setSystemStores(updated);
-    governanceRepository.saveSystemStorePool(updated);
+    governance.saveSystemStorePool(updated);
     setIsStoreModalOpen(false);
     onToast(editingStore ? '매장 정보가 수정되었습니다.' : '새 매장이 등록되었습니다.');
   };
@@ -218,7 +219,7 @@ export const GamePoolTab: React.FC<GamePoolTabProps> = ({ onToast }) => {
     if (!confirm('해당 매장과 소속 메뉴들을 모두 삭제하시겠습니까?')) return;
     const updated = systemStores.filter((s) => s.id !== storeId);
     setSystemStores(updated);
-    governanceRepository.saveSystemStorePool(updated);
+    governance.saveSystemStorePool(updated);
     setSelectedStoreId(updated[0].id);
     onToast('매장이 삭제되었습니다.');
   };
@@ -315,7 +316,7 @@ export const GamePoolTab: React.FC<GamePoolTabProps> = ({ onToast }) => {
       return store;
     });
     setSystemStores(updated);
-    governanceRepository.saveSystemStorePool(updated);
+    governance.saveSystemStorePool(updated);
     setIsMenuEditModalOpen(false);
     onToast(editingStoreMenuItem ? '메뉴가 수정되었습니다.' : '새 메뉴가 추가되었습니다.');
   };
@@ -332,7 +333,7 @@ export const GamePoolTab: React.FC<GamePoolTabProps> = ({ onToast }) => {
       return store;
     });
     setSystemStores(updated);
-    governanceRepository.saveSystemStorePool(updated);
+    governance.saveSystemStorePool(updated);
     onToast('메뉴가 삭제되었습니다.');
   };
 
@@ -400,7 +401,7 @@ export const GamePoolTab: React.FC<GamePoolTabProps> = ({ onToast }) => {
       updated = [...ladderPresets, newPreset];
     }
     setLadderPresets(updated);
-    governanceRepository.saveSystemLadderPresets(updated);
+    governance.saveSystemLadderPresets(updated);
     setIsLadderPresetModalOpen(false);
     onToast(editingLadderPreset ? '사다리 프리셋이 수정되었습니다.' : '새 사다리 프리셋이 등록되었습니다.');
   };
@@ -413,7 +414,7 @@ export const GamePoolTab: React.FC<GamePoolTabProps> = ({ onToast }) => {
     if (!confirm('해당 사다리 프리셋을 삭제하시겠습니까?')) return;
     const updated = ladderPresets.filter((p) => p.id !== presetId);
     setLadderPresets(updated);
-    governanceRepository.saveSystemLadderPresets(updated);
+    governance.saveSystemLadderPresets(updated);
     onToast('사다리 프리셋이 삭제되었습니다.');
   };
 
@@ -471,7 +472,7 @@ export const GamePoolTab: React.FC<GamePoolTabProps> = ({ onToast }) => {
       updated = [...roulettePresets, newPreset];
     }
     setRoulettePresets(updated);
-    governanceRepository.saveSystemRoulettePresets(updated);
+    governance.saveSystemRoulettePresets(updated);
     setIsRoulettePresetModalOpen(false);
     onToast(editingRoulettePreset ? '룰렛 프리셋이 수정되었습니다.' : '새 룰렛 프리셋이 등록되었습니다.');
   };
@@ -484,7 +485,7 @@ export const GamePoolTab: React.FC<GamePoolTabProps> = ({ onToast }) => {
     if (!confirm('해당 룰렛 프리셋을 삭제하시겠습니까?')) return;
     const updated = roulettePresets.filter((p) => p.id !== presetId);
     setRoulettePresets(updated);
-    governanceRepository.saveSystemRoulettePresets(updated);
+    governance.saveSystemRoulettePresets(updated);
     onToast('룰렛 프리셋이 삭제되었습니다.');
   };
 

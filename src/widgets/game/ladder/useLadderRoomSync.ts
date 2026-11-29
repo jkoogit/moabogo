@@ -5,6 +5,7 @@
 import React, { useState, useEffect } from 'react';
 import { Participant } from '../types';
 import type { StorePreset } from '../../../contracts';
+import { apiClient } from '../../../services';
 import type {
   ArrivalPopupData,
   LadderGoal,
@@ -86,6 +87,31 @@ export interface UseLadderRoomSyncParams {
   onRoomModeChange?: (inRoom: boolean, isHost: boolean) => void;
   onNavigateGameTab?: (targetTab: 'SPLIT' | 'LADDER' | 'ROULETTE') => void;
   onRegisterBroadcastTab?: (broadcaster: (tab: 'SPLIT' | 'LADDER' | 'ROULETTE') => void) => void;
+}
+
+interface LadderRoomSnapshotData {
+  selectedStore?: StorePreset | null;
+  members?: Participant[];
+  ladderRungs?: LadderRung[];
+  ladderGoals?: LadderGoal[];
+  ladderSeed?: number;
+  winnerCount?: number;
+  useLadderWeight?: boolean;
+  ladderSpeed?: number;
+  ladderResult?: LadderResultMap;
+  isResultModalOpen?: boolean;
+  [key: string]: unknown;
+}
+
+interface LadderRoomFetchResponse {
+  room?: {
+    isClosed?: boolean;
+    finalResult?: LadderResultMap;
+    data?: LadderRoomSnapshotData;
+  };
+  isClosed?: boolean;
+  finalResult?: LadderResultMap;
+  data?: LadderRoomSnapshotData;
 }
 
 /**
@@ -267,8 +293,10 @@ export function useLadderRoomSync(params: UseLadderRoomSyncParams) {
   // 서버로부터 방 정보 패치 (폐기/종료된 방 접속 시 최종 결과 복원)
   useEffect(() => {
     if (!roomId) return;
-    fetch(`/api/v1/games/rooms/${roomId}`)
-      .then((res) => res.json())
+    apiClient
+      .get<LadderRoomFetchResponse>(
+        `/api/v1/games/rooms/${roomId}`
+      )
       .then((data) => {
         const roomInfo = data?.room || data;
         if (roomInfo) {

@@ -11,7 +11,6 @@ import type {
   GoalRole,
 } from '../../contracts';
 import { useRepositories } from '../../app/RepositoryContext';
-import { goalRepository } from '../../services';
 import {
   Users,
   Eye,
@@ -34,9 +33,9 @@ export const SCR_GOL_01_모아목표관리: React.FC<{
   onSelectGoal?: (goalId: string) => void;
   onBack?: () => void;
 }> = ({ onSelectGoal, onBack }) => {
-  const { dataSourceMode } = useRepositories();
+  const { dataSourceMode, repositories: { goal } } = useRepositories();
   const [goals, setGoals] = useState<GoalItem[]>(() =>
-    goalRepository.listGoals({ mode: dataSourceMode })
+    goal.listGoals({ mode: dataSourceMode })
   );
   const [categoryComboText, setCategoryComboText] = useState('전체 목표');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');

@@ -5,8 +5,9 @@
 // ============================================================================
 
 import type { RoutineItem } from '../../contracts';
-import type { IRoutineLocalAdapter } from '../ports';
-import type { RepositoryContext } from './repositoryContract';
+import { apiClient } from '../apiClient';
+import type { IRoutineLocalAdapter, IRoutineRepository } from '../ports';
+import { type RepositoryContext, shouldUseOfflineFallback } from './repositoryContract';
 
 let activeRoutinePort: IRoutineLocalAdapter | null = null;
 
@@ -15,9 +16,26 @@ export function configureRoutinePort(port: IRoutineLocalAdapter | null): void {
   activeRoutinePort = port;
 }
 
-export const routineRepository = {
+export const routineRepository: IRoutineRepository = {
   listRoutines(ctx?: RepositoryContext): RoutineItem[] {
     if (!activeRoutinePort || ctx?.mode === 'API_ONLY' || ctx?.isOffline) return [];
     return activeRoutinePort.listRoutines();
+  },
+
+  async fetchRoutines(ctx?: RepositoryContext): Promise<RoutineItem[]> {
+    if (ctx?.mode === 'LOCAL_ONLY') {
+      return activeRoutinePort ? activeRoutinePort.listRoutines() : [];
+    }
+    if (ctx?.isOffline) {
+      return [];
+    }
+    try {
+      return await apiClient.get<RoutineItem[]>('/api/v1/routines', { signal: ctx?.signal });
+    } catch (err) {
+      if (shouldUseOfflineFallback(err, ctx)) {
+        return activeRoutinePort ? activeRoutinePort.listRoutines() : [];
+      }
+      throw err;
+    }
   },
 };

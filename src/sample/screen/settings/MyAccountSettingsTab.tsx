@@ -16,7 +16,7 @@ import type {
   SystemFinancialCompliance,
   UserBankAccount,
 } from '../../../contracts';
-import { preferencesRepository } from '../../../services';
+import { useRepositories } from '../../../app/RepositoryContext';
 
 interface MyAccountSettingsTabProps {
   financialCompliance: SystemFinancialCompliance;
@@ -25,8 +25,9 @@ interface MyAccountSettingsTabProps {
 export const MyAccountSettingsTab: React.FC<MyAccountSettingsTabProps> = ({
   financialCompliance,
 }) => {
+  const { repositories: { preferences } } = useRepositories();
   const [userBankAccounts, setUserBankAccounts] = useState<UserBankAccount[]>(() =>
-    preferencesRepository.getUserBankAccounts('u-1001-koo')
+    preferences.getUserBankAccounts('u-1001-koo')
   );
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
@@ -49,7 +50,7 @@ export const MyAccountSettingsTab: React.FC<MyAccountSettingsTabProps> = ({
         ...a,
         isDefault: a.id === accountId,
       }));
-      preferencesRepository.saveUserBankAccounts(updated, 'u-1001-koo');
+      preferences.saveUserBankAccounts(updated, 'u-1001-koo');
       return updated;
     });
     showToast('★ 기본 대표계좌가 변경되었습니다.');
@@ -61,7 +62,7 @@ export const MyAccountSettingsTab: React.FC<MyAccountSettingsTabProps> = ({
       if (remaining.length > 0 && !remaining.some((a) => a.isDefault)) {
         remaining[0].isDefault = true;
       }
-      preferencesRepository.saveUserBankAccounts(remaining, 'u-1001-koo');
+      preferences.saveUserBankAccounts(remaining, 'u-1001-koo');
       return remaining;
     });
     showToast('계좌가 삭제되었습니다.');
@@ -112,7 +113,7 @@ export const MyAccountSettingsTab: React.FC<MyAccountSettingsTabProps> = ({
           if (formIsDefault) return { ...a, isDefault: false };
           return a;
         });
-        preferencesRepository.saveUserBankAccounts(updated, 'u-1001-koo');
+        preferences.saveUserBankAccounts(updated, 'u-1001-koo');
         return updated;
       });
     } else {
@@ -133,7 +134,7 @@ export const MyAccountSettingsTab: React.FC<MyAccountSettingsTabProps> = ({
       setUserBankAccounts((prev) => {
         const base = formIsDefault ? prev.map((a) => ({ ...a, isDefault: false })) : prev;
         const updated = [...base, newAcc];
-        preferencesRepository.saveUserBankAccounts(updated, 'u-1001-koo');
+        preferences.saveUserBankAccounts(updated, 'u-1001-koo');
         return updated;
       });
     }

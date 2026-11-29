@@ -6,7 +6,6 @@
 // ============================================================================
 
 import {
-  createCompatibleMoaDuty,
   type Ledger,
   type MoaAllowance,
   type MoaDuty,
@@ -14,7 +13,8 @@ import {
   type StandaloneEvent,
   type Transaction,
   type User,
-} from '../../src/contracts';
+} from '../../src/contracts/index';
+import { createCompatibleMoaDuty } from '../../src/shared/lib/dutyCalculations';
 
 /** [허니팟 감사 로그] 비정상 접근·미끼 라우트 호출 기록 */
 export interface DecoyAuditLog {

@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
 import { Participant, saveSharedGameHistory } from '../types';
 import type { StorePreset } from '../../../contracts';
+import { apiClient } from '../../../services';
 import type { ArrivalPopupData, LadderGoal, LadderResultMap, LadderRevealedGoalCols, LadderRung } from './types';
 import { generateLadderRungs } from './ladderEngine';
 import { generateGameRoomId, buildRoomShareUrl, LadderChannelHandle, LadderSyncState, saveRoomSnapshot } from './ladderSyncChannel';
@@ -109,18 +110,14 @@ export function useLadderRoomActions(params: UseLadderRoomActionsParams) {
       saveRoomSnapshot(targetRoomId, stateSnapshot);
 
       // Register room to server for cross-device SSE & receive hostToken
-      fetch('/api/v1/games/rooms', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      apiClient
+        .post<{ hostToken?: string }>('/api/v1/games/rooms', {
           roomId: targetRoomId,
           gameType: 'LADDER',
           hostTabId: currentTabId,
           hostName: members[0]?.name || '호스트',
           data: stateSnapshot,
-        }),
-      })
-        .then((res) => res.json())
+        })
         .then((data) => {
           if (data?.hostToken) {
             setHostToken(data.hostToken);
@@ -138,10 +135,8 @@ export function useLadderRoomActions(params: UseLadderRoomActionsParams) {
     } else {
       // 🔑 이미 roomId가 있는 경우에도 최신 토큰 확보 및 서버 동기화
       const existingToken = getHostToken();
-      fetch('/api/v1/games/rooms', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      apiClient
+        .post<{ hostToken?: string }>('/api/v1/games/rooms', {
           roomId: targetRoomId,
           gameType: 'LADDER',
           hostTabId: currentTabId,
@@ -158,9 +153,7 @@ export function useLadderRoomActions(params: UseLadderRoomActionsParams) {
             selectedStore: selectedStoreRef.current,
             ladderResult: ladderResultRef.current,
           },
-        }),
-      })
-        .then((res) => res.json())
+        })
         .then((data) => {
           if (data?.hostToken) {
             setHostToken(data.hostToken);

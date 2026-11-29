@@ -4,7 +4,6 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import {
-  createCompatibleMoaDuty,
   type Ledger,
   type MoaAllowance,
   type MoaDuty,
@@ -13,7 +12,8 @@ import {
   type StandaloneEvent,
   type Transaction,
   type User,
-} from './src/contracts';
+} from './src/contracts/index';
+import { createCompatibleMoaDuty } from './src/shared/lib/dutyCalculations';
 import {
   cloneDecoySeedState,
   createReadOnlyDecoySnapshot,
@@ -849,6 +849,19 @@ async function startServer() {
     });
 
     res.json({ success: true, loan });
+  });
+
+  // 8.5 Life Domains API (모아부릉 / 모아루틴 / 모아목표 REST 엔드포인트 - WP-07)
+  app.get('/api/v1/cars/logs', (_req, res) => {
+    res.json([]);
+  });
+
+  app.get('/api/v1/routines', (_req, res) => {
+    res.json([]);
+  });
+
+  app.get('/api/v1/goals', (_req, res) => {
+    res.json([]);
   });
 
   // -------------------------------------------------------------

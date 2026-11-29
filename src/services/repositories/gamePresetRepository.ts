@@ -12,7 +12,7 @@ import type {
   UserRoulettePreset,
   UserStorePreference,
 } from '../../contracts';
-import type { IGamePresetPort } from '../ports';
+import type { IGamePresetPort, IGamePresetRepository } from '../ports';
 import type { RepositoryContext } from './repositoryContract';
 
 let activeGamePresetPort: IGamePresetPort | null = null;
@@ -28,7 +28,7 @@ function canUseSystemPool(ctx?: RepositoryContext): boolean {
   return true;
 }
 
-export const gamePresetRepository = {
+export const gamePresetRepository: IGamePresetRepository = {
   getSystemStorePool(ctx?: RepositoryContext): StorePreset[] {
     if (!canUseSystemPool(ctx)) return [];
     return activeGamePresetPort!.getSystemStorePool();
