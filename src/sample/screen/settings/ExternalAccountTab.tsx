@@ -16,7 +16,7 @@ import type {
   AccountServiceType,
   ExternalTransactionAccount,
 } from '../../../contracts';
-import { preferencesRepository } from '../../../services';
+import { useRepositories } from '../../../app/RepositoryContext';
 import {
   attachCountsToTree,
   maskExternalAccountNo,
@@ -24,11 +24,12 @@ import {
 } from '../../../shared/lib/preferencesDefaults';
 
 export const ExternalAccountTab: React.FC = () => {
+  const { repositories: { preferences } } = useRepositories();
   const [extAccounts, setExtAccounts] = useState<ExternalTransactionAccount[]>(() =>
-    preferencesRepository.getExternalAccounts()
+    preferences.getExternalAccounts()
   );
   const [rawTreeNodes, setRawTreeNodes] = useState<TreeNodeItem[]>(() =>
-    preferencesRepository.getExternalAccountTreeNodes()
+    preferences.getExternalAccountTreeNodes()
   );
   const extTreeNodes = attachCountsToTree(rawTreeNodes, extAccounts);
   const [selectedTreeNodeId, setSelectedTreeNodeId] = useState<string>('root');
@@ -82,19 +83,19 @@ export const ExternalAccountTab: React.FC = () => {
 
   // 트리 노드 CRUD 및 이동 핸들러
   const handleAddTreeNode = (parentId: string, name: string) => {
-    preferencesRepository.addExternalTreeNode(parentId, name);
-    setRawTreeNodes(preferencesRepository.getExternalAccountTreeNodes());
+    preferences.addExternalTreeNode(parentId, name);
+    setRawTreeNodes(preferences.getExternalAccountTreeNodes());
   };
 
   const handleUpdateTreeNode = (nodeId: string, newName: string) => {
-    preferencesRepository.updateExternalTreeNode(nodeId, newName);
-    setRawTreeNodes(preferencesRepository.getExternalAccountTreeNodes());
+    preferences.updateExternalTreeNode(nodeId, newName);
+    setRawTreeNodes(preferences.getExternalAccountTreeNodes());
   };
 
   const handleDeleteTreeNode = (nodeId: string) => {
-    const res = preferencesRepository.deleteExternalTreeNode(nodeId);
+    const res = preferences.deleteExternalTreeNode(nodeId);
     if (res.success) {
-      setRawTreeNodes(preferencesRepository.getExternalAccountTreeNodes());
+      setRawTreeNodes(preferences.getExternalAccountTreeNodes());
       if (selectedTreeNodeId === nodeId) setSelectedTreeNodeId('root');
     }
     return res;
@@ -105,8 +106,8 @@ export const ExternalAccountTab: React.FC = () => {
     targetId: string,
     position: 'inside' | 'before' | 'after'
   ) => {
-    preferencesRepository.moveExternalTreeNode(draggedId, targetId, position);
-    setRawTreeNodes(preferencesRepository.getExternalAccountTreeNodes());
+    preferences.moveExternalTreeNode(draggedId, targetId, position);
+    setRawTreeNodes(preferences.getExternalAccountTreeNodes());
   };
 
   // 계좌 CRUD
@@ -156,12 +157,12 @@ export const ExternalAccountTab: React.FC = () => {
           disabledServices: formExtDisabledServices,
           memo: formExtMemo.trim(),
         };
-        preferencesRepository.updateExternalAccount(updated);
-        setExtAccounts(preferencesRepository.getExternalAccounts());
+        preferences.updateExternalAccount(updated);
+        setExtAccounts(preferences.getExternalAccounts());
         showToast('✓ 거래계좌 정보가 수정되었습니다.');
       }
     } else {
-      preferencesRepository.addExternalAccount({
+      preferences.addExternalAccount({
         folderId: formExtFolderId,
         accountHolder: formExtAccountHolder.trim(),
         bankName: formExtBankName.trim(),
@@ -172,7 +173,7 @@ export const ExternalAccountTab: React.FC = () => {
         disabledServices: formExtDisabledServices,
         memo: formExtMemo.trim(),
       });
-      setExtAccounts(preferencesRepository.getExternalAccounts());
+      setExtAccounts(preferences.getExternalAccounts());
       showToast('✓ 새 거래계좌가 등록되었습니다.');
     }
     setIsExtModalOpen(false);
@@ -180,24 +181,23 @@ export const ExternalAccountTab: React.FC = () => {
 
   const handleDeleteExtAccount = (id: string) => {
     if (window.confirm('이 거래계좌를 삭제하시겠습니까?')) {
-      preferencesRepository.deleteExternalAccount(id);
-      setExtAccounts(preferencesRepository.getExternalAccounts());
+      preferences.deleteExternalAccount(id);
+      setExtAccounts(preferences.getExternalAccounts());
       showToast('거래계좌가 삭제되었습니다.');
     }
   };
 
-  const filtered = preferencesRepository.searchExternalAccounts(searchExtQuery, selectedTreeNodeId);
+  const filtered = preferences.searchExternalAccounts(searchExtQuery, selectedTreeNodeId);
 
   const renderCardGridView = () => (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
       {filtered.map((acc) => (
         <div
           key={acc.id}
-          className={`p-4 rounded-2xl border transition-all space-y-3 ${
-            acc.isDefault
-              ? 'bg-amber-50/30 dark:bg-amber-950/20 border-amber-300/70 dark:border-amber-700/60 shadow-xs'
-              : 'bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 hover:border-indigo-300 dark:hover:border-indigo-700/60'
-          }`}
+          className={`p-4 rounded-2xl border transition-all space-y-3 ${acc.isDefault
+            ? 'bg-amber-50/30 dark:bg-amber-950/20 border-amber-300/70 dark:border-amber-700/60 shadow-xs'
+            : 'bg-white dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 hover:border-indigo-300 dark:hover:border-indigo-700/60'
+            }`}
         >
           {/* 카드 상단 */}
           <div className="flex items-start justify-between gap-2">
@@ -364,9 +364,8 @@ export const ExternalAccountTab: React.FC = () => {
             <div
               onMouseDown={handleMouseDownResize}
               onDoubleClick={() => setTreePanelWidth(280)}
-              className={`hidden sm:flex items-center justify-center w-2 -ml-1 cursor-col-resize z-20 group relative transition-colors select-none ${
-                isResizingTree ? 'bg-indigo-600' : 'hover:bg-indigo-400/80 bg-transparent'
-              }`}
+              className={`hidden sm:flex items-center justify-center w-2 -ml-1 cursor-col-resize z-20 group relative transition-colors select-none ${isResizingTree ? 'bg-indigo-600' : 'hover:bg-indigo-400/80 bg-transparent'
+                }`}
               title="드래그하여 트리/컨텐츠 영역 비율 조정 (더블클릭 시 280px 리셋)"
             >
               <div className="w-1 h-8 rounded-full bg-slate-300 dark:bg-zinc-700 group-hover:bg-indigo-500 transition-colors" />
@@ -401,11 +400,10 @@ export const ExternalAccountTab: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setViewLayoutMode('GRID')}
-                  className={`p-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    viewLayoutMode === 'GRID'
-                      ? 'bg-white dark:bg-zinc-700 text-indigo-600 dark:text-indigo-300 shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-800 dark:text-zinc-400'
-                  }`}
+                  className={`p-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${viewLayoutMode === 'GRID'
+                    ? 'bg-white dark:bg-zinc-700 text-indigo-600 dark:text-indigo-300 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-zinc-400'
+                    }`}
                   title="카드 그리드 뷰"
                 >
                   <LayoutGrid className="w-4 h-4" />
@@ -413,11 +411,10 @@ export const ExternalAccountTab: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setViewLayoutMode('LIST')}
-                  className={`p-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    viewLayoutMode === 'LIST'
-                      ? 'bg-white dark:bg-zinc-700 text-indigo-600 dark:text-indigo-300 shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-800 dark:text-zinc-400'
-                  }`}
+                  className={`p-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${viewLayoutMode === 'LIST'
+                    ? 'bg-white dark:bg-zinc-700 text-indigo-600 dark:text-indigo-300 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-zinc-400'
+                    }`}
                   title="목록 테이블 뷰"
                 >
                   <List className="w-4 h-4" />
@@ -656,9 +653,8 @@ export const ExternalAccountTab: React.FC = () => {
                         (a) => a.isDefault && a.id !== editingExtAccountId
                       );
                       if (prevDefault) {
-                        return `ℹ️ 현재 기본 대표 계좌: [${prevDefault.accountHolder}${
-                          prevDefault.bankName ? ` (${prevDefault.bankName})` : ''
-                        }] ➔ 등록 완료 시 이 계좌가 새로운 기본 대표 계좌로 지정됩니다.`;
+                        return `ℹ️ 현재 기본 대표 계좌: [${prevDefault.accountHolder}${prevDefault.bankName ? ` (${prevDefault.bankName})` : ''
+                          }] ➔ 등록 완료 시 이 계좌가 새로운 기본 대표 계좌로 지정됩니다.`;
                       }
                       return '✓ 이 계좌가 첫 번째 기본 대표 계좌로 지정됩니다. (등록 완료 시 반영)';
                     })()}
@@ -688,11 +684,10 @@ export const ExternalAccountTab: React.FC = () => {
                                 );
                               }
                             }}
-                            className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1 ${
-                              isAssigned
-                                ? 'bg-indigo-600 text-white shadow-2xs'
-                                : 'bg-white dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700'
-                            }`}
+                            className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1 ${isAssigned
+                              ? 'bg-indigo-600 text-white shadow-2xs'
+                              : 'bg-white dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700'
+                              }`}
                           >
                             <span>{info.icon}</span>
                             <span>{info.label}</span>
@@ -724,11 +719,10 @@ export const ExternalAccountTab: React.FC = () => {
                               setFormExtPurposes(formExtPurposes.filter((p) => p !== srv));
                             }
                           }}
-                          className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                            isKill
-                              ? 'bg-rose-600 text-white shadow-2xs'
-                              : 'bg-slate-100 dark:bg-zinc-800 text-slate-500 hover:text-rose-600 border border-slate-200 dark:border-zinc-700'
-                          }`}
+                          className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${isKill
+                            ? 'bg-rose-600 text-white shadow-2xs'
+                            : 'bg-slate-100 dark:bg-zinc-800 text-slate-500 hover:text-rose-600 border border-slate-200 dark:border-zinc-700'
+                            }`}
                         >
                           {isKill ? '✓ ' : ''}
                           {SERVICE_PURPOSE_LABELS[srv].label} 미사용 (숨김)

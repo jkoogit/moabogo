@@ -64,11 +64,7 @@ import type {
   UserLadderPreset,
   UserRoulettePreset,
 } from '../../contracts';
-import {
-  gamePresetRepository,
-  governanceRepository,
-  preferencesRepository,
-} from '../../services';
+import { useRepositories } from '../../app/RepositoryContext';
 import {
   applyDashboardPreset,
   DASHBOARD_DEFAULT_MODULES,
@@ -178,14 +174,15 @@ export const SCR_DSH_01_로그인메인대시보드: React.FC<{
   ],
 }) => {
   const { resolvedTheme } = useTheme();
+  const { repositories: { preferences, gamePreset, governance } } = useRepositories();
   const isDark = resolvedTheme === 'dark' || resolvedTheme === 'dawn';
 
   // 1. 대시보드 개인화 모듈 및 프리셋 상태 (SSOT: preferencesRepository 실시간 동기화)
   const [currentPreset, setCurrentPreset] = useState<DashboardPreset>(() =>
-    preferencesRepository.getDashboardPreset()
+    preferences.getDashboardPreset()
   );
   const [modules, setModules] = useState<ModuleConfig[]>(() =>
-    preferencesRepository.getDashboardModules()
+    preferences.getDashboardModules()
   );
 
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
@@ -193,12 +190,12 @@ export const SCR_DSH_01_로그인메인대시보드: React.FC<{
 
   useEffect(() => {
     const syncDashboardModules = () => {
-      setModules(preferencesRepository.getDashboardModules());
-      setCurrentPreset(preferencesRepository.getDashboardPreset());
+      setModules(preferences.getDashboardModules());
+      setCurrentPreset(preferences.getDashboardPreset());
     };
     const openCustomizeFromCommand = () => setIsCustomizeOpen(true);
 
-    const unsubDash = preferencesRepository.subscribePreferencesUpdated(
+    const unsubDash = preferences.subscribePreferencesUpdated(
       'DASHBOARD',
       syncDashboardModules
     );
@@ -437,24 +434,24 @@ export const SCR_DSH_01_로그인메인대시보드: React.FC<{
 
   // 6. 게임·정산 로그인 맞춤 프리셋 상태 & 관리 모달 (개인화 스토리지 실시간 연동)
   const [personalLadderList, setPersonalLadderList] = useState<UserLadderPreset[]>(() =>
-    gamePresetRepository.getUserPersonalLadderPresets()
+    gamePreset.getUserPersonalLadderPresets()
   );
   const [personalRouletteList, setPersonalRouletteList] = useState<UserRoulettePreset[]>(() =>
-    gamePresetRepository.getUserPersonalRoulettePresets()
+    gamePreset.getUserPersonalRoulettePresets()
   );
   const [sysLadderRef, setSysLadderRef] = useState(() =>
-    governanceRepository.listSystemLadderPresets()
+    governance.listSystemLadderPresets()
   );
   const [sysRouletteRef, setSysRouletteRef] = useState(() =>
-    governanceRepository.listSystemRoulettePresets()
+    governance.listSystemRoulettePresets()
   );
 
   useEffect(() => {
     const handleStorageUpdate = () => {
-      setPersonalLadderList(gamePresetRepository.getUserPersonalLadderPresets());
-      setPersonalRouletteList(gamePresetRepository.getUserPersonalRoulettePresets());
-      setSysLadderRef(governanceRepository.listSystemLadderPresets());
-      setSysRouletteRef(governanceRepository.listSystemRoulettePresets());
+      setPersonalLadderList(gamePreset.getUserPersonalLadderPresets());
+      setPersonalRouletteList(gamePreset.getUserPersonalRoulettePresets());
+      setSysLadderRef(governance.listSystemLadderPresets());
+      setSysRouletteRef(governance.listSystemRoulettePresets());
     };
     window.addEventListener('storage', handleStorageUpdate);
     return () => window.removeEventListener('storage', handleStorageUpdate);
@@ -971,10 +968,10 @@ export const SCR_DSH_01_로그인메인대시보드: React.FC<{
   // 프리셋 적용 (SSOT 동기화)
   const applyPreset = (preset: DashboardPreset) => {
     setCurrentPreset(preset);
-    preferencesRepository.saveDashboardPreset(preset);
+    preferences.saveDashboardPreset(preset);
     setModules((prev) => {
       const updated = applyDashboardPreset(preset, prev);
-      preferencesRepository.saveDashboardModules(updated);
+      preferences.saveDashboardModules(updated);
       return updated;
     });
     showToast(`✓ [${preset}] 대시보드 배치 프리셋이 적용되었습니다.`);
@@ -984,7 +981,7 @@ export const SCR_DSH_01_로그인메인대시보드: React.FC<{
   const toggleModule = (id: DashboardModuleId) => {
     setModules((prev) => {
       const updated = prev.map((m) => (m.id === id ? { ...m, enabled: !m.enabled } : m));
-      preferencesRepository.saveDashboardModules(updated);
+      preferences.saveDashboardModules(updated);
       return updated;
     });
   };
@@ -998,7 +995,7 @@ export const SCR_DSH_01_로그인메인대시보드: React.FC<{
       const temp = copy[idx];
       copy[idx] = copy[targetIdx];
       copy[targetIdx] = temp;
-      preferencesRepository.saveDashboardModules(copy);
+      preferences.saveDashboardModules(copy);
       return copy;
     });
   };
@@ -3036,20 +3033,20 @@ export const SCR_DSH_01_로그인메인대시보드: React.FC<{
         onToggleAll={(checked) => {
           setModules((prev) => {
             const updated = prev.map((m) => ({ ...m, enabled: checked }));
-            preferencesRepository.saveDashboardModules(updated);
+            preferences.saveDashboardModules(updated);
             return updated;
           });
         }}
         onMoveModule={moveModule}
         onResetDefault={() => {
-          const resetModules = preferencesRepository.resetDashboardConfig();
+          const resetModules = preferences.resetDashboardConfig();
           setModules(resetModules.length > 0 ? resetModules : DASHBOARD_DEFAULT_MODULES);
           setCurrentPreset('DEFAULT');
           setFloatingToast('대시보드 배치가 기본값으로 초기화되었습니다.');
         }}
         onSave={() => {
-          preferencesRepository.saveDashboardPreset(currentPreset);
-          preferencesRepository.saveDashboardModules(modules);
+          preferences.saveDashboardPreset(currentPreset);
+          preferences.saveDashboardModules(modules);
           setIsCustomizeOpen(false);
           setFloatingToast('✓ 대시보드 위젯 및 배치 설정이 영속 저장되었습니다.');
         }}

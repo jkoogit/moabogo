@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { offlineRepository } from '../../../services';
+import { useRepositories } from '../../../app/RepositoryContext';
 import {
   createIdempotencyKey,
   DutyEvaluationStatus,
@@ -24,6 +24,7 @@ export function useQuickDutyGoalEntry(
   isOffline: boolean,
   onSuccess?: () => void
 ) {
+  const { repositories: { offline } } = useRepositories();
   const photoInputRef = useRef<HTMLInputElement>(null);
 
   const [taskType, setTaskType] = useState<'DUTY' | 'GOAL'>(initialTaskType);
@@ -96,7 +97,7 @@ export function useQuickDutyGoalEntry(
         : `[${activeGoal.label}] +${goalIncrementValue.toLocaleString()}${activeGoal.unit} 달성이 기록되었습니다.`;
 
     if (networkOffline) {
-      offlineRepository.enqueueItem({
+      offline.enqueueItem({
         idempotencyKey,
         type: taskType === 'DUTY' ? 'DUTY_RECORD' : 'GOAL_RECORD',
         title: taskType === 'DUTY' ? activeDuty.label : activeGoal.label,

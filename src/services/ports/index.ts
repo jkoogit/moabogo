@@ -308,9 +308,10 @@ export interface ILedgerRepository {
   deleteTransaction(transactionId: string, ctx?: RepositoryContext): Promise<{ success: boolean; deletedId: string }>;
 }
 
-/** [모아부릉 Repository 포트] 차량 운행·정비·중복지출·모아데이 일정 조회 추상 계약 (FND-03-02) */
+/** [모아부릉 Repository 포트] 차량 운행·정비·중복지출·모아데이 일정 조회 추상 계약 (FND-03-02 / WP-07) */
 export interface ICarRepository {
   listVehicleLogs(ctx?: RepositoryContext): VehicleLog[];
+  fetchVehicleLogs(ctx?: RepositoryContext): Promise<VehicleLog[]>;
   listMaintenanceRules(ctx?: RepositoryContext): VehicleMaintenanceRule[];
   listDuplicateCandidates(ctx?: RepositoryContext): DuplicateExpenseCandidate[];
   listDaySchedulePool(ctx?: RepositoryContext): MoaDayScheduleCandidate[];
@@ -318,23 +319,26 @@ export interface ICarRepository {
   getPaymentTargetDetails(ctx?: RepositoryContext): Record<string, string[]>;
 }
 
-/** [모아당번 Repository 포트] 당번·카테고리·로그·상계정산·초대 조회 추상 계약 (FND-03-02) */
+/** [모아당번 Repository 포트] 당번·카테고리·로그·상계정산·초대 조회 추상 계약 (FND-03-02 / WP-07) */
 export interface IDutyRepository {
   listDuties(ctx?: RepositoryContext): MoaDuty[];
+  fetchDuties(ctx?: RepositoryContext): Promise<MoaDuty[]>;
   listDutyCategories(ctx?: RepositoryContext): DutyCategory[];
   listDutyLogs(ctx?: RepositoryContext): DutyExecutionLog[];
   listSubstituteSettlements(ctx?: RepositoryContext): SubstituteSettlementItem[];
   listInvitations(ctx?: RepositoryContext): DutyInvitation[];
 }
 
-/** [모아루틴 Repository 포트] 4대 루틴 목록 조회 추상 계약 (FND-03-02) */
+/** [모아루틴 Repository 포트] 4대 루틴 목록 조회 추상 계약 (FND-03-02 / WP-07) */
 export interface IRoutineRepository {
   listRoutines(ctx?: RepositoryContext): RoutineItem[];
+  fetchRoutines(ctx?: RepositoryContext): Promise<RoutineItem[]>;
 }
 
-/** [모아목표 Repository 포트] 목표 목록 및 단건 조회 추상 계약 (FND-03-02) */
+/** [모아목표 Repository 포트] 목표 목록 및 단건 조회 추상 계약 (FND-03-02 / WP-07) */
 export interface IGoalRepository {
   listGoals(ctx?: RepositoryContext): GoalItem[];
+  fetchGoals(ctx?: RepositoryContext): Promise<GoalItem[]>;
   getGoalById(id: string, ctx?: RepositoryContext): GoalItem | null;
 }
 

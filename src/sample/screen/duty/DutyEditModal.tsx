@@ -7,7 +7,6 @@ import {
   DutyApprovalPolicy,
 } from '../../../types';
 import { useRepositories } from '../../../app/RepositoryContext';
-import { dutyRepository } from '../../../services';
 import { DUTY_WEEKDAYS, renderDutyMarkdown } from './dutyUtils';
 
 interface DutyEditModalProps {
@@ -67,8 +66,8 @@ export const DutyEditModal: React.FC<DutyEditModalProps> = ({
   setDescPreviewMode,
   showToast,
 }) => {
-  const { dataSourceMode } = useRepositories();
-  const dutyCategories = dutyRepository.listDutyCategories({ mode: dataSourceMode });
+  const { dataSourceMode, repositories: { duty } } = useRepositories();
+  const dutyCategories = duty.listDutyCategories({ mode: dataSourceMode });
 
   return (
     <ElmBsh01

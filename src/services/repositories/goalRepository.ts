@@ -5,8 +5,9 @@
 // ============================================================================
 
 import type { GoalItem } from '../../contracts';
+import { apiClient } from '../apiClient';
 import type { IGoalLocalAdapter, IGoalRepository } from '../ports';
-import type { RepositoryContext } from './repositoryContract';
+import { type RepositoryContext, shouldUseOfflineFallback } from './repositoryContract';
 
 let activeGoalPort: IGoalLocalAdapter | null = null;
 
@@ -25,6 +26,23 @@ export const goalRepository: IGoalRepository = {
   listGoals(ctx?: RepositoryContext): GoalItem[] {
     if (!canUseLocalGoalPort(ctx)) return [];
     return activeGoalPort!.listGoals();
+  },
+
+  async fetchGoals(ctx?: RepositoryContext): Promise<GoalItem[]> {
+    if (ctx?.mode === 'LOCAL_ONLY') {
+      return activeGoalPort ? activeGoalPort.listGoals() : [];
+    }
+    if (ctx?.isOffline) {
+      return [];
+    }
+    try {
+      return await apiClient.get<GoalItem[]>('/api/v1/goals', { signal: ctx?.signal });
+    } catch (err) {
+      if (shouldUseOfflineFallback(err, ctx)) {
+        return activeGoalPort ? activeGoalPort.listGoals() : [];
+      }
+      throw err;
+    }
   },
 
   getGoalById(id: string, ctx?: RepositoryContext): GoalItem | null {

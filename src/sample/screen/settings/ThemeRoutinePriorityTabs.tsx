@@ -8,7 +8,7 @@ import {
   RoutinePluginSettings,
 } from '../routine/plugins/pluginSettings';
 import type { RoutineExtendedPreferences } from '../../../contracts';
-import { preferencesRepository } from '../../../services';
+import { useRepositories } from '../../../app/RepositoryContext';
 
 interface NotifyCallbackProps {
   onNotify: (msg?: string) => void;
@@ -35,11 +35,10 @@ export const ThemeSettingsTab: React.FC = () => {
         {/* 1. Light Mode Card */}
         <div
           onClick={() => setTheme('light')}
-          className={`min-h-[44px] p-4 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between space-y-3 ${
-            theme === 'light'
-              ? 'border-indigo-600 bg-indigo-50/50 shadow-sm'
-              : 'border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#0B0F17] hover:bg-white dark:hover:bg-zinc-800'
-          }`}
+          className={`min-h-[44px] p-4 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between space-y-3 ${theme === 'light'
+            ? 'border-indigo-600 bg-indigo-50/50 shadow-sm'
+            : 'border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#0B0F17] hover:bg-white dark:hover:bg-zinc-800'
+            }`}
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -65,11 +64,10 @@ export const ThemeSettingsTab: React.FC = () => {
         {/* 2. Dark Mode Card (Gray) */}
         <div
           onClick={() => setTheme('dark')}
-          className={`min-h-[44px] p-4 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between space-y-3 ${
-            theme === 'dark'
-              ? 'border-zinc-400 bg-zinc-800/40 shadow-sm'
-              : 'border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#0B0F17] hover:bg-white dark:hover:bg-zinc-800'
-          }`}
+          className={`min-h-[44px] p-4 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between space-y-3 ${theme === 'dark'
+            ? 'border-zinc-400 bg-zinc-800/40 shadow-sm'
+            : 'border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#0B0F17] hover:bg-white dark:hover:bg-zinc-800'
+            }`}
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -95,11 +93,10 @@ export const ThemeSettingsTab: React.FC = () => {
         {/* 3. Dawn Mode Card (Blue) */}
         <div
           onClick={() => setTheme('dawn')}
-          className={`min-h-[44px] p-4 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between space-y-3 ${
-            theme === 'dawn'
-              ? 'border-blue-500 bg-blue-50/80 dark:bg-blue-950/40 shadow-sm'
-              : 'border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#0B0F17] hover:bg-white dark:hover:bg-zinc-800'
-          }`}
+          className={`min-h-[44px] p-4 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between space-y-3 ${theme === 'dawn'
+            ? 'border-blue-500 bg-blue-50/80 dark:bg-blue-950/40 shadow-sm'
+            : 'border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#0B0F17] hover:bg-white dark:hover:bg-zinc-800'
+            }`}
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -125,11 +122,10 @@ export const ThemeSettingsTab: React.FC = () => {
         {/* 4. System Auto Card */}
         <div
           onClick={() => setTheme('system')}
-          className={`min-h-[44px] p-4 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between space-y-3 ${
-            theme === 'system'
-              ? 'border-indigo-600 bg-indigo-50/50 dark:bg-indigo-950/40 shadow-sm'
-              : 'border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#0B0F17] hover:bg-white dark:hover:bg-zinc-800'
-          }`}
+          className={`min-h-[44px] p-4 rounded-xl border-2 cursor-pointer transition-all flex flex-col justify-between space-y-3 ${theme === 'system'
+            ? 'border-indigo-600 bg-indigo-50/50 dark:bg-indigo-950/40 shadow-sm'
+            : 'border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#0B0F17] hover:bg-white dark:hover:bg-zinc-800'
+            }`}
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -160,11 +156,12 @@ export const ThemeSettingsTab: React.FC = () => {
    2. 모아루틴 4대 플러그인 ON/OFF 및 세부 운영 기본값 탭
    ============================================================================ */
 export const RoutineSettingsTab: React.FC<NotifyCallbackProps> = ({ onNotify }) => {
+  const { repositories: { preferences } } = useRepositories();
   const [routineSettings, setRoutineSettings] = useState<RoutinePluginSettings>(() =>
     loadRoutinePluginSettings()
   );
   const [routineExtPrefs, setRoutineExtPrefs] = useState<RoutineExtendedPreferences>(() =>
-    preferencesRepository.getRoutineExtendedPreferences()
+    preferences.getRoutineExtendedPreferences()
   );
 
   const handleToggleRoutinePlugin = (key: keyof RoutinePluginSettings) => {
@@ -178,7 +175,7 @@ export const RoutineSettingsTab: React.FC<NotifyCallbackProps> = ({ onNotify }) 
 
   const handleUpdateRoutineExtPrefs = (next: RoutineExtendedPreferences) => {
     setRoutineExtPrefs(next);
-    preferencesRepository.saveRoutineExtendedPreferences(next);
+    preferences.saveRoutineExtendedPreferences(next);
     onNotify();
   };
 

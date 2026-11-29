@@ -6,7 +6,6 @@ import type {
   UserLadderPreset,
 } from '../../../contracts';
 import { useRepositories } from '../../../app/RepositoryContext';
-import { dutyRepository, goalRepository } from '../../../services';
 
 /* =========================================================================
    1. 기초 사다리 프리셋 다중 선택 가져오기 모달
@@ -229,9 +228,9 @@ export const LadderManualModal: React.FC<LadderManualModalProps> = ({
     ]
   );
 
-  const { dataSourceMode } = useRepositories();
-  const availableGoals = goalRepository.listGoals({ mode: dataSourceMode });
-  const availableDuties = dutyRepository.listDuties({ mode: dataSourceMode });
+  const { dataSourceMode, repositories: { goal, duty } } = useRepositories();
+  const availableGoals = goal.listGoals({ mode: dataSourceMode });
+  const availableDuties = duty.listDuties({ mode: dataSourceMode });
   const selectedStoreObj = availableStores.find((s) => s.id === storeId);
 
   const handleSourceTypeChange = (newType: 'DIRECT' | 'GOAL' | 'DUTY') => {

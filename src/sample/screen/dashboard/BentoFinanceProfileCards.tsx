@@ -7,7 +7,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { ThemeMode } from '../../../context/ThemeContext';
-import { preferencesRepository } from '../../../services';
+import { useRepositories } from '../../../app/RepositoryContext';
 import { maskAccountNumber } from '../../../shared/lib/securityGuards';
 import {
   BentoCardHeader,
@@ -124,8 +124,9 @@ export const MyPageBentoCard: React.FC<{
   onNavigate?: (screenId: string) => void;
   onNotify?: (msg: string) => void;
 }> = ({ resolvedTheme, orderStyle, ledgerCount, onNavigate, onNotify }) => {
+  const { repositories: { preferences } } = useRepositories();
   const [isExpanded, setIsExpanded] = useState(true);
-  const defaultAccount = preferencesRepository.getCurrentUserDefaultAccount('u-1001-koo');
+  const defaultAccount = preferences.getCurrentUserDefaultAccount('u-1001-koo');
 
   const handleCopyAccount = (e: React.MouseEvent) => {
     e.stopPropagation();

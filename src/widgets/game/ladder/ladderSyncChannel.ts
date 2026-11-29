@@ -1,5 +1,6 @@
 import { Participant } from '../types';
 import type { StoreMenuItem, StorePreset } from '../../../contracts';
+import { apiClient } from '../../../services';
 import { LadderRung, LadderGoal, LadderResultMap, LadderResultItem, LadderRevealedGoalCols } from './types';
 
 export interface LadderSyncState {
@@ -260,27 +261,18 @@ export function createLadderSyncChannel(
 
     // 3) 원격 서버 SSE 릴레이 브로드캐스트 (크로스 디바이스 전파)
     if (typeof window !== 'undefined') {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (hostToken) {
-        headers['x-host-token'] = hostToken;
-      }
-      const isUrgent = msg.type === 'CLOSE_ROOM' || msg.type === 'LEAVE_ROOM';
-      fetch(`/api/v1/games/rooms/${encodeURIComponent(roomId)}/action`, {
-        method: 'POST',
-        headers,
-        keepalive: isUrgent,
-        body: JSON.stringify({
-          action: msg,
-          senderTabId: currentTabId,
-          hostToken: hostToken || undefined,
-        }),
-      })
-        .then(async (res) => {
-          if (!res.ok) {
-            const errData = await res.json().catch(() => ({}));
-            console.error(`[Channel] Remote action dispatch failed (${res.status} ${res.statusText}):`, errData);
+      apiClient
+        .post(
+          `/api/v1/games/rooms/${encodeURIComponent(roomId)}/action`,
+          {
+            action: msg,
+            senderTabId: currentTabId,
+            hostToken: hostToken || undefined,
+          },
+          {
+            headers: hostToken ? { 'x-host-token': hostToken } : undefined,
           }
-        })
+        )
         .catch((e) => {
           console.warn('[Channel] Remote action dispatch network error', e);
         });

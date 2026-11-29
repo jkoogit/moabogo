@@ -6,7 +6,7 @@ import type {
   OfflineQueueItem,
   OfflineSyncPreferences,
 } from '../../../contracts';
-import { offlineRepository } from '../../../services';
+import { useRepositories } from '../../../app/RepositoryContext';
 
 interface OfflineSettingsPanelProps {
   offlinePrefs: OfflineSyncPreferences;
@@ -19,23 +19,24 @@ export const OfflineSettingsPanel: React.FC<OfflineSettingsPanelProps> = ({
   onUpdateOfflinePrefs,
   onNotify,
 }) => {
+  const { repositories: { offline } } = useRepositories();
   const [session, setSession] = useState<OfflineAuthSession | null>(() =>
-    offlineRepository.getSession()
+    offline.getSession()
   );
   const [queueItems, setQueueItems] = useState<OfflineQueueItem[]>(() =>
-    offlineRepository.getQueue()
+    offline.getQueue()
   );
 
   useEffect(() => {
     let mounted = true;
-    offlineRepository.hydrateSession().then((res) => {
+    offline.hydrateSession().then((res) => {
       if (mounted) setSession(res);
     });
-    const onSessionChange = () => setSession(offlineRepository.getSession());
-    const onQueueChange = () => setQueueItems(offlineRepository.getQueue());
+    const onSessionChange = () => setSession(offline.getSession());
+    const onQueueChange = () => setQueueItems(offline.getQueue());
 
-    const unsubSession = offlineRepository.subscribeSessionChange(onSessionChange);
-    const unsubQueue = offlineRepository.subscribeQueueChange(onQueueChange);
+    const unsubSession = offline.subscribeSessionChange(onSessionChange);
+    const unsubQueue = offline.subscribeQueueChange(onQueueChange);
     return () => {
       mounted = false;
       unsubSession();
@@ -44,7 +45,7 @@ export const OfflineSettingsPanel: React.FC<OfflineSettingsPanelProps> = ({
   }, []);
 
   const handleRevokeSession = async () => {
-    await offlineRepository.revokeSession();
+    await offline.revokeSession();
     setSession(null);
     onNotify('현재 기기의 IndexedDB 오프라인 자동 로그인 세션이 안전하게 폐기되었습니다.');
   };
@@ -96,11 +97,10 @@ export const OfflineSettingsPanel: React.FC<OfflineSettingsPanelProps> = ({
                 onUpdateOfflinePrefs({ ...offlinePrefs, autoSyncIntervalSec: opt.val });
                 onNotify(`오프라인 동기화 주기가 '${opt.label}'로 설정되었습니다.`);
               }}
-              className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold border transition-all whitespace-nowrap cursor-pointer ${
-                offlinePrefs.autoSyncIntervalSec === opt.val
-                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                  : 'bg-white dark:bg-[#131B2E] border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300'
-              }`}
+              className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold border transition-all whitespace-nowrap cursor-pointer ${offlinePrefs.autoSyncIntervalSec === opt.val
+                ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                : 'bg-white dark:bg-[#131B2E] border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300'
+                }`}
             >
               {opt.label}
             </button>

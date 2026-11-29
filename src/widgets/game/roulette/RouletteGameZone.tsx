@@ -14,7 +14,7 @@ import {
 } from './RouletteModals';
 import { LadderShareModal } from '../ladder/LadderModals';
 import type { RoulettePreset, UserRoulettePreset } from '../../../contracts';
-import { gamePresetRepository, governanceRepository } from '../../../services';
+import { useRepositories } from '../../../app/RepositoryContext';
 import { useRouletteRoomSync } from './useRouletteRoomSync';
 import { useRouletteSpinAndItems } from './useRouletteSpinAndItems';
 import { useRoulettePresetsAndExport } from './useRoulettePresetsAndExport';
@@ -79,6 +79,7 @@ export const RouletteGameZone: React.FC<RouletteGameZoneProps> = ({
   isItemCountDisabled = false,
   onAssignToDuty,
 }) => {
+  const { repositories: { gamePreset, governance } } = useRepositories();
   const [rouletteRotation, setRouletteRotation] = useState<number>(0);
   const [rouletteTransitionDuration, setRouletteTransitionDuration] = useState<number>(3500);
   const [isSpinning, setIsSpinning] = useState<boolean>(false);
@@ -87,20 +88,20 @@ export const RouletteGameZone: React.FC<RouletteGameZoneProps> = ({
   const [maxItemLimit, setMaxItemLimit] = useState<number>(20);
 
   const [systemPresets, setSystemPresets] = useState<RoulettePreset[]>(() =>
-    governanceRepository.listSystemRoulettePresets()
+    governance.listSystemRoulettePresets()
   );
   const [personalPresets, setPersonalPresets] = useState<UserRoulettePreset[]>(() =>
-    gamePresetRepository.getUserPersonalRoulettePresets()
+    gamePreset.getUserPersonalRoulettePresets()
   );
 
   useEffect(() => {
     const handleStorageChange = () => {
-      setSystemPresets(governanceRepository.listSystemRoulettePresets());
-      setPersonalPresets(gamePresetRepository.getUserPersonalRoulettePresets());
+      setSystemPresets(governance.listSystemRoulettePresets());
+      setPersonalPresets(gamePreset.getUserPersonalRoulettePresets());
     };
     window.addEventListener('storage', handleStorageChange);
     return () => window.removeEventListener('storage', handleStorageChange);
-  }, []);
+  }, [governance, gamePreset]);
 
   const [isHelpOpen, setIsHelpOpen] = useState<boolean>(false);
   const [isSettingModalOpen, setIsSettingModalOpen] = useState<boolean>(false);

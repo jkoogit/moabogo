@@ -14,7 +14,6 @@ import { ThemeMode } from '../../../context/ThemeContext';
 import { ElmSld03 } from '../../../shared/ui';
 import type { CarPreferencesState, RoutineCategory } from '../../../contracts';
 import { useRepositories } from '../../../app/RepositoryContext';
-import { carRepository, preferencesRepository, routineRepository } from '../../../services';
 import { maskPlateNumber } from '../../../shared/lib/preferencesDefaults';
 import {
   loadRoutinePluginSettings,
@@ -215,7 +214,7 @@ export const RoutineBentoCard: React.FC<{
   onNavigate?: (screenId: string) => void;
   onNotify?: (msg: string) => void;
 }> = ({ resolvedTheme, orderStyle, onNavigate, onNotify }) => {
-  const { dataSourceMode } = useRepositories();
+  const { dataSourceMode, repositories: { routine } } = useRepositories();
   const [isExpanded, setIsExpanded] = useState(true);
   const [pluginSettings, setPluginSettings] = useState<RoutinePluginSettings>(() =>
     loadRoutinePluginSettings()
@@ -230,10 +229,10 @@ export const RoutineBentoCard: React.FC<{
 
   const enabledRoutines = useMemo(
     () =>
-      routineRepository
+      routine
         .listRoutines({ mode: dataSourceMode })
         .filter((r) => pluginSettings[r.category as RoutineCategory] ?? true),
-    [dataSourceMode, pluginSettings]
+    [routine, dataSourceMode, pluginSettings]
   );
 
   const maxStreak = useMemo(
@@ -389,18 +388,18 @@ export const CarBentoCard: React.FC<{
   orderStyle: React.CSSProperties;
   onNavigate?: (screenId: string) => void;
 }> = ({ resolvedTheme, orderStyle, onNavigate }) => {
-  const { dataSourceMode } = useRepositories();
+  const { dataSourceMode, repositories: { car, preferences } } = useRepositories();
   const [isExpanded, setIsExpanded] = useState(true);
   const [carPrefs, setCarPrefs] = useState<CarPreferencesState>(() =>
-    preferencesRepository.getCarPreferences()
+    preferences.getCarPreferences()
   );
 
   useEffect(() => {
     const syncCar = () => {
-      setCarPrefs(preferencesRepository.getCarPreferences());
+      setCarPrefs(preferences.getCarPreferences());
     };
-    return preferencesRepository.subscribePreferencesUpdated('CAR', syncCar);
-  }, []);
+    return preferences.subscribePreferencesUpdated('CAR', syncCar);
+  }, [preferences]);
 
   const primaryVehicle = useMemo(
     () => carPrefs.vehicles.find((v) => v.is_primary) || carPrefs.vehicles[0],
@@ -409,7 +408,7 @@ export const CarBentoCard: React.FC<{
 
   const topRules = useMemo(() => {
     if (!primaryVehicle) return [];
-    return carRepository
+    return car
       .listMaintenanceRules({ mode: dataSourceMode })
       .filter((r) => r.vehicle_id === primaryVehicle.vehicle_id && r.is_active)
       .slice(0, 3)
@@ -417,7 +416,7 @@ export const CarBentoCard: React.FC<{
         rule,
         fsm: calculateMaintenanceFsm(rule, primaryVehicle.current_odometer_km),
       }));
-  }, [dataSourceMode, primaryVehicle]);
+  }, [car, dataSourceMode, primaryVehicle]);
 
   return (
     <section

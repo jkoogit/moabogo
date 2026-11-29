@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { ElmStt01, ElmCnt01, ElmPrf01 } from '../../../shared/ui';
 import type { ExecutionRecord, GoalItem } from '../../../contracts';
-import { preferencesRepository } from '../../../services';
+import { useRepositories } from '../../../app/RepositoryContext';
 
 interface GoalHistoryTabProps {
   currentGoal: GoalItem;
@@ -32,6 +32,7 @@ export const GoalHistoryTab: React.FC<GoalHistoryTabProps> = ({
   onOpenTransferModal,
   onAddHistoryComment,
 }) => {
+  const { repositories: { preferences } } = useRepositories();
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between px-1">
@@ -111,7 +112,7 @@ export const GoalHistoryTab: React.FC<GoalHistoryTabProps> = ({
 
                 {(() => {
                   if (!rec.isAllowanceTarget || currentGoal.myRole === 'MANAGER') return null;
-                  const targetAllowance = preferencesRepository.getMemberAllowanceAccount('led-group-01', rec.companionName);
+                  const targetAllowance = preferences.getMemberAllowanceAccount('led-group-01', rec.companionName);
                   const hasRecipientAccount =
                     (targetAllowance.hasAccount && Boolean(targetAllowance.account?.accountNo)) ||
                     Boolean(rec.allowanceAccount);

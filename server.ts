@@ -851,6 +851,19 @@ async function startServer() {
     res.json({ success: true, loan });
   });
 
+  // 8.5 Life Domains API (모아부릉 / 모아루틴 / 모아목표 REST 엔드포인트 - WP-07)
+  app.get('/api/v1/cars/logs', (_req, res) => {
+    res.json([]);
+  });
+
+  app.get('/api/v1/routines', (_req, res) => {
+    res.json([]);
+  });
+
+  app.get('/api/v1/goals', (_req, res) => {
+    res.json([]);
+  });
+
   // -------------------------------------------------------------
   // 9. Real-time Game Rooms & Cross-Device SSE Relay
   // (Supports: Ladder 'LAD-', Roulette 'ROU-', Settlement 'SET-')

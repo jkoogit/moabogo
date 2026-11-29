@@ -7,7 +7,7 @@ import { X, Check, Sparkles, Store, ChevronRight, Copy, Camera, Download, Trophy
 import { TARGET_ICONS, GoalPresetItem, Participant } from '../types';
 import { ArrivalPopupData, LadderGoal, LadderResultMap } from './types';
 import type { StoreMenuItem, StorePreset } from '../../../contracts';
-import { gamePresetRepository } from '../../../services';
+import { useRepositories } from '../../../app/RepositoryContext';
 import { getStoreMenuEmoji } from './ladderEngine';
 
 /** [역할] 모달 Props */
@@ -38,6 +38,7 @@ export const StoreMenuSelectModal: React.FC<StoreMenuSelectModalProps> = ({
   resolvedTheme,
   isDark,
 }) => {
+  const { repositories: { gamePreset } } = useRepositories();
   const isStoreOnly = mode === 'STORE_ONLY';
   const targetMember = members.find((m) => m.id === currentMemberId);
   const [activeTab, setActiveTab] = useState<'store' | 'menu'>(
@@ -62,13 +63,12 @@ export const StoreMenuSelectModal: React.FC<StoreMenuSelectModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="매장 브랜드 및 참가자별 주문 메뉴 선택 모달 컴포넌트"
-        className={`w-full max-w-lg max-h-[85vh] p-5 rounded-2xl border shadow-2xl flex flex-col gap-4 overflow-hidden ${
-          resolvedTheme === 'dawn'
+        className={`w-full max-w-lg max-h-[85vh] p-5 rounded-2xl border shadow-2xl flex flex-col gap-4 overflow-hidden ${resolvedTheme === 'dawn'
             ? 'bg-[#f0f7ff] border-[#bfdbfe] text-[#0d2746]'
             : isDark
-            ? 'bg-[#18181b] border-[#27272a] text-slate-100'
-            : 'bg-white border-slate-200 text-slate-800'
-        }`}
+              ? 'bg-[#18181b] border-[#27272a] text-slate-100'
+              : 'bg-white border-slate-200 text-slate-800'
+          }`}
       >
         <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-zinc-800 shrink-0">
           <div className="flex items-center gap-2">
@@ -77,8 +77,8 @@ export const StoreMenuSelectModal: React.FC<StoreMenuSelectModalProps> = ({
               {isStoreOnly
                 ? '매장 선택 및 연동'
                 : targetMember
-                ? `${targetMember.name} 메뉴 선택`
-                : '매장 메뉴 연동'}
+                  ? `${targetMember.name} 메뉴 선택`
+                  : '매장 메뉴 연동'}
             </h3>
           </div>
           <button
@@ -95,11 +95,10 @@ export const StoreMenuSelectModal: React.FC<StoreMenuSelectModalProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('store')}
-            className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-              activeTab === 'store'
+            className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${activeTab === 'store'
                 ? 'bg-white dark:bg-zinc-700 text-indigo-600 dark:text-indigo-400 shadow-2xs'
                 : 'text-slate-500'
-            }`}
+              }`}
           >
             매장 변경
           </button>
@@ -107,11 +106,10 @@ export const StoreMenuSelectModal: React.FC<StoreMenuSelectModalProps> = ({
             type="button"
             onClick={() => setActiveTab('menu')}
             disabled={!selectedStore}
-            className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all disabled:opacity-40 cursor-pointer ${
-              activeTab === 'menu'
+            className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all disabled:opacity-40 cursor-pointer ${activeTab === 'menu'
                 ? 'bg-white dark:bg-zinc-700 text-indigo-600 dark:text-indigo-400 shadow-2xs'
                 : 'text-slate-500'
-            }`}
+              }`}
           >
             {isStoreOnly ? '메뉴보기' : '내 메뉴 고르기'}
           </button>
@@ -125,11 +123,10 @@ export const StoreMenuSelectModal: React.FC<StoreMenuSelectModalProps> = ({
                 onSelectStore(null);
                 onClose();
               }}
-              className={`w-full p-3 rounded-xl border text-left transition-all flex items-center justify-between cursor-pointer ${
-                !selectedStore
+              className={`w-full p-3 rounded-xl border text-left transition-all flex items-center justify-between cursor-pointer ${!selectedStore
                   ? 'border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/30'
                   : 'border-slate-200 dark:border-zinc-800 hover:border-slate-300'
-              }`}
+                }`}
             >
               <div>
                 <p className="text-xs font-bold">매장 연동 해제 (일반 사다리타기)</p>
@@ -138,7 +135,7 @@ export const StoreMenuSelectModal: React.FC<StoreMenuSelectModalProps> = ({
               {!selectedStore && <Check className="w-4 h-4 text-indigo-600" />}
             </button>
 
-            {gamePresetRepository.getSystemStorePool().map((store: StorePreset) => {
+            {gamePreset.getSystemStorePool().map((store: StorePreset) => {
               const isSelected = selectedStore?.id === store.id;
               return (
                 <button
@@ -148,11 +145,10 @@ export const StoreMenuSelectModal: React.FC<StoreMenuSelectModalProps> = ({
                     onSelectStore(store);
                     setActiveTab('menu');
                   }}
-                  className={`w-full p-3 rounded-xl border text-left transition-all flex items-center justify-between cursor-pointer ${
-                    isSelected
+                  className={`w-full p-3 rounded-xl border text-left transition-all flex items-center justify-between cursor-pointer ${isSelected
                       ? 'border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/30'
                       : 'border-slate-200 dark:border-zinc-800 hover:border-indigo-300'
-                  }`}
+                    }`}
                 >
                   <div className="flex items-center gap-3">
                     <span className="text-2xl">{store.category === 'CAFE' ? '☕' : '🍽️'}</span>
@@ -179,11 +175,10 @@ export const StoreMenuSelectModal: React.FC<StoreMenuSelectModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setSelectedCategory('전체')}
-                  className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                    selectedCategory === '전체'
+                  className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${selectedCategory === '전체'
                       ? 'bg-indigo-600 text-white shadow-2xs font-bold'
                       : 'bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-200'
-                  }`}
+                    }`}
                 >
                   전체 ({selectedStore.menus.length})
                 </button>
@@ -195,15 +190,14 @@ export const StoreMenuSelectModal: React.FC<StoreMenuSelectModalProps> = ({
                       key={cat}
                       type="button"
                       onClick={() => setSelectedCategory(cat)}
-                      className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                        selectedCategory === cat
+                      className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${selectedCategory === cat
                           ? isRTD
                             ? 'bg-sky-600 text-white shadow-2xs font-bold'
                             : 'bg-indigo-600 text-white shadow-2xs font-bold'
                           : isRTD
-                          ? 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 hover:bg-sky-100'
-                          : 'bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-200'
-                      }`}
+                            ? 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 hover:bg-sky-100'
+                            : 'bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-200'
+                        }`}
                     >
                       {cat} ({count})
                     </button>
@@ -253,11 +247,10 @@ export const StoreMenuSelectModal: React.FC<StoreMenuSelectModalProps> = ({
                               <p className="text-[10px] text-slate-400 dark:text-zinc-500 truncate mt-0.5">{item.description}</p>
                             )}
                             <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                              <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold ${
-                                isRTD
+                              <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold ${isRTD
                                   ? 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300 border border-sky-200 dark:border-sky-800'
                                   : 'bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400'
-                              }`}>
+                                }`}>
                                 {item.categoryName}
                               </span>
                               <span className="text-[11px] font-mono text-indigo-600 dark:text-indigo-400 font-semibold">
@@ -318,11 +311,10 @@ export const StoreMenuSelectModal: React.FC<StoreMenuSelectModalProps> = ({
                             <p className="text-[10px] text-slate-400 dark:text-zinc-500 truncate mt-0.5">{item.description}</p>
                           )}
                           <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                            <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold ${
-                              isRTD
+                            <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold ${isRTD
                                 ? 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300 border border-sky-200 dark:border-sky-800'
                                 : 'bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400'
-                            }`}>
+                              }`}>
                               {item.categoryName}
                             </span>
                             <span className="text-[11px] font-mono text-indigo-600 dark:text-indigo-400 font-semibold">

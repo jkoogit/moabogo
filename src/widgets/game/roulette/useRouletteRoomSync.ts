@@ -6,7 +6,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { RouletteSliceItem } from '../types';
 import { createRouletteSyncChannel, RouletteChannelHandle, loadRouletteRoomSnapshot } from './rouletteSyncChannel';
 import { useRouletteRoomActions } from './useRouletteRoomActions';
-import { governanceRepository } from '../../../services';
+import { apiClient } from '../../../services';
 import { dispatchRouletteSyncMessage } from './rouletteRoomMessageHandler';
 
 /** [역할] 룰렛 실시간 멀티룸 동기화 훅 입력 파라미터 */
@@ -37,6 +37,27 @@ export interface UseRouletteRoomSyncParams {
   onRoomModeChange?: (inRoom: boolean, isHost: boolean) => void;
   onNavigateGameTab?: (targetTab: 'SPLIT' | 'LADDER' | 'ROULETTE') => void;
   onRegisterBroadcastTab?: (broadcaster: (tab: 'SPLIT' | 'LADDER' | 'ROULETTE') => void) => void;
+}
+
+interface RouletteRoomSnapshotData {
+  roulettePresetTitle?: string;
+  rouletteItems?: RouletteSliceItem[];
+  selectedWinner?: RouletteSliceItem | null;
+  isResultModalOpen?: boolean;
+  useRouletteWeight?: boolean;
+  excludeWinnerMode?: boolean;
+  [key: string]: unknown;
+}
+
+interface RouletteRoomFetchResponse {
+  room?: {
+    isClosed?: boolean;
+    finalResult?: RouletteSliceItem | null;
+    data?: RouletteRoomSnapshotData;
+  };
+  isClosed?: boolean;
+  finalResult?: RouletteSliceItem | null;
+  data?: RouletteRoomSnapshotData;
 }
 
 /**
@@ -232,8 +253,10 @@ export function useRouletteRoomSync(params: UseRouletteRoomSyncParams) {
 
   useEffect(() => {
     if (!roomId) return;
-    fetch(`/api/v1/games/rooms/${roomId}`)
-      .then((res) => res.json())
+    apiClient
+      .get<RouletteRoomFetchResponse>(
+        `/api/v1/games/rooms/${roomId}`
+      )
       .then((data) => {
         const roomInfo = data?.room || data;
         if (roomInfo) {

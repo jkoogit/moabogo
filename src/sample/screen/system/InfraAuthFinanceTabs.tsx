@@ -14,7 +14,7 @@ import type {
   SystemFinancialCompliance,
   SystemRetentionPolicy,
 } from '../../../contracts';
-import { governanceRepository } from '../../../services';
+import { useRepositories } from '../../../app/RepositoryContext';
 import { RetentionPolicyPanel } from './RetentionPolicyPanel';
 
 interface SystemTabProps {
@@ -25,12 +25,13 @@ interface SystemTabProps {
    Tab 1: 인프라 상세 관제 + 스토리지 수명주기 정책
    ========================================================================= */
 export const InfraSettingsTab: React.FC<SystemTabProps> = ({ onToast }) => {
+  const { repositories: { governance } } = useRepositories();
   const [retentionPolicy, setRetentionPolicy] = useState<SystemRetentionPolicy>(() =>
-    governanceRepository.getRetentionPolicy()
+    governance.getRetentionPolicy()
   );
 
   const handleSaveRetentionPolicy = () => {
-    governanceRepository.saveRetentionPolicy(retentionPolicy);
+    governance.saveRetentionPolicy(retentionPolicy);
     onToast('스토리지 및 미아데이터 수명주기 정책이 저장되었습니다.');
   };
 
@@ -131,12 +132,13 @@ export const InfraSettingsTab: React.FC<SystemTabProps> = ({ onToast }) => {
    Tab 2: 로그인 및 보안 설정
    ========================================================================= */
 export const AuthSecurityTab: React.FC<SystemTabProps> = ({ onToast }) => {
+  const { repositories: { governance } } = useRepositories();
   const [authSec, setAuthSec] = useState<SystemAuthSecurityConfig>(() =>
-    governanceRepository.getAuthSecurityConfig()
+    governance.getAuthSecurityConfig()
   );
 
   const handleSaveAuthSec = () => {
-    governanceRepository.saveAuthSecurityConfig(authSec);
+    governance.saveAuthSecurityConfig(authSec);
     onToast('로그인 인증 및 보안 설정이 저장되었습니다.');
   };
 
@@ -298,12 +300,13 @@ export const AuthSecurityTab: React.FC<SystemTabProps> = ({ onToast }) => {
    Tab 5: 금융 기능 컴플라이언스 및 송금 통제
    ========================================================================= */
 export const FinanceComplianceTab: React.FC<SystemTabProps> = ({ onToast }) => {
+  const { repositories: { governance } } = useRepositories();
   const [financeComp, setFinanceComp] = useState<SystemFinancialCompliance>(() =>
-    governanceRepository.getFinancialCompliance()
+    governance.getFinancialCompliance()
   );
 
   const handleSaveFinanceComp = () => {
-    governanceRepository.saveFinancialCompliance(financeComp);
+    governance.saveFinancialCompliance(financeComp);
     onToast('금융 컴플라이언스 송금 통제 설정이 저장되었습니다.');
   };
 

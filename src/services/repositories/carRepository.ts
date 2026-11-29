@@ -11,8 +11,9 @@ import type {
   VehicleLog,
   VehicleMaintenanceRule,
 } from '../../contracts';
+import { apiClient } from '../apiClient';
 import type { ICarLocalAdapter, ICarRepository } from '../ports';
-import type { RepositoryContext } from './repositoryContract';
+import { type RepositoryContext, shouldUseOfflineFallback } from './repositoryContract';
 
 let activeCarPort: ICarLocalAdapter | null = null;
 
@@ -31,6 +32,26 @@ export const carRepository: ICarRepository = {
   listVehicleLogs(ctx?: RepositoryContext): VehicleLog[] {
     if (!canUseLocalCarPort(ctx)) return [];
     return activeCarPort!.listVehicleLogs();
+  },
+
+  async fetchVehicleLogs(ctx?: RepositoryContext): Promise<VehicleLog[]> {
+    if (ctx?.mode === 'LOCAL_ONLY') {
+      return activeCarPort ? activeCarPort.listVehicleLogs() : [];
+    }
+    if (ctx?.isOffline) {
+      return [];
+    }
+    try {
+      return await apiClient.get<VehicleLog[]>('/api/v1/cars/logs', {
+        signal: ctx?.signal,
+        transformResponse: false,
+      });
+    } catch (err) {
+      if (shouldUseOfflineFallback(err, ctx)) {
+        return activeCarPort ? activeCarPort.listVehicleLogs() : [];
+      }
+      throw err;
+    }
   },
 
   listMaintenanceRules(ctx?: RepositoryContext): VehicleMaintenanceRule[] {

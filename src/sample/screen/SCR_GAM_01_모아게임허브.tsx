@@ -32,7 +32,6 @@ import { LadderResultMap } from '../../widgets/game/ladder/types';
 import { formatRouletteResultText } from '../../widgets/game/roulette/rouletteEngine';
 import type { StorePreset } from '../../contracts';
 import { useRepositories } from '../../app/RepositoryContext';
-import { gamePresetRepository, offlineRepository } from '../../services';
 import {
   GOAL_CELEBRATION_PRESET_ITEMS,
   GOAL_PENALTY_PRESET_ITEMS,
@@ -141,9 +140,9 @@ export const SCR_GAM_01_모아게임허브: React.FC<SCR_GAM_01Props> = ({
   }, []);
 
   // 5. 매장 및 메뉴 데이터 풀 (PLUS CAFE 45층 35종 연동)
-  const { dataSourceMode } = useRepositories();
+  const { dataSourceMode, repositories: { gamePreset, offline } } = useRepositories();
   const [stores] = useState<StorePreset[]>(() =>
-    gamePresetRepository.getSystemStorePool({ mode: dataSourceMode })
+    gamePreset.getSystemStorePool({ mode: dataSourceMode })
   );
   const [selectedStore, setSelectedStore] = useState<StorePreset | null>(() => stores[0] || null);
 
@@ -461,7 +460,7 @@ export const SCR_GAM_01_모아게임허브: React.FC<SCR_GAM_01Props> = ({
 
     if (isAppCurrentlyOffline) {
       const idempKey = `idemp_game_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      offlineRepository.enqueueItem({
+      offline.enqueueItem({
         idempotencyKey: idempKey,
         type: 'LEDGER_EXPENSE',
         title: ledgerExpenseData.title,

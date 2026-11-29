@@ -5,7 +5,6 @@ import type {
   UserRoulettePreset,
 } from '../../../contracts';
 import { useRepositories } from '../../../app/RepositoryContext';
-import { dutyRepository, goalRepository } from '../../../services';
 
 /* =========================================================================
    1. 기초 룰렛 프리셋 다중 선택 가져오기 모달
@@ -81,11 +80,10 @@ export const RouletteImportModal: React.FC<RouletteImportModalProps> = ({
               <div
                 key={preset.id}
                 onClick={() => onToggleSelect(preset.id)}
-                className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-start gap-3 ${
-                  isChecked
-                    ? 'border-amber-500 bg-amber-50/30 dark:bg-amber-950/20'
-                    : 'border-slate-200 dark:border-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-900/40'
-                }`}
+                className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-start gap-3 ${isChecked
+                  ? 'border-amber-500 bg-amber-50/30 dark:bg-amber-950/20'
+                  : 'border-slate-200 dark:border-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-900/40'
+                  }`}
               >
                 <div className="pt-0.5">
                   {isChecked ? (
@@ -205,9 +203,9 @@ export const RouletteManualModal: React.FC<RouletteManualModalProps> = ({
     ]
   );
 
-  const { dataSourceMode } = useRepositories();
-  const availableGoals = goalRepository.listGoals({ mode: dataSourceMode });
-  const availableDuties = dutyRepository.listDuties({ mode: dataSourceMode });
+  const { dataSourceMode, repositories: { goal, duty } } = useRepositories();
+  const availableGoals = goal.listGoals({ mode: dataSourceMode });
+  const availableDuties = duty.listDuties({ mode: dataSourceMode });
 
   const handleSourceTypeChange = (newType: 'DIRECT' | 'GOAL' | 'DUTY') => {
     setSourceType(newType);
@@ -403,33 +401,30 @@ export const RouletteManualModal: React.FC<RouletteManualModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleSourceTypeChange('DIRECT')}
-                className={`flex-1 py-1.5 px-2 rounded-lg font-bold text-xs transition-colors cursor-pointer ${
-                  sourceType === 'DIRECT'
-                    ? 'bg-amber-600 text-white shadow-xs'
-                    : 'bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700'
-                }`}
+                className={`flex-1 py-1.5 px-2 rounded-lg font-bold text-xs transition-colors cursor-pointer ${sourceType === 'DIRECT'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700'
+                  }`}
               >
                 ✏️ 직접 입력
               </button>
               <button
                 type="button"
                 onClick={() => handleSourceTypeChange('GOAL')}
-                className={`flex-1 py-1.5 px-2 rounded-lg font-bold text-xs transition-colors cursor-pointer ${
-                  sourceType === 'GOAL'
-                    ? 'bg-amber-600 text-white shadow-xs'
-                    : 'bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700'
-                }`}
+                className={`flex-1 py-1.5 px-2 rounded-lg font-bold text-xs transition-colors cursor-pointer ${sourceType === 'GOAL'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700'
+                  }`}
               >
                 🎯 모아목표
               </button>
               <button
                 type="button"
                 onClick={() => handleSourceTypeChange('DUTY')}
-                className={`flex-1 py-1.5 px-2 rounded-lg font-bold text-xs transition-colors cursor-pointer ${
-                  sourceType === 'DUTY'
-                    ? 'bg-amber-600 text-white shadow-xs'
-                    : 'bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700'
-                }`}
+                className={`flex-1 py-1.5 px-2 rounded-lg font-bold text-xs transition-colors cursor-pointer ${sourceType === 'DUTY'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'bg-white dark:bg-zinc-800 text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700'
+                  }`}
               >
                 🧹 모아당번
               </button>

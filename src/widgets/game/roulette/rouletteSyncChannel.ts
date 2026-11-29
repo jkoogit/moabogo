@@ -3,6 +3,7 @@
  */
 
 import { RouletteSliceItem } from '../types';
+import { apiClient } from '../../../services';
 
 export interface RouletteSyncState {
   roomId: string;
@@ -178,30 +179,20 @@ export function createRouletteSyncChannel(
         // ignore
       }
 
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (hostToken) {
-        headers['x-host-token'] = hostToken;
-      }
-      const isUrgent = msg.type === 'CLOSE_ROOM' || msg.type === 'LEAVE_ROOM';
-
-      fetch(`/api/v1/games/rooms/${encodeURIComponent(roomId)}/action`, {
-        method: 'POST',
-        headers,
-        keepalive: isUrgent,
-        body: JSON.stringify({
-          action: msg,
-          senderTabId: currentTabId,
-          hostToken: hostToken || undefined,
-        }),
-      })
-        .then(async (res) => {
-          if (!res.ok) {
-            const errData = await res.json().catch(() => ({}));
-            console.error(`[Roulette Channel] Remote action dispatch failed (${res.status}):`, errData);
+      apiClient
+        .post(
+          `/api/v1/games/rooms/${encodeURIComponent(roomId)}/action`,
+          {
+            action: msg,
+            senderTabId: currentTabId,
+            hostToken: hostToken || undefined,
+          },
+          {
+            headers: hostToken ? { 'x-host-token': hostToken } : undefined,
           }
-        })
-        .catch(() => {
-          // ignore
+        )
+        .catch((err) => {
+          console.warn('[Roulette Channel] Remote action dispatch error', err);
         });
     }
   };

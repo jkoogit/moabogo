@@ -14,7 +14,7 @@ import type {
   DashboardPreset,
   ModuleConfig,
 } from '../../../contracts';
-import { preferencesRepository } from '../../../services';
+import { useRepositories } from '../../../app/RepositoryContext';
 import {
   applyDashboardPreset,
   DASHBOARD_DEFAULT_MODULES,
@@ -33,19 +33,20 @@ export const LayoutSettingsTab: React.FC<LayoutSettingsTabProps> = ({
   onUpdateCommonPrefs,
   onNotify,
 }) => {
+  const { repositories: { preferences } } = useRepositories();
   const [dashboardModules, setDashboardModules] = useState<ModuleConfig[]>(() =>
-    preferencesRepository.getDashboardModules()
+    preferences.getDashboardModules()
   );
   const [selectedPreset, setSelectedPreset] = useState<DashboardPreset>('DEFAULT');
   const [selectedPreviewModule, setSelectedPreviewModule] = useState<ModuleConfig>(() => {
-    const mods = preferencesRepository.getDashboardModules();
+    const mods = preferences.getDashboardModules();
     return mods[0] || DASHBOARD_DEFAULT_MODULES[0];
   });
 
   const handleToggleModule = (id: DashboardModuleId) => {
     setDashboardModules((prev) => {
       const updated = prev.map((m) => (m.id === id ? { ...m, enabled: !m.enabled } : m));
-      preferencesRepository.saveDashboardModules(updated);
+      preferences.saveDashboardModules(updated);
       const nextPreview = updated.find((m) => m.id === selectedPreviewModule.id);
       if (nextPreview) setSelectedPreviewModule(nextPreview);
       return updated;
@@ -61,7 +62,7 @@ export const LayoutSettingsTab: React.FC<LayoutSettingsTabProps> = ({
       const temp = updated[index];
       updated[index] = updated[targetIndex];
       updated[targetIndex] = temp;
-      preferencesRepository.saveDashboardModules(updated);
+      preferences.saveDashboardModules(updated);
       return updated;
     });
   };
@@ -70,7 +71,7 @@ export const LayoutSettingsTab: React.FC<LayoutSettingsTabProps> = ({
     setSelectedPreset(preset);
     const updated = applyDashboardPreset(preset, dashboardModules);
     setDashboardModules(updated);
-    preferencesRepository.saveDashboardModules(updated);
+    preferences.saveDashboardModules(updated);
     onNotify();
   };
 
