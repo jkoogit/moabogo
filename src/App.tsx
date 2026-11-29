@@ -194,8 +194,14 @@ export default function App() {
             >
               <Suspense
                 fallback={
-                  <div className="py-20 text-center text-xs font-semibold text-slate-400">
-                    화면을 불러오는 중입니다...
+                  <div className="w-full py-28 px-4 flex flex-col items-center justify-center space-y-4 bg-white/90 dark:bg-zinc-900/90 rounded-2xl shadow-sm border border-slate-200/80 dark:border-zinc-800 m-2 sm:m-4 animate-pulse">
+                    <div className="w-10 h-10 rounded-full border-3 border-indigo-600 border-t-transparent animate-spin" />
+                    <div className="text-xs font-bold text-slate-800 dark:text-zinc-100">
+                      모아보고 서비스 화면을 불러오는 중입니다...
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400 text-center max-w-xs leading-relaxed">
+                      최적화된 화면 모듈과 실시간 금융 데이터를 안전하게 로딩하고 있습니다.
+                    </p>
                   </div>
                 }
               >
