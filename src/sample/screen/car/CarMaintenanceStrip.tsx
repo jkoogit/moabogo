@@ -1,6 +1,6 @@
 import React from 'react';
 import { Shield, Wrench, Calendar, CheckCircle2, Clock } from 'lucide-react';
-import { ElmSld03 } from '../../elements/Tokens';
+import { ElmSld03 } from '../../../shared/ui';
 import { VehicleMaintenanceRule } from './types';
 import { calculateMaintenanceFsm } from './useMoaCar';
 

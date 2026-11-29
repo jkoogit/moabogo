@@ -8,7 +8,7 @@ import {
   TrendingUp,
   ChevronLeft,
 } from 'lucide-react';
-import { ElmTyp01, ElmStt01 } from '../elements/Tokens';
+import { ElmTyp01, ElmStt01 } from '../../shared/ui';
 import { useMoaGoalDetail } from './goal/useMoaGoalDetail';
 import { GoalStatusTab } from './goal/GoalStatusTab';
 import { GoalHistoryTab, GoalParticipantsTab } from './goal/GoalHistoryParticipantsTabs';

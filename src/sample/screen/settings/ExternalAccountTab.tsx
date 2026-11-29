@@ -11,7 +11,7 @@ import {
   Trash2,
   Copy,
 } from 'lucide-react';
-import { ElmInp01, ElmSel01, ElmTre02, TreeNodeItem } from '../../elements/Tokens';
+import { ElmInp01, ElmSel01, ElmTre02, TreeNodeItem } from '../../../shared/ui';
 import type {
   AccountServiceType,
   ExternalTransactionAccount,

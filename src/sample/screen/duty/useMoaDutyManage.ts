@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { CategoryTreeNode } from '../../elements/Tokens';
+import { CategoryTreeNode } from '../../../shared/ui';
 import type {
   DutyApprovalPolicy,
   DutyCategory,

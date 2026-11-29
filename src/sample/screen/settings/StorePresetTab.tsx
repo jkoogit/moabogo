@@ -11,7 +11,7 @@ import {
   ExternalLink,
   X,
 } from 'lucide-react';
-import { ElmSld03 } from '../../elements/Tokens';
+import { ElmSld03 } from '../../../shared/ui';
 import type {
   LadderGoalPreset,
   RoulettePreset,

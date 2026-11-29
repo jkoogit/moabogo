@@ -1,6 +1,6 @@
 import React from 'react';
 import { Check } from 'lucide-react';
-import { ElmBsh01 } from '../../elements/Tokens';
+import { ElmBsh01 } from '../../../shared/ui';
 import {
   MoaDuty,
   DutyRotationPolicy,

@@ -20,7 +20,7 @@ import {
   Tag,
   Trash2,
 } from 'lucide-react';
-import { ElmBsh01, ElmMkd01, ElmMkdViewer } from '../../elements/Tokens';
+import { ElmBsh01, ElmMkd01, ElmMkdViewer } from '../../../shared/ui';
 import {
   CalendarEventItem,
   DiaryEntry,

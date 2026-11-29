@@ -1,6 +1,6 @@
 import React from 'react';
 import { Coins, X, ShieldCheck, Share2, Users, Eye, Copy } from 'lucide-react';
-import { ElmInp01 } from '../../elements/Tokens';
+import { ElmInp01 } from '../../../shared/ui';
 import type { ExecutionRecord, GoalItem } from '../../../contracts';
 import { maskAccountNumber } from '../../../shared/lib/securityGuards';
 

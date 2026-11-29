@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ElmChk01, ElmMkd01 } from '../../elements/Tokens';
+import { ElmChk01, ElmMkd01 } from '../../../shared/ui';
 import {
   Plus,
   Trash2,

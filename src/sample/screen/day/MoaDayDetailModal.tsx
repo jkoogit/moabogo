@@ -24,7 +24,7 @@ import {
   Eye,
   ExternalLink,
 } from 'lucide-react';
-import { ElmMkdViewer } from '../../elements/Tokens';
+import { ElmMkdViewer } from '../../../shared/ui';
 import { CalendarEventItem, DiaryEntry, AttachedMediaItem } from './types';
 
 interface MoaDayDetailModalProps {

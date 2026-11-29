@@ -11,7 +11,7 @@ import {
   Eye,
   EyeOff,
 } from 'lucide-react';
-import { ElmSwt01 } from '../../elements/Tokens';
+import { ElmSwt01 } from '../../../shared/ui';
 import { Vehicle, VehicleFuelType, DuplicateExpenseCandidate } from '../car/types';
 import type {
   CarMaintenanceDefaultPreset,

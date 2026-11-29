@@ -11,7 +11,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { ThemeMode } from '../../../context/ThemeContext';
-import { ElmSld03 } from '../../elements/Tokens';
+import { ElmSld03 } from '../../../shared/ui';
 import type { CarPreferencesState, RoutineCategory } from '../../../contracts';
 import { useRepositories } from '../../../app/RepositoryContext';
 import { carRepository, preferencesRepository, routineRepository } from '../../../services';

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Target, CheckCircle, Camera, Check, MessageCircle } from 'lucide-react';
-import { ElmInp01, ElmPrf01, ElmRng01 } from '../../elements/Tokens';
+import { ElmInp01, ElmPrf01, ElmRng01 } from '../../../shared/ui';
 import type { GoalItem } from '../../../contracts';
 import { GoalMetricPlugin } from './plugins/pluginContract';
 

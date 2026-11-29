@@ -37,7 +37,7 @@ import {
   ElmMkdViewer,
   ElmSld03,
   ElmToast01,
-} from '../elements/Tokens';
+} from '../../shared/ui';
 import { useMoaDayCalendar } from './day/useMoaDayCalendar';
 import { MoaDayDisplaySettingsModal } from './day/MoaDayDisplaySettingsModal';
 import { MoaDayUnifiedCreateModal } from './day/MoaDayUnifiedCreateModal';

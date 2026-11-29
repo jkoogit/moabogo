@@ -1,6 +1,6 @@
 import React from 'react';
 import { Eye, RefreshCw, Sparkles, Upload, X } from 'lucide-react';
-import { ElmSld03 } from '../../elements/Tokens';
+import { ElmSld03 } from '../../../shared/ui';
 import { RECEIPT_OCR_PRESETS, ReceiptOcrPreset } from './quickEntryData';
 
 interface OcrStagePreviewCardProps {

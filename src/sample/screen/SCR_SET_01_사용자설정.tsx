@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Sparkles, ArrowUpRight } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
-import { ElmTyp01, ElmSld03 } from '../elements/Tokens';
+import { ElmTyp01, ElmSld03 } from '../../shared/ui';
 import { DuplicateExpenseReconcileModal } from './car/DuplicateExpenseReconcileModal';
 import { useRepositories } from '../../app/RepositoryContext';
 import { carRepository, governanceRepository, preferencesRepository } from '../../services';

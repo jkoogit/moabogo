@@ -1,6 +1,6 @@
 import React from 'react';
 import { ArrowDown, ArrowUp, BookOpen, RotateCcw, UserCheck } from 'lucide-react';
-import { ElmSwt01 } from '../../elements/Tokens';
+import { ElmSwt01 } from '../../../shared/ui';
 import type { CommonServicePreferences } from '../../../contracts';
 import { DEFAULT_EXPENSE_CATEGORY_ORDER } from '../../../shared/lib/preferencesDefaults';
 

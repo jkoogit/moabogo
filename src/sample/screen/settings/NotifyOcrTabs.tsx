@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Bell, ShieldCheck, KeyRound, Eye, EyeOff } from 'lucide-react';
-import { ElmInp01, ElmChk01 } from '../../elements/Tokens';
+import { ElmInp01, ElmChk01 } from '../../../shared/ui';
 import type { CommonServicePreferences, SystemNotificationMatrix } from '../../../contracts';
 
 /* ============================================================================

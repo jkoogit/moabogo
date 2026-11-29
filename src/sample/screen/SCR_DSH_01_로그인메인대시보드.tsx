@@ -9,12 +9,12 @@ import {
   ElmSld03,
   ElmFab01,
   ElmToast01,
-} from '../elements/Tokens';
+} from '../../shared/ui';
 import {
   CartoonStackedBookObject,
   getThicknessScale,
-} from '../../components/ledger/CartoonBookObject';
-import type { LedgerBook } from '../../components/ledger/types';
+} from '../../widgets/ledger/CartoonBookObject';
+import type { LedgerBook } from '../../widgets/ledger/types';
 import {
   Wallet,
   Sparkles,
@@ -56,7 +56,7 @@ import {
   CreditCard,
   Flame,
 } from 'lucide-react';
-import { NewLedgerModal } from '../../components/NewLedgerModal';
+import { LedgerNewLedgerModal } from '../../widgets/ledger/modals';
 import type {
   DashboardModuleId,
   DashboardPreset,
@@ -3521,7 +3521,7 @@ export const SCR_DSH_01_로그인메인대시보드: React.FC<{
       />
 
       {/* 9. 새 가계부 생성 모달 */}
-      <NewLedgerModal
+      <LedgerNewLedgerModal
         isOpen={isNewLedgerOpen}
         onClose={() => setIsNewLedgerOpen(false)}
         onCreated={(newLedger) => {

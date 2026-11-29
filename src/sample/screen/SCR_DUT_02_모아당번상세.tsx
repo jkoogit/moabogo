@@ -19,7 +19,7 @@ import {
   Unlock,
   Edit3,
 } from 'lucide-react';
-import { ElmTyp01, ElmSld03, ElmToast01 } from '../elements/Tokens';
+import { ElmTyp01, ElmSld03, ElmToast01 } from '../../shared/ui';
 import { formatKoreanCycleDays, getRotationPolicyLabel } from './duty/dutyUtils';
 import { useMoaDutyDetail } from './duty/useMoaDutyDetail';
 import { DutyExecutionTab } from './duty/DutyExecutionTab';

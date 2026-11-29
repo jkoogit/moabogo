@@ -26,7 +26,7 @@ import {
   ElmHlp01,
   ElmToast01,
   TreeNode,
-} from '../elements/Tokens';
+} from '../../shared/ui';
 import {
   Layers,
   Sliders,
@@ -381,7 +381,7 @@ export const SCR_SMP_01_공통컴포넌트쇼케이스: React.FC = () => {
       case 'ELM-PRF-01':
         return (
           <div className="flex items-center gap-3">
-            <ElmPrf01 name="구본영" size="md" hasEditBadge />
+            <ElmPrf01 name="모아 사용자" size="md" hasEditBadge />
             <ElmPrf01 name="김철수" size="md" />
             <ElmPrf01 name="이영희" size="md" />
             <ElmPrf01 name="박민수" size="md" />

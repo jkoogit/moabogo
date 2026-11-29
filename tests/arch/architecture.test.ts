@@ -38,7 +38,8 @@ describe('아키텍처 경계 불변식 가드 (WP-02 / WP-04)', () => {
   const serviceFiles = allFiles.filter((f) => f.includes(`${path.sep}services${path.sep}`));
   const dataFiles = allFiles.filter((f) => f.includes(`${path.sep}sample${path.sep}data${path.sep}`));
   const screenFiles = allFiles.filter((f) => f.includes(`${path.sep}sample${path.sep}screen${path.sep}`));
-  const componentFiles = allFiles.filter((f) => f.includes(`${path.sep}components${path.sep}`));
+  const componentFiles = allFiles.filter((f) => f.includes(`${path.sep}widgets${path.sep}`));
+  const sharedUiFiles = allFiles.filter((f) => f.includes(`${path.sep}shared${path.sep}ui${path.sep}`));
   const scrRootFiles = allFiles.filter((f) => /SCR_[A-Z0-9_]+\.tsx$/.test(path.basename(f)));
 
   it('src/services/** 는 src/sample/** 를 직접 import 하지 않는다 (0건)', () => {
@@ -110,7 +111,7 @@ describe('아키텍처 경계 불변식 가드 (WP-02 / WP-04)', () => {
       const rel = path.relative(SRC_ROOT, f).replace(/\\/g, '/');
       return (
         rel.startsWith('sample/screen/') ||
-        rel.startsWith('components/') ||
+        rel.startsWith('widgets/') ||
         rel.startsWith('services/') ||
         rel.startsWith('shared/') ||
         rel.startsWith('hooks/')
@@ -130,5 +131,43 @@ describe('아키텍처 경계 불변식 가드 (WP-02 / WP-04)', () => {
     assert.equal(content.includes('host_decoy_01@example.invalid'), false);
     assert.equal(content.includes('q-seed-1'), false);
     assert.equal(content.includes('가명_호스트01'), false);
+  });
+
+  it('WP-04 가드: src/shared/ui/** 는 sample/·services/·widgets/·adapters/ 를 역참조하지 않는다 (0건)', () => {
+    const violations = collectImports(sharedUiFiles).filter((imp) =>
+      ['sample/', 'services/', 'widgets/', 'adapters/'].some((forbidden) => imp.target.includes(forbidden))
+    );
+    assert.deepEqual(violations, []);
+  });
+
+  it('WP-04 가드: src/widgets/** 는 src/sample/** 를 직접 import 하지 않는다 (0건)', () => {
+    const violations = collectImports(componentFiles).filter((imp) => imp.target.includes('sample/'));
+    assert.deepEqual(violations, []);
+  });
+
+  it('WP-04 가드: ui-tokens-metadata.json 과 src/shared/ui/index.ts 는 31종 토큰 1:1 정합을 유지한다', () => {
+    const metaPath = path.join(SRC_ROOT, 'shared', 'config', 'ui-tokens-metadata.json');
+    const metaList = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as Array<{ id: string; componentName: string }>;
+    const uiIndexContent = fs.readFileSync(path.join(SRC_ROOT, 'shared', 'ui', 'index.ts'), 'utf8');
+    assert.equal(metaList.length, 31);
+    for (const item of metaList) {
+      assert.ok(
+        item.componentName && uiIndexContent.includes(item.componentName),
+        `ui-tokens-metadata(${item.id} -> ${item.componentName}) 가 src/shared/ui/index.ts 에서 누락됨`
+      );
+    }
+  });
+
+  it('WP-04 가드: shared/ui 및 widgets 전 파일은 500줄 이하·한글 JSDoc·제로 any·제로 PII 를 준수한다', () => {
+    const targetFiles = [...sharedUiFiles, ...componentFiles];
+    assert.ok(targetFiles.length > 0);
+    for (const file of targetFiles) {
+      const content = fs.readFileSync(file, 'utf8');
+      const lineCount = content.split('\n').length;
+      assert.ok(lineCount <= 500, `${path.relative(SRC_ROOT, file)}: ${lineCount}줄 > 500줄`);
+      assert.ok(content.includes('/**'), `${path.relative(SRC_ROOT, file)}: /** JSDoc 누락`);
+      assert.equal(/:\s*any\b|\bas\s+any\b|<any>/.test(content), false, `${path.relative(SRC_ROOT, file)}: 명시적 any 잔존`);
+      assert.equal(content.includes('구본영'), false, `${path.relative(SRC_ROOT, file)}: 실명 PII 잔존`);
+    }
   });
 });

@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useTheme } from '../../context/ThemeContext';
-import { ElmRng01, ElmSld03, ElmToast01 } from '../elements/Tokens';
+import { ElmRng01, ElmSld03, ElmToast01 } from '../../shared/ui';
 import {
   Gamepad2,
   Wallet,
@@ -21,15 +21,15 @@ import {
   LadderGameZone,
   LadderGoal,
   generateDefaultLadderGoals,
-} from '../../components/game';
-import { LadderResultModal } from '../../components/game/ladder/LadderModals';
+} from '../../widgets/game';
+import { LadderResultModal } from '../../widgets/game/ladder/LadderModals';
 import {
   formatLadderResultText,
   formatStoreOrderText,
   getStoreMenuEmoji,
-} from '../../components/game/ladder/ladderEngine';
-import { LadderResultMap } from '../../components/game/ladder/types';
-import { formatRouletteResultText } from '../../components/game/roulette/rouletteEngine';
+} from '../../widgets/game/ladder/ladderEngine';
+import { LadderResultMap } from '../../widgets/game/ladder/types';
+import { formatRouletteResultText } from '../../widgets/game/roulette/rouletteEngine';
 import type { StorePreset } from '../../contracts';
 import { useRepositories } from '../../app/RepositoryContext';
 import { gamePresetRepository, offlineRepository } from '../../services';

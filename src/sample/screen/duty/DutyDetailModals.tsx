@@ -1,6 +1,6 @@
 import React from 'react';
 import { Check, Download, Copy, Sparkles, ShieldCheck } from 'lucide-react';
-import { ElmBsh01, ElmInp01, ElmTxt01 } from '../../elements/Tokens';
+import { ElmBsh01, ElmInp01, ElmTxt01 } from '../../../shared/ui';
 import { MoaDuty, DutyComprehensiveReport } from '../../../types';
 
 interface DutyDetailModalsProps {

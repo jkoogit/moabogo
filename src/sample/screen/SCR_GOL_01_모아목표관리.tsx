@@ -4,7 +4,7 @@ import {
   ElmStt01,
   ElmCmb01,
   ElmFlt01,
-} from '../elements/Tokens';
+} from '../../shared/ui';
 import type {
   GoalCategory,
   GoalItem,

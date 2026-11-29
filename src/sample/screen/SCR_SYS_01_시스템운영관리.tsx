@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ElmTyp01, ElmSld03 } from '../elements/Tokens';
+import { ElmTyp01, ElmSld03 } from '../../shared/ui';
 import {
   Server,
   AlertTriangle,

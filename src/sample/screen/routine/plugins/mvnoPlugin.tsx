@@ -26,13 +26,13 @@ import {
   FileCheck2,
   Calendar,
 } from 'lucide-react';
-import { ElmInp01, ElmSel01 } from '../../../elements/Tokens';
+import { ElmInp01, ElmSel01 } from '../../../../shared/ui';
 import {
   OcrConfirmBadge,
   OcrFieldShell,
   RoutineAttachmentDropBar,
   RoutineUploadedFile,
-} from '../../../shared/routineOcrFields';
+} from '../../../../shared/lib/routineOcrFields';
 import {
   MvnoRoutine,
   MvnoRoundLineEntry,

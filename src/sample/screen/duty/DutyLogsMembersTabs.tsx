@@ -1,6 +1,6 @@
 import React from 'react';
 import { Users, CheckCircle2, UserPlus, UserMinus } from 'lucide-react';
-import { ElmHlp01 } from '../../elements/Tokens';
+import { ElmHlp01 } from '../../../shared/ui';
 import { MoaDuty, DutyExecutionLog } from '../../../types';
 
 interface DutyLogsTabProps {

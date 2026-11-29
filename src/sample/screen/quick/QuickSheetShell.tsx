@@ -1,7 +1,7 @@
 import React from 'react';
 import { X } from 'lucide-react';
 import { useTheme } from '../../../context/ThemeContext';
-import { ElmBsh01 } from '../../elements/Tokens';
+import { ElmBsh01 } from '../../../shared/ui';
 
 interface QuickSheetShellProps {
   /** 'sheet'이면 ElmBsh01 고정 3분할 바텀시트, 'standalone'이면 독립 화면 3분할 카드 */

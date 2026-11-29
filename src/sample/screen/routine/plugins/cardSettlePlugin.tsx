@@ -16,7 +16,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { ElmInp01 } from '../../../elements/Tokens';
+import { ElmInp01 } from '../../../../shared/ui';
 import {
   maskAccountNumber,
   buildSafeTossTransferUrl,
@@ -27,7 +27,7 @@ import {
   RoutineAttachmentDropBar,
   OcrFieldReviewMap,
   RoutineUploadedFile,
-} from '../../../shared/routineOcrFields';
+} from '../../../../shared/lib/routineOcrFields';
 import {
   CardSettlementRoutine,
   CardStatementItem,
