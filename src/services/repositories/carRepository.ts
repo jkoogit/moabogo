@@ -11,7 +11,7 @@ import type {
   VehicleLog,
   VehicleMaintenanceRule,
 } from '../../contracts';
-import type { ICarLocalAdapter } from '../ports';
+import type { ICarLocalAdapter, ICarRepository } from '../ports';
 import type { RepositoryContext } from './repositoryContract';
 
 let activeCarPort: ICarLocalAdapter | null = null;
@@ -27,7 +27,7 @@ function canUseLocalCarPort(ctx?: RepositoryContext): boolean {
   return true;
 }
 
-export const carRepository = {
+export const carRepository: ICarRepository = {
   listVehicleLogs(ctx?: RepositoryContext): VehicleLog[] {
     if (!canUseLocalCarPort(ctx)) return [];
     return activeCarPort!.listVehicleLogs();

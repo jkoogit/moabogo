@@ -11,7 +11,7 @@ import type {
   MoaDuty,
   SubstituteSettlementItem,
 } from '../../contracts';
-import type { IDutyLocalAdapter } from '../ports';
+import type { IDutyLocalAdapter, IDutyRepository } from '../ports';
 import type { RepositoryContext } from './repositoryContract';
 
 let activeDutyPort: IDutyLocalAdapter | null = null;
@@ -27,7 +27,7 @@ function canUseLocalDutyPort(ctx?: RepositoryContext): boolean {
   return true;
 }
 
-export const dutyRepository = {
+export const dutyRepository: IDutyRepository = {
   listDuties(ctx?: RepositoryContext): MoaDuty[] {
     if (!canUseLocalDutyPort(ctx)) return [];
     return activeDutyPort!.listDuties();

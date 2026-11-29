@@ -4,7 +4,6 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import {
-  createCompatibleMoaDuty,
   type Ledger,
   type MoaAllowance,
   type MoaDuty,
@@ -13,7 +12,8 @@ import {
   type StandaloneEvent,
   type Transaction,
   type User,
-} from './src/contracts';
+} from './src/contracts/index';
+import { createCompatibleMoaDuty } from './src/shared/lib/dutyCalculations';
 import {
   cloneDecoySeedState,
   createReadOnlyDecoySnapshot,

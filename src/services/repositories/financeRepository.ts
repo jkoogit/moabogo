@@ -3,93 +3,32 @@
 // 정산·게임(Events), OCR 2단계 파이프라인, 사용자 OCR 키, 당번/용돈/빌림 Repository
 // ============================================================================
 
-import type {
-  LedgerBindingOption,
-  OcrEngineType,
-  OcrLineItem,
-  OcrTaskStatus,
-  StandaloneEvent,
-  StandaloneEventType,
-} from '../../contracts';
+import type { StandaloneEvent } from '../../contracts';
 import { apiClient } from '../apiClient';
+import type {
+  IFinanceRepository,
+  OcrResultDto,
+  OcrTaskDto,
+  OcrUploadInput,
+  OcrUploadResponseDto,
+  SettleEventInput,
+  SettleEventParticipantInput,
+  StandaloneEventDto,
+  StandaloneEventParticipantDto,
+} from '../ports';
 import { RepositoryContext } from './repositoryContract';
 
-/** [정산 이벤트 참여자 입력 DTO] */
-export interface SettleEventParticipantInput {
-  name: string;
-  isGuest: boolean;
-  userId?: string;
-}
-
-/** [정산 이벤트 생성 입력 DTO] */
-export interface SettleEventInput {
-  eventType: StandaloneEventType;
-  eventTitle: string;
-  totalAmount: number;
-  participants: SettleEventParticipantInput[];
-  bindingOption: LedgerBindingOption;
-}
-
-/** [독립 이벤트 참여자 camelCase DTO] */
-export interface StandaloneEventParticipantDto {
-  participantId: string;
-  userId?: string;
-  name: string;
-  isGuest: boolean;
-  amountDue: number;
-  isSettled: boolean;
-  isMapped: boolean;
-}
-
-/** [독립 이벤트 camelCase DTO] */
-export interface StandaloneEventDto {
-  eventId: string;
-  createdBy: string;
-  eventType: StandaloneEventType;
-  eventTitle: string;
-  totalAmount: number;
-  bindingOption: LedgerBindingOption;
-  hasGuests: boolean;
-  createdAt: string;
-  participants: StandaloneEventParticipantDto[];
-}
-
-/** [OCR 업로드 입력 DTO] */
-export interface OcrUploadInput {
-  imageName: string;
-  imageBase64?: string;
-  userOcrKey?: string;
-}
-
-/** [OCR 업로드 응답 DTO] */
-export interface OcrUploadResponseDto {
-  taskId: string;
-  status: string;
-  message?: string;
-}
-
-/** [OCR 추출 결과 camelCase DTO] */
-export interface OcrResultDto {
-  merchantName: string;
-  amount: number;
-  transactionDate: string;
-  items?: OcrLineItem[];
-  isValidated: boolean;
-  flaggedFields: string[];
-  engineUsed: OcrEngineType;
-}
-
-/** [OCR 작업 camelCase DTO] */
-export interface OcrTaskDto {
-  taskId: string;
-  userId: string;
-  imageHash: string;
-  status: OcrTaskStatus;
-  ocrResult?: OcrResultDto;
-  retryCount: number;
-  createdAt: string;
-  updatedAt: string;
-}
+export type {
+  IFinanceRepository,
+  OcrResultDto,
+  OcrTaskDto,
+  OcrUploadInput,
+  OcrUploadResponseDto,
+  SettleEventInput,
+  SettleEventParticipantInput,
+  StandaloneEventDto,
+  StandaloneEventParticipantDto,
+};
 
 /** [계약 변환 어댑터] camelCase DTO -> snake_case 공유 계약(StandaloneEvent) */
 
@@ -115,7 +54,7 @@ export function toLegacyStandaloneEvent(dto: StandaloneEventDto): StandaloneEven
   };
 }
 
-export const financeRepository = {
+export const financeRepository: IFinanceRepository = {
   async listEvents(ctx?: RepositoryContext): Promise<StandaloneEventDto[]> {
     return apiClient.get<StandaloneEventDto[]>('/api/v1/events', { signal: ctx?.signal });
   },

@@ -5,7 +5,7 @@
 // ============================================================================
 
 import type { GoalItem } from '../../contracts';
-import type { IGoalLocalAdapter } from '../ports';
+import type { IGoalLocalAdapter, IGoalRepository } from '../ports';
 import type { RepositoryContext } from './repositoryContract';
 
 let activeGoalPort: IGoalLocalAdapter | null = null;
@@ -21,7 +21,7 @@ function canUseLocalGoalPort(ctx?: RepositoryContext): boolean {
   return true;
 }
 
-export const goalRepository = {
+export const goalRepository: IGoalRepository = {
   listGoals(ctx?: RepositoryContext): GoalItem[] {
     if (!canUseLocalGoalPort(ctx)) return [];
     return activeGoalPort!.listGoals();

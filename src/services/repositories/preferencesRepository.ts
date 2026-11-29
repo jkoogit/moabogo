@@ -32,7 +32,7 @@ import {
   OFFLINE_PREFS_UPDATED_EVENT,
   ROUTINE_EXTENDED_UPDATED_EVENT,
 } from '../../shared/lib/preferencesDefaults';
-import type { IPreferencesPort, PreferenceUpdateChannel } from '../ports';
+import type { IPreferencesPort, IPreferencesRepository, PreferenceUpdateChannel } from '../ports';
 
 const CHANNEL_EVENT_MAP: Record<PreferenceUpdateChannel, string> = {
   CAR: CAR_PREFS_UPDATED_EVENT,
@@ -184,7 +184,7 @@ export function configurePreferencesPort(port: IPreferencesPort): void {
   activePreferencesPort = port;
 }
 
-export const preferencesRepository = {
+export const preferencesRepository: IPreferencesRepository = {
   getCarPreferences: (): CarPreferencesState => activePreferencesPort.getCarPreferences(),
   saveCarPreferences: (next: CarPreferencesState): void =>
     activePreferencesPort.saveCarPreferences(next),

@@ -29,7 +29,10 @@ import { toCamelCase, toSnakeCase } from '../../src/services/caseTransform';
 import {
   calculateNextAssignee,
   calculateSubstituteNetting,
+  createCompatibleMoaDuty,
 } from '../../src/shared/lib/dutyCalculations';
+import type { ILedgerRepository, LedgerDto, TransactionDto } from '../../src/services/ports';
+import { ledgerRepository } from '../../src/services';
 
 describe('서비스 검증: 3단계 도메인 서비스 · LWW 동기화 · 자산이동 브릿지', () => {
   // --------------------------------------------------------------------------
@@ -354,6 +357,67 @@ describe('서비스 검증: 3단계 도메인 서비스 · LWW 동기화 · 자�
       assert.equal(pair.netted_amount, 10000);
       assert.equal(pair.gross_amount, 20000);
       assert.equal(pair.is_cleared, false);
+    });
+
+    it('createCompatibleMoaDuty 계약 정규화 서비스는 단일 status를 직교 3상태머신으로 무손실 변환하고 게스트/참여자를 자동 구성한다', () => {
+      // 1) COMPLETED + 승인 필요(ADMIN_APPROVAL) 케이스
+      const duty1 = createCompatibleMoaDuty({
+        duty_id: 'duty-comp-01',
+        ledger_id: 'led-01',
+        duty_title: '거실 분리수거',
+        assigned_name: '홍길동',
+        is_guest: false,
+        approval_required: true,
+        status: 'COMPLETED',
+      });
+      assert.equal(duty1.progress_status, 'COMPLETED');
+      assert.equal(duty1.evaluation_status, 'MANUAL_CONFIRMED');
+      assert.equal(duty1.settlement_status, 'UNSETTLED');
+      assert.equal(duty1.approval_policy, 'ADMIN_APPROVAL');
+      assert.equal(duty1.participants.length, 1);
+      assert.equal(duty1.participants[0].name, '홍길동');
+      assert.equal(duty1.participants[0].role, 'ASSIGNEE');
+      assert.equal(duty1.participants[0].is_guest, false);
+
+      // 2) ASSIGNED + 자동 승인(NO_APPROVAL) 게스트 케이스
+      const duty2 = createCompatibleMoaDuty({
+        duty_id: 'duty-comp-02',
+        ledger_id: 'led-02',
+        duty_title: '반려견 산책',
+        assigned_name: '게스트친구',
+        is_guest: true,
+        approval_required: false,
+        status: 'ASSIGNED',
+      });
+      assert.equal(duty2.progress_status, 'ASSIGNED');
+      assert.equal(duty2.evaluation_status, 'UNVERIFIED');
+      assert.equal(duty2.settlement_status, 'UNSETTLED');
+      assert.equal(duty2.approval_policy, 'NO_APPROVAL');
+      assert.equal(duty2.is_guest, true);
+      assert.equal(duty2.participants[0].is_guest, true);
+    });
+  });
+
+  // --------------------------------------------------------------------------
+  // 5. 도메인 Repository 추상 포트 인터페이스 완전성 검증 (WP-06 / FND-03-01 / FND-03-02)
+  // --------------------------------------------------------------------------
+  describe('도메인 Repository 추상 포트 인터페이스 완전성 (WP-06)', () => {
+    it('ILedgerRepository 추상 계약은 unknown 대신 강력한 LedgerDto/TransactionDto 타입을 보장한다', async () => {
+      // ILedgerRepository 인터페이스에 할당 가능 여부 컴파일/런타임 검증
+      const repo: ILedgerRepository = ledgerRepository;
+      assert.ok(repo);
+      assert.equal(typeof repo.listLedgers, 'function');
+      assert.equal(typeof repo.createLedger, 'function');
+      assert.equal(typeof repo.listTransactions, 'function');
+      assert.equal(typeof repo.createTransaction, 'function');
+      assert.equal(typeof repo.deleteTransaction, 'function');
+
+      // 오프라인 컨텍스트 호출 시 빈 배열 정상 반환 검증
+      const ledgers: LedgerDto[] = await repo.listLedgers({ isOffline: true });
+      assert.deepEqual(ledgers, []);
+
+      const transactions: TransactionDto[] = await repo.listTransactions('led-1', { isOffline: true });
+      assert.deepEqual(transactions, []);
     });
   });
 });

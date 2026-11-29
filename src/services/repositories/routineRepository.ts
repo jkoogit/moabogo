@@ -5,7 +5,7 @@
 // ============================================================================
 
 import type { RoutineItem } from '../../contracts';
-import type { IRoutineLocalAdapter } from '../ports';
+import type { IRoutineLocalAdapter, IRoutineRepository } from '../ports';
 import type { RepositoryContext } from './repositoryContract';
 
 let activeRoutinePort: IRoutineLocalAdapter | null = null;
@@ -15,7 +15,7 @@ export function configureRoutinePort(port: IRoutineLocalAdapter | null): void {
   activeRoutinePort = port;
 }
 
-export const routineRepository = {
+export const routineRepository: IRoutineRepository = {
   listRoutines(ctx?: RepositoryContext): RoutineItem[] {
     if (!activeRoutinePort || ctx?.mode === 'API_ONLY' || ctx?.isOffline) return [];
     return activeRoutinePort.listRoutines();
