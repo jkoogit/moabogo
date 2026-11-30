@@ -298,6 +298,7 @@ $$\text{순수 가계 수입} = \sum \text{amount} \quad (\text{WHERE } \text{tr
 | 2026-10-13 | 0008 | TASK-LED-ACT-02 | AI Studio Agent | 전역 원자 지출 SSOT, N개 멀티 증빙 체인, 미아데이터 TTL/GC, 운영비 0원 온디맨드 스토리지 정책 명세 반영 | models/gemini-3.8-flash | AI Studio | docs/01.프로젝트/01-prd-spec.md |
 | 2026-10-13 | 0009 | TASK-LED-SCR-01 | AI Studio Agent | SCR-LED-01 통합 가계부 종합관리 화면명 개편, 4대 덱 탭(지출/명세/수입/분석), 단일지출 3단 상세뷰 및 단방향 원장 분리 반영 | models/gemini-3.8-flash | AI Studio | docs/01.프로젝트/01-prd-spec.md |
 | 2026-10-14 | 0009 | TASK-LED-SCR-02 | AI Studio Agent | SCR-LED-01 장부작성(수입/지출)·분석(현황/보고서) 2대 축 재편 및 서류철 인덱스 1초 슬라이드 배너, 핸들 펼쳐보기, 보고서 재수집 이력관리 구현 | models/gemini-3.8-flash | AI Studio | docs/01.프로젝트/01-prd-spec.md |
+| 2026-11-30 | 0066 | DOCS-MODERN | MoaBogo Agent | 7대 라이프도메인 및 FSD/DI 아키텍처 정합성 전면 현행화 | models/gemini-3.5-flash-lite | AI Studio | docs/01.프로젝트/01-prd-spec.md |
 
 
 
