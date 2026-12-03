@@ -1,15 +1,15 @@
 // ============================================================================
 // src/contracts/event.ts
-// 독립 정산·게임 이벤트(StandaloneEvent) 공유 계약 (SSOT)
+// 모아게임(독립 정산·게임 이벤트, StandaloneEvent) 공유 계약 (SSOT)
 // ============================================================================
 
-/** [독립 이벤트 유형] 1/N 정산 · 사다리타기 · 태그 모임 구분 */
+/** [모아게임(독립 이벤트) 유형] 1/N 정산 · 사다리타기 · 태그 모임 구분 */
 export type StandaloneEventType = 'SETTLEMENT_1_N' | 'LADDER' | 'TAG';
 
 /** [가계부 연동 옵션] 정산 완료 후 가계부 귀속 방식 */
 export type LedgerBindingOption = 'ASK_AFTER' | 'AUTO_LINK' | 'SKIP';
 
-/** [독립 이벤트 참여자] 정산/게임 이벤트 참여자(회원 또는 게스트) */
+/** [모아게임(독립 이벤트) 참여자] 정산/게임 이벤트 참여자(회원 또는 게스트) */
 export interface StandaloneEventParticipant {
   /** [참여자 식별자] 이벤트 내 참여자 고유 ID */
   participant_id: string;

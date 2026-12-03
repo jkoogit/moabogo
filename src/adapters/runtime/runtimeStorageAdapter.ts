@@ -12,18 +12,39 @@ import type {
   DisplaySettings,
   ExternalAccountTreeNode,
   ExternalTransactionAccount,
+  LadderGoalPreset,
+  ManagedUser,
+  MasterDetailCode,
+  MenuItem,
   OfflineAuthProvider,
   OfflineAuthSession,
   OfflineQueueItem,
   OfflineSyncPreferences,
+  RoleGroupItem,
+  RoulettePreset,
   RoutineExtendedPreferences,
+  ScreenItem,
+  StorePreset,
+  SystemAuthSecurityConfig,
+  SystemFinancialCompliance,
+  SystemNoticeItem,
+  SystemNotificationMatrix,
+  SystemRetentionPolicy,
+  TermsDocument,
   UserBankAccount,
+  UserLadderPreset,
+  UserRoulettePreset,
+  UserStorePreference,
 } from '../../contracts';
 import {
+  configureGamePresetPort,
+  configureGovernancePort,
   configureOfflineRepositoryPorts,
   configurePreferencesPort,
   configureSyncEnginePorts,
   registerSessionTokenProvider,
+  type IGamePresetPort,
+  type IGovernancePort,
   type IOfflineQueueStorage,
   type IOfflineSessionStorage,
   type IOfflineSyncPreferencesProvider,
@@ -33,9 +54,15 @@ import {
 } from '../../services';
 import {
   DEFAULT_AUTH_SECURITY_CONFIG,
+  DEFAULT_FINANCIAL_COMPLIANCE,
   DEFAULT_NOTIFICATION_MATRIX,
   DEFAULT_RETENTION_POLICY,
 } from '../../shared/lib/governanceDefaults';
+import {
+  PUBLIC_DEFAULT_LADDER_PRESETS,
+  PUBLIC_DEFAULT_ROULETTE_PRESETS,
+  PUBLIC_DEFAULT_STORE_CATALOG,
+} from '../../shared/lib/gameStoreCatalog';
 import {
   CAR_PREFS_UPDATED_EVENT,
   COMMON_PREFS_UPDATED_EVENT,
@@ -771,6 +798,165 @@ export const runtimeOfflineSyncPreferencesProvider: IOfflineSyncPreferencesProvi
     runtimePreferencesPort.subscribePreferencesUpdated('OFFLINE', listener),
 };
 
+const GAME_KEYS = {
+  SYSTEM_STORES: 'moabogo_system_stores_pool',
+  USER_STORES: 'moabogo_user_stores_v1',
+  USER_CUSTOM_STORES: 'moabogo_user_custom_stores_v1',
+  USER_LADDER_PRESETS: 'moabogo_user_personal_ladder_presets_v1',
+  USER_ROULETTE_PRESETS: 'moabogo_user_personal_roulette_presets_v1',
+} as const;
+
+export const runtimeGamePresetPort: IGamePresetPort = {
+  getSystemStorePool: () => {
+    const stored = readJson<StorePreset[]>(GAME_KEYS.SYSTEM_STORES, []);
+    if (Array.isArray(stored) && stored.length > 0) {
+      return stored;
+    }
+    return PUBLIC_DEFAULT_STORE_CATALOG;
+  },
+  getUserStorePreference: () =>
+    readJson<UserStorePreference>(GAME_KEYS.USER_STORES, {
+      selectedStoreId: 'sys_store_pluscafe_45f',
+      myStoreIds: ['sys_store_pluscafe_45f', 'sys_store_yeouido_jinjin'],
+    }),
+  saveUserStorePreference: (pref) => {
+    writeJson(GAME_KEYS.USER_STORES, pref);
+  },
+  getUserCustomStores: () => readJson<StorePreset[]>(GAME_KEYS.USER_CUSTOM_STORES, []),
+  saveUserCustomStores: (stores) => {
+    writeJson(GAME_KEYS.USER_CUSTOM_STORES, stores);
+  },
+  getAllAvailableStorePool: () => [
+    ...runtimeGamePresetPort.getSystemStorePool(),
+    ...runtimeGamePresetPort.getUserCustomStores(),
+  ],
+  getUserPersonalLadderPresets: () =>
+    readJson<UserLadderPreset[]>(GAME_KEYS.USER_LADDER_PRESETS, []),
+  saveUserPersonalLadderPresets: (presets) => {
+    writeJson(GAME_KEYS.USER_LADDER_PRESETS, presets);
+  },
+  getUserPersonalRoulettePresets: () =>
+    readJson<UserRoulettePreset[]>(GAME_KEYS.USER_ROULETTE_PRESETS, []),
+  saveUserPersonalRoulettePresets: (presets) => {
+    writeJson(GAME_KEYS.USER_ROULETTE_PRESETS, presets);
+  },
+  copySystemLadderPresetsToUser: (systemPresets: LadderGoalPreset[], targetSystemIds: string[]) => {
+    const current = runtimeGamePresetPort.getUserPersonalLadderPresets();
+    const now = new Date().toISOString().slice(0, 10);
+    const additions: UserLadderPreset[] = systemPresets
+      .filter((p) => targetSystemIds.includes(p.id))
+      .map((p) => ({
+        ...p,
+        id: `user_ladder_${p.id}_${Date.now()}`,
+        isCustomCreated: false,
+        importedFromSystemId: p.id,
+        createdAt: now,
+      }));
+    const next = [...additions, ...current];
+    runtimeGamePresetPort.saveUserPersonalLadderPresets(next);
+    return next;
+  },
+  copySystemRoulettePresetsToUser: (systemPresets: RoulettePreset[], targetSystemIds: string[]) => {
+    const current = runtimeGamePresetPort.getUserPersonalRoulettePresets();
+    const now = new Date().toISOString().slice(0, 10);
+    const additions: UserRoulettePreset[] = systemPresets
+      .filter((p) => targetSystemIds.includes(p.id))
+      .map((p) => ({
+        ...p,
+        id: `user_roulette_${p.id}_${Date.now()}`,
+        isCustomCreated: false,
+        importedFromSystemId: p.id,
+        createdAt: now,
+      }));
+    const next = [...additions, ...current];
+    runtimeGamePresetPort.saveUserPersonalRoulettePresets(next);
+    return next;
+  },
+};
+
+const GOV_KEYS = {
+  AUTH_SECURITY: 'moabogo_gov_auth_security_v1',
+  NOTIFICATION_MATRIX: 'moabogo_gov_notification_matrix_v1',
+  RETENTION_POLICY: 'moabogo_gov_retention_policy_v1',
+  FINANCIAL_COMPLIANCE: 'moabogo_gov_financial_compliance_v1',
+  MANAGED_MENUS: 'moabogo_gov_managed_menus_v1',
+  MANAGED_SCREENS: 'moabogo_gov_managed_screens_v1',
+  MANAGED_ROLES: 'moabogo_gov_managed_roles_v1',
+  MANAGED_TERMS: 'moabogo_gov_managed_terms_v1',
+  MASTER_DETAIL_CODES: 'moabogo_gov_master_detail_codes_v1',
+  LADDER_PRESETS: 'moabogo_system_ladder_presets_pool',
+  ROULETTE_PRESETS: 'moabogo_system_roulette_presets_pool',
+} as const;
+
+export const runtimeGovernancePort: IGovernancePort = {
+  getAuthSecurityConfig: () =>
+    readJson<SystemAuthSecurityConfig>(GOV_KEYS.AUTH_SECURITY, { ...DEFAULT_AUTH_SECURITY_CONFIG }),
+  saveAuthSecurityConfig: (config) => {
+    writeJson(GOV_KEYS.AUTH_SECURITY, config);
+  },
+  getNotificationMatrix: () =>
+    readJson<SystemNotificationMatrix>(GOV_KEYS.NOTIFICATION_MATRIX, {
+      ...DEFAULT_NOTIFICATION_MATRIX,
+    }),
+  saveNotificationMatrix: (matrix) => {
+    writeJson(GOV_KEYS.NOTIFICATION_MATRIX, matrix);
+  },
+  getRetentionPolicy: () =>
+    readJson<SystemRetentionPolicy>(GOV_KEYS.RETENTION_POLICY, { ...DEFAULT_RETENTION_POLICY }),
+  saveRetentionPolicy: (policy) => {
+    writeJson(GOV_KEYS.RETENTION_POLICY, policy);
+  },
+  getFinancialCompliance: () =>
+    readJson<SystemFinancialCompliance>(GOV_KEYS.FINANCIAL_COMPLIANCE, {
+      ...DEFAULT_FINANCIAL_COMPLIANCE,
+    }),
+  saveFinancialCompliance: (config) => {
+    writeJson(GOV_KEYS.FINANCIAL_COMPLIANCE, config);
+  },
+  listManagedMenus: () => readJson<MenuItem[]>(GOV_KEYS.MANAGED_MENUS, []),
+  saveManagedMenus: (menus) => {
+    writeJson(GOV_KEYS.MANAGED_MENUS, menus);
+  },
+  listManagedScreens: () => readJson<ScreenItem[]>(GOV_KEYS.MANAGED_SCREENS, []),
+  saveManagedScreens: (screens) => {
+    writeJson(GOV_KEYS.MANAGED_SCREENS, screens);
+  },
+  listManagedRoles: () => readJson<RoleGroupItem[]>(GOV_KEYS.MANAGED_ROLES, []),
+  saveManagedRoles: (roles) => {
+    writeJson(GOV_KEYS.MANAGED_ROLES, roles);
+  },
+  listManagedUsers: () => [],
+  saveManagedUsers: () => {},
+  listManagedTerms: () => readJson<TermsDocument[]>(GOV_KEYS.MANAGED_TERMS, []),
+  saveManagedTerms: (terms) => {
+    writeJson(GOV_KEYS.MANAGED_TERMS, terms);
+  },
+  listMasterDetailCodes: () => readJson<MasterDetailCode[]>(GOV_KEYS.MASTER_DETAIL_CODES, []),
+  saveMasterDetailCodes: (codes) => {
+    writeJson(GOV_KEYS.MASTER_DETAIL_CODES, codes);
+  },
+  getSystemStorePool: () => runtimeGamePresetPort.getSystemStorePool(),
+  saveSystemStorePool: (stores) => {
+    writeJson(GAME_KEYS.SYSTEM_STORES, stores);
+  },
+  listSystemLadderPresets: () => {
+    const stored = readJson<LadderGoalPreset[]>(GOV_KEYS.LADDER_PRESETS, []);
+    return Array.isArray(stored) && stored.length > 0 ? stored : PUBLIC_DEFAULT_LADDER_PRESETS;
+  },
+  saveSystemLadderPresets: (presets) => {
+    writeJson(GOV_KEYS.LADDER_PRESETS, presets);
+  },
+  listSystemRoulettePresets: () => {
+    const stored = readJson<RoulettePreset[]>(GOV_KEYS.ROULETTE_PRESETS, []);
+    return Array.isArray(stored) && stored.length > 0 ? stored : PUBLIC_DEFAULT_ROULETTE_PRESETS;
+  },
+  saveSystemRoulettePresets: (presets) => {
+    writeJson(GOV_KEYS.ROULETTE_PRESETS, presets);
+  },
+  listSystemNotices: () => [],
+  saveSystemNotices: () => {},
+};
+
 /**
  * 프로덕션 및 API_ONLY 전용 순수 런타임 저장소 어댑터를 services DI 포트에 등록
  */
@@ -785,4 +971,6 @@ export function registerRuntimeAdapters(): void {
     sessionStorage: runtimeOfflineSessionStorage,
   });
   configurePreferencesPort(runtimePreferencesPort);
+  configureGamePresetPort(runtimeGamePresetPort);
+  configureGovernancePort(runtimeGovernancePort);
 }

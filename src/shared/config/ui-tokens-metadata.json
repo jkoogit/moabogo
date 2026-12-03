@@ -339,7 +339,7 @@
       },
       {
         "screenId": "SCR-EVT-01",
-        "screenName": "독립 이벤트 정산 & 게임",
+        "screenName": "모아게임 (정산/사다리/룰렛)",
         "role": "정산 분할 방식 선택"
       },
       {
@@ -470,7 +470,7 @@
       },
       {
         "screenId": "SCR-EVT-01",
-        "screenName": "독립 이벤트 정산 & 게임",
+        "screenName": "모아게임 (정산/사다리/룰렛)",
         "role": "정산 N등분 인원 수 조절"
       },
       {

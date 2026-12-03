@@ -125,7 +125,7 @@ sequenceDiagram
     autonumber
     actor Guest as 미가입 게스트 (친구A)
     actor Host as 모임 호스트 (구본영)
-    participant Event as 독립 이벤트 인스턴스
+    participant Event as 모아게임(독립 이벤트) 인스턴스
     participant Ledger as 가계부 (Ledger)
 
     Host->>Event: 1/N 정산 생성 (참가자: 게스트 '친구A' 39,000원)

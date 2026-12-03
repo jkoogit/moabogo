@@ -626,7 +626,7 @@ CREATE TABLE IF NOT EXISTS aiagent.ledger_daily_aggregations (
 );
 
 -- =============================================================================
--- [Group D] 모아협업(당번·목표 분리) · 모아머니 · 독립이벤트/게임 (12개 테이블)
+-- [Group D] 모아협업(당번·목표 분리) · 모아머니 · 모아게임(독립이벤트) (12개 테이블)
 -- =============================================================================
 
 -- 26. 모아당번 순환 과업 마스터
@@ -857,7 +857,7 @@ CREATE TABLE IF NOT EXISTS aiagent.standalone_events (
     deleted_at              TIMESTAMPTZ
 );
 
--- 36. 독립 이벤트 참가자 및 소멸성 게스트 (CASCADE 예외)
+-- 36. 모아게임(독립 이벤트) 참가자 및 소멸성 게스트 (CASCADE 예외)
 CREATE TABLE IF NOT EXISTS aiagent.event_participants (
     participant_id          UUID          PRIMARY KEY DEFAULT aiagent.uuid_generate_v7(),
     event_id                UUID          NOT NULL REFERENCES aiagent.standalone_events(event_id) ON DELETE CASCADE,

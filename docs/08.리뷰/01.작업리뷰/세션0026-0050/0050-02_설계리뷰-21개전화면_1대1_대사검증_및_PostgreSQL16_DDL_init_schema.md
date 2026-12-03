@@ -14,7 +14,7 @@
 
 ## 1. 개요 및 목적 (Overview & Goals)
 
-본 문서는 백엔드 개발 착수 전 프론트엔드 동결 화면 21개(`SCR-AUT-01` ~ `SCR-SYS-01`)의 모든 입력 폼·상태 필드와 [01.데이터설계.md](file:///d:/dev/workspace/git.jkoogit/moabogo/docs/04.데이터/01.데이터설계.md) 물리 컬럼 간의 누락·불일치를 0으로 차단하기 위한 **1:1 대사 검증 결과**와, 이를 100% 반영한 **PostgreSQL 16 실행 DDL([init_schema.sql](file:///d:/dev/workspace/git.jkoogit/moabogo/docs/04.데이터/init_schema.sql))** 구축 내역을 기록합니다.
+본 문서는 백엔드 개발 착수 전 프론트엔드 동결 화면 21개(`SCR-AUT-01` ~ `SCR-SYS-01`)의 모든 입력 폼·상태 필드와 [01.데이터설계.md](/docs/04.데이터/01.데이터설계.md) 물리 컬럼 간의 누락·불일치를 0으로 차단하기 위한 **1:1 대사 검증 결과**와, 이를 100% 반영한 **PostgreSQL 16 실행 DDL([init_schema.sql](/docs/04.데이터/init_schema.sql))** 구축 내역을 기록합니다.
 
 ---
 

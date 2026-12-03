@@ -5,6 +5,7 @@ import {
   configureGovernancePort,
 } from '../../src/services/repositories/governanceRepository';
 import { localGovernancePort } from '../../src/adapters/local/localRepositoryAdapter';
+import { runtimeGovernancePort } from '../../src/adapters/runtime/runtimeStorageAdapter';
 import {
   DEFAULT_AUTH_SECURITY_CONFIG,
   DEFAULT_FINANCIAL_COMPLIANCE,
@@ -41,9 +42,14 @@ describe('포트 계약 적합성 테스트: GovernanceRepository & 마스터 �
     assert.deepEqual(governanceRepository.listManagedUsers({ mode: 'API_ONLY' }), []);
     assert.deepEqual(governanceRepository.listManagedTerms({ mode: 'API_ONLY' }), []);
     assert.deepEqual(governanceRepository.listMasterDetailCodes({ mode: 'API_ONLY' }), []);
-    assert.deepEqual(governanceRepository.getSystemStorePool({ mode: 'API_ONLY' }), []);
     assert.deepEqual(governanceRepository.listSystemLadderPresets({ isOffline: true }), []);
-    assert.deepEqual(governanceRepository.listSystemRoulettePresets({ mode: 'API_ONLY' }), []);
+    assert.deepEqual(governanceRepository.listSystemNotices({ mode: 'API_ONLY' }), []);
+
+    configureGovernancePort(runtimeGovernancePort);
+    assert.ok(governanceRepository.getSystemStorePool({ mode: 'API_ONLY' }).length >= 4);
+    assert.ok(governanceRepository.listSystemLadderPresets({ mode: 'API_ONLY' }).length >= 1);
+    assert.ok(governanceRepository.listSystemRoulettePresets({ mode: 'API_ONLY' }).length >= 1);
+    assert.deepEqual(governanceRepository.listManagedUsers({ mode: 'API_ONLY' }), []);
     assert.deepEqual(governanceRepository.listSystemNotices({ mode: 'API_ONLY' }), []);
 
     assert.deepEqual(
