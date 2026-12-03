@@ -5,6 +5,7 @@ import {
   configureGamePresetPort,
 } from '../../src/services/repositories/gamePresetRepository';
 import { localGamePresetPort } from '../../src/adapters/local/localRepositoryAdapter';
+import { runtimeGamePresetPort } from '../../src/adapters/runtime/runtimeStorageAdapter';
 import {
   checkPresetSourceSyncStatus,
   parseStoreCsvData,
@@ -27,11 +28,16 @@ describe('포트 계약 적합성 테스트: GamePresetRepository & CSV/동기�
     configureGamePresetPort(null);
   });
 
-  it('정책 6.2: 어댑터 미등록 또는 API_ONLY/오프라인 상태에서는 시스템 매장 풀 대신 []을 반환한다', () => {
-    configureGamePresetPort(localGamePresetPort);
+  it('어댑터 미등록 시 []을 반환하고, 런타임 어댑터 등록 시 API_ONLY(배포환경)에서도 공용 매장 카탈로그를 반환한다', () => {
     assert.deepEqual(gamePresetRepository.getSystemStorePool({ mode: 'API_ONLY' }), []);
-    assert.deepEqual(gamePresetRepository.getSystemStorePool({ isOffline: true }), []);
-    assert.deepEqual(gamePresetRepository.getAllAvailableStorePool({ mode: 'API_ONLY' }), []);
+
+    configureGamePresetPort(runtimeGamePresetPort);
+    const prodStores = gamePresetRepository.getSystemStorePool({ mode: 'API_ONLY' });
+    assert.ok(prodStores.length >= 4);
+    assert.ok(prodStores.some((s) => s.id === 'sys_store_pluscafe_45f'));
+
+    const allStores = gamePresetRepository.getAllAvailableStorePool({ mode: 'API_ONLY' });
+    assert.ok(allStores.length >= prodStores.length);
   });
 
   it('LOCAL_ONLY 모드에서는 매장 풀과 개인 프리셋 복제/저장이 동작한다', () => {

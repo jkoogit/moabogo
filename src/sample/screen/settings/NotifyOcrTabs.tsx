@@ -148,9 +148,9 @@ export const OcrSettingsTab: React.FC<OcrSettingsTabProps> = ({ onNotify }) => {
   const [ocrModel, setOcrModel] = useState<string>('gemini-2.0-flash');
   const [ocrKey, setOcrKey] = useState<string>(() => {
     try {
-      return localStorage.getItem('moabogo_user_ocr_key') || 'sk-proj-user-sample-key-9981';
+      return localStorage.getItem('moabogo_user_ocr_key') || '';
     } catch {
-      return 'sk-proj-user-sample-key-9981';
+      return '';
     }
   });
   const [showOcrKey, setShowOcrKey] = useState<boolean>(false);

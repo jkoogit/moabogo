@@ -125,7 +125,7 @@ export interface SettleEventInput {
   bindingOption: LedgerBindingOption;
 }
 
-/** [독립 이벤트 참여자 camelCase DTO] */
+/** [모아게임(독립 이벤트) 참여자 camelCase DTO] */
 export interface StandaloneEventParticipantDto {
   participantId: string;
   userId?: string;
@@ -136,7 +136,7 @@ export interface StandaloneEventParticipantDto {
   isMapped: boolean;
 }
 
-/** [독립 이벤트 camelCase DTO] */
+/** [모아게임(독립 이벤트) camelCase DTO] */
 export interface StandaloneEventDto {
   eventId: string;
   createdBy: string;

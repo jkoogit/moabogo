@@ -43,6 +43,11 @@ function canUsePort(ctx?: RepositoryContext): boolean {
   return true;
 }
 
+function canUsePublicCatalogPort(ctx?: RepositoryContext): boolean {
+  if (!activeGovernancePort || ctx?.isOffline) return false;
+  return true;
+}
+
 export const governanceRepository: IGovernanceRepository = {
   getAuthSecurityConfig(ctx?: RepositoryContext): SystemAuthSecurityConfig {
     if (!canUsePort(ctx)) return { ...DEFAULT_AUTH_SECURITY_CONFIG };
@@ -135,7 +140,7 @@ export const governanceRepository: IGovernanceRepository = {
   },
 
   getSystemStorePool(ctx?: RepositoryContext): StorePreset[] {
-    if (!canUsePort(ctx)) return [];
+    if (!canUsePublicCatalogPort(ctx)) return [];
     return activeGovernancePort!.getSystemStorePool();
   },
 
@@ -144,7 +149,7 @@ export const governanceRepository: IGovernanceRepository = {
   },
 
   listSystemLadderPresets(ctx?: RepositoryContext): LadderGoalPreset[] {
-    if (!canUsePort(ctx)) return [];
+    if (!canUsePublicCatalogPort(ctx)) return [];
     return activeGovernancePort!.listSystemLadderPresets();
   },
 
@@ -153,7 +158,7 @@ export const governanceRepository: IGovernanceRepository = {
   },
 
   listSystemRoulettePresets(ctx?: RepositoryContext): RoulettePreset[] {
-    if (!canUsePort(ctx)) return [];
+    if (!canUsePublicCatalogPort(ctx)) return [];
     return activeGovernancePort!.listSystemRoulettePresets();
   },
 

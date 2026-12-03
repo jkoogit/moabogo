@@ -1,7 +1,7 @@
 // ============================================================================
 // src/services/repositories/gamePresetRepository.ts
 // 게임·매장 프리셋 및 사용자 개인화 프리셋 Repository 추상화 (DI 포트 경유)
-// - 정책 6.2: API_ONLY 또는 오프라인 상태에서는 시스템 매장 풀 대신 빈 배열 반환
+// - 공용 매장 카탈로그(허니팟/백엔드 시드 참조)는 API 실연동 전까지 프로덕션(API_ONLY)에서도 제공
 // ============================================================================
 
 import type {
@@ -22,20 +22,20 @@ export function configureGamePresetPort(port: IGamePresetPort | null): void {
   activeGamePresetPort = port;
 }
 
-function canUseSystemPool(ctx?: RepositoryContext): boolean {
-  if (!activeGamePresetPort) return false;
-  if (ctx?.mode === 'API_ONLY' || ctx?.isOffline) return false;
-  return true;
+function canUseGamePresetPort(_ctx?: RepositoryContext): boolean {
+  // 공용 매장 카탈로그 및 기기 개인화 프리셋은 백엔드 API(/api/v1/games/stores) 구축 전까지
+  // runtimeStorageAdapter / localRepositoryAdapter를 통해 항상 제공
+  return Boolean(activeGamePresetPort);
 }
 
 export const gamePresetRepository: IGamePresetRepository = {
   getSystemStorePool(ctx?: RepositoryContext): StorePreset[] {
-    if (!canUseSystemPool(ctx)) return [];
+    if (!canUseGamePresetPort(ctx)) return [];
     return activeGamePresetPort!.getSystemStorePool();
   },
 
   getUserStorePreference(ctx?: RepositoryContext): UserStorePreference {
-    if (!canUseSystemPool(ctx)) {
+    if (!canUseGamePresetPort(ctx)) {
       return { selectedStoreId: '', myStoreIds: [] };
     }
     return activeGamePresetPort!.getUserStorePreference();
@@ -46,8 +46,8 @@ export const gamePresetRepository: IGamePresetRepository = {
   },
 
   getUserCustomStores(ctx?: RepositoryContext): StorePreset[] {
-    if (!activeGamePresetPort || ctx?.isOffline) return [];
-    return activeGamePresetPort.getUserCustomStores();
+    if (!canUseGamePresetPort(ctx)) return [];
+    return activeGamePresetPort!.getUserCustomStores();
   },
 
   saveUserCustomStores(stores: StorePreset[]): void {
@@ -55,13 +55,13 @@ export const gamePresetRepository: IGamePresetRepository = {
   },
 
   getAllAvailableStorePool(ctx?: RepositoryContext): StorePreset[] {
-    if (!canUseSystemPool(ctx)) return [];
+    if (!canUseGamePresetPort(ctx)) return [];
     return activeGamePresetPort!.getAllAvailableStorePool();
   },
 
   getUserPersonalLadderPresets(ctx?: RepositoryContext): UserLadderPreset[] {
-    if (!activeGamePresetPort || ctx?.isOffline) return [];
-    return activeGamePresetPort.getUserPersonalLadderPresets();
+    if (!canUseGamePresetPort(ctx)) return [];
+    return activeGamePresetPort!.getUserPersonalLadderPresets();
   },
 
   saveUserPersonalLadderPresets(presets: UserLadderPreset[]): void {
@@ -69,8 +69,8 @@ export const gamePresetRepository: IGamePresetRepository = {
   },
 
   getUserPersonalRoulettePresets(ctx?: RepositoryContext): UserRoulettePreset[] {
-    if (!activeGamePresetPort || ctx?.isOffline) return [];
-    return activeGamePresetPort.getUserPersonalRoulettePresets();
+    if (!canUseGamePresetPort(ctx)) return [];
+    return activeGamePresetPort!.getUserPersonalRoulettePresets();
   },
 
   saveUserPersonalRoulettePresets(presets: UserRoulettePreset[]): void {
@@ -82,7 +82,7 @@ export const gamePresetRepository: IGamePresetRepository = {
     targetSystemIds: string[],
     ctx?: RepositoryContext
   ): UserLadderPreset[] {
-    if (!canUseSystemPool(ctx)) return [];
+    if (!canUseGamePresetPort(ctx)) return [];
     return activeGamePresetPort!.copySystemLadderPresetsToUser(systemPresets, targetSystemIds);
   },
 
@@ -91,7 +91,7 @@ export const gamePresetRepository: IGamePresetRepository = {
     targetSystemIds: string[],
     ctx?: RepositoryContext
   ): UserRoulettePreset[] {
-    if (!canUseSystemPool(ctx)) return [];
+    if (!canUseGamePresetPort(ctx)) return [];
     return activeGamePresetPort!.copySystemRoulettePresetsToUser(systemPresets, targetSystemIds);
   },
 };

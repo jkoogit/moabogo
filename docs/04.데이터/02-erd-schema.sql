@@ -102,7 +102,7 @@ CREATE TABLE ocr_tasks (
     version INT NOT NULL DEFAULT 1
 );
 
--- 6. 독립 이벤트 (정산/게임) 테이블
+-- 6. 모아게임(독립 이벤트 - 정산/게임) 테이블
 CREATE TABLE standalone_events (
     event_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     created_by UUID NOT NULL REFERENCES users(user_id),
@@ -120,7 +120,7 @@ CREATE TABLE standalone_events (
     version INT NOT NULL DEFAULT 1
 );
 
--- 7. 독립 이벤트 참가자 테이블 (회원 & 게스트)
+-- 7. 모아게임(독립 이벤트) 참가자 테이블 (회원 & 게스트)
 CREATE TABLE event_participants (
     participant_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     event_id UUID NOT NULL REFERENCES standalone_events(event_id) ON DELETE CASCADE,
