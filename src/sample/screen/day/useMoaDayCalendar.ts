@@ -4,6 +4,7 @@
 // ==========================================
 
 import { useState, useMemo, useEffect } from 'react';
+import { clientStorage } from '../../../shared/lib/clientStorage';
 import {
   CalendarEventItem,
   DiaryEntry,
@@ -282,22 +283,15 @@ export const useMoaDayCalendar = () => {
   const [selectedDate, setSelectedDate] = useState<string>('2026-11-22');
   const [viewMode, setViewMode] = useState<DayViewMode>('MONTH');
 
-  // 2. 표시 설정 (LocalStorage 영속화)
-  const [settings, setSettings] = useState<DisplaySettings>(() => {
-    try {
-      const saved = localStorage.getItem('moabogo_day_settings_v2');
-      return saved ? JSON.parse(saved) : DEFAULT_DISPLAY_SETTINGS;
-    } catch {
-      return DEFAULT_DISPLAY_SETTINGS;
-    }
-  });
+  // 2. 표시 설정 (clientStorage 영속화)
+  const [settings, setSettings] = useState<DisplaySettings>(() =>
+    clientStorage.getJson<DisplaySettings>('moabogo_day_settings_v2', DEFAULT_DISPLAY_SETTINGS)
+  );
 
   useEffect(() => {
     const syncDaySettings = () => {
-      try {
-        const saved = localStorage.getItem('moabogo_day_settings_v2');
-        if (saved) setSettings({ ...DEFAULT_DISPLAY_SETTINGS, ...JSON.parse(saved) });
-      } catch (_) {}
+      const saved = clientStorage.getJson<Partial<DisplaySettings> | null>('moabogo_day_settings_v2', null);
+      if (saved) setSettings({ ...DEFAULT_DISPLAY_SETTINGS, ...saved });
     };
     window.addEventListener('moabogo_day_settings_updated', syncDaySettings);
     return () => window.removeEventListener('moabogo_day_settings_updated', syncDaySettings);
@@ -315,15 +309,9 @@ export const useMoaDayCalendar = () => {
     return list;
   }, [settings]);
 
-  const [selectedFilters, setSelectedFilters] = useState<ServiceType[]>(() => {
-    try {
-      const saved = localStorage.getItem('moabogo_day_filters_v2');
-      if (saved) {
-        return JSON.parse(saved);
-      }
-    } catch (_) { }
-    return ALL_SERVICE_TYPES;
-  });
+  const [selectedFilters, setSelectedFilters] = useState<ServiceType[]>(() =>
+    clientStorage.getJson<ServiceType[]>('moabogo_day_filters_v2', ALL_SERVICE_TYPES)
+  );
 
   // 4. 패널 위치 및 레이아웃 상태
   const [panelPosition, setPanelPosition] = useState<PanelPosition>(settings.panelPosition || 'RIGHT');
@@ -336,74 +324,46 @@ export const useMoaDayCalendar = () => {
   const [isDetailCollapsed, setIsDetailCollapsed] = useState<boolean>(false);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState<boolean>(false);
 
-  // 4-e. 가변 리사이저 크기 상태 (LocalStorage 영속화)
+  // 4-e. 가변 리사이저 크기 상태 (clientStorage 영속화)
   const [panelWidth, setPanelWidth] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem('moabogo_day_panel_width_v1');
-      return saved ? Math.min(560, Math.max(280, Number(saved))) : 380;
-    } catch {
-      return 380;
-    }
+    const saved = clientStorage.getItem('moabogo_day_panel_width_v1');
+    return saved ? Math.min(560, Math.max(280, Number(saved))) : 380;
   });
 
   const [panelHeight, setPanelHeight] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem('moabogo_day_panel_height_v1');
-      return saved ? Math.min(520, Math.max(220, Number(saved))) : 340;
-    } catch {
-      return 340;
-    }
+    const saved = clientStorage.getItem('moabogo_day_panel_height_v1');
+    return saved ? Math.min(520, Math.max(220, Number(saved))) : 340;
   });
 
-  // 크기 변경 시 LocalStorage 저장
+  // 크기 변경 시 clientStorage 저장
   useEffect(() => {
-    try {
-      localStorage.setItem('moabogo_day_panel_width_v1', String(panelWidth));
-    } catch (_) {}
+    clientStorage.setItem('moabogo_day_panel_width_v1', String(panelWidth));
   }, [panelWidth]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('moabogo_day_panel_height_v1', String(panelHeight));
-    } catch (_) {}
+    clientStorage.setItem('moabogo_day_panel_height_v1', String(panelHeight));
   }, [panelHeight]);
 
-  // 5. 데이터 상태 (LocalStorage 영속화)
-  const [events, setEvents] = useState<CalendarEventItem[]>(() => {
-    try {
-      const saved = localStorage.getItem('moabogo_day_events_v2');
-      return saved ? JSON.parse(saved) : INITIAL_EVENTS;
-    } catch {
-      return INITIAL_EVENTS;
-    }
-  });
+  // 5. 데이터 상태 (clientStorage 영속화)
+  const [events, setEvents] = useState<CalendarEventItem[]>(() =>
+    clientStorage.getJson<CalendarEventItem[]>('moabogo_day_events_v2', INITIAL_EVENTS)
+  );
 
-  const [diaries, setDiaries] = useState<Record<string, DiaryEntry>>(() => {
-    try {
-      const saved = localStorage.getItem('moabogo_day_diaries_v2');
-      return saved ? JSON.parse(saved) : INITIAL_DIARIES;
-    } catch {
-      return INITIAL_DIARIES;
-    }
-  });
+  const [diaries, setDiaries] = useState<Record<string, DiaryEntry>>(() =>
+    clientStorage.getJson<Record<string, DiaryEntry>>('moabogo_day_diaries_v2', INITIAL_DIARIES)
+  );
 
-  // 데이터 변경 시 자동 LocalStorage 동기화
+  // 데이터 변경 시 자동 clientStorage 동기화
   useEffect(() => {
-    try {
-      localStorage.setItem('moabogo_day_events_v2', JSON.stringify(events));
-    } catch (_) { }
+    clientStorage.setJson('moabogo_day_events_v2', events);
   }, [events]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('moabogo_day_diaries_v2', JSON.stringify(diaries));
-    } catch (_) { }
+    clientStorage.setJson('moabogo_day_diaries_v2', diaries);
   }, [diaries]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('moabogo_day_filters_v2', JSON.stringify(selectedFilters));
-    } catch (_) { }
+    clientStorage.setJson('moabogo_day_filters_v2', selectedFilters);
   }, [selectedFilters]);
 
   // 6. 모달/팝업 상태
@@ -526,10 +486,10 @@ export const useMoaDayCalendar = () => {
   const handleUpdateSettings = (newSettings: Partial<DisplaySettings>) => {
     setSettings((prev) => {
       const updated = { ...prev, ...newSettings };
-      try {
-        localStorage.setItem('moabogo_day_settings_v2', JSON.stringify(updated));
+      clientStorage.setJson('moabogo_day_settings_v2', updated);
+      if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('moabogo_day_settings_updated'));
-      } catch (_) { }
+      }
       return updated;
     });
     setToastMessage('표시 설정이 저장되었습니다.');
