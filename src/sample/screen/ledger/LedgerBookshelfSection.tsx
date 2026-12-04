@@ -187,7 +187,9 @@ export const LedgerBookshelfSection: React.FC<LedgerBookshelfSectionProps> = ({ 
     setViewClosingStatement,
     stats,
     viewClosingStatement,
-    visibleLedgers
+    visibleLedgers,
+    bookshelfCompact,
+    toggleBookshelfCompact
   } = state;
 
   return (
@@ -195,9 +197,19 @@ export const LedgerBookshelfSection: React.FC<LedgerBookshelfSectionProps> = ({ 
       {/* ==================================================================== */}
       {/* 2. 가계부 책꽂이: 사용자 이미지 기반 카툰 북 스택 (그림처럼 차곡차곡 쌓인 책 더미) */}
       {/* ==================================================================== */}
-      <div className="relative pt-0 pb-2 sm:pt-0 sm:pb-3 landscape:py-1 px-1 sm:px-4">
+      <div
+        data-bookshelf-density={bookshelfCompact ? 'compact' : 'standard'}
+        style={{
+          paddingTop: 'var(--moa-bookshelf-pt)',
+          paddingBottom: 'var(--moa-bookshelf-pb)',
+        }}
+        className="relative landscape:py-1 px-1 sm:px-4 transition-all"
+      >
         {/* 상단 장부책장 반응형 헤더 (모바일 360px 맞춤 2단 정렬 및 터치영역 확보) */}
-        <div className="space-y-2 pb-2 mb-1.5 border-b border-stone-200 dark:border-stone-800">
+        <div
+          style={{ rowGap: 'var(--moa-bookshelf-gap)' }}
+          className="flex flex-col pb-2 mb-1.5 border-b border-stone-200 dark:border-stone-800"
+        >
           {/* 1행: 타이틀 및 컨트롤러 (모바일: 타이틀+건수 & 스크롤버튼 / sm: 1열 전체배치) */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 w-full">
             {/* 타이틀 및 건수 뱃지 */}
@@ -224,7 +236,7 @@ export const LedgerBookshelfSection: React.FC<LedgerBookshelfSectionProps> = ({ 
                   <button
                     type="button"
                     onClick={() => handleScrollBooks('UP')}
-                    className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-stone-700 text-stone-700 dark:text-stone-300 transition-all cursor-pointer min-h-[32px] min-w-[32px] flex items-center justify-center"
+                    className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-stone-700 text-stone-700 dark:text-stone-300 transition-all cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center"
                     title="스택 위로 스크롤"
                   >
                     <ChevronUp className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -232,7 +244,7 @@ export const LedgerBookshelfSection: React.FC<LedgerBookshelfSectionProps> = ({ 
                   <button
                     type="button"
                     onClick={() => handleScrollBooks('DOWN')}
-                    className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-stone-700 text-stone-700 dark:text-stone-300 transition-all cursor-pointer min-h-[32px] min-w-[32px] flex items-center justify-center"
+                    className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-stone-700 text-stone-700 dark:text-stone-300 transition-all cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center"
                     title="스택 아래로 스크롤"
                   >
                     <ChevronDown className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -242,23 +254,41 @@ export const LedgerBookshelfSection: React.FC<LedgerBookshelfSectionProps> = ({ 
             </div>
 
             {/* 통합 컨트롤러 (모바일: 2행 가로 100% 2단 분할 버튼 / sm: 인라인 우측 정렬) */}
-            <div className="flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
-              {/* 새 장부 등록 버튼 (모바일 min-h-[38px] 터치 영역 보장) */}
+            <div className="flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto flex-wrap">
+              <button
+                type="button"
+                onClick={toggleBookshelfCompact}
+                aria-pressed={bookshelfCompact}
+                className={`min-h-[44px] px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap shrink-0 ${
+                  bookshelfCompact
+                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                    : 'bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-300 border-stone-300 dark:border-stone-700 hover:border-indigo-400'
+                }`}
+                title="가계부 책꽂이 컴팩트 밀도 모드 전환"
+              >
+                {bookshelfCompact ? (
+                  <Maximize2 className="w-3.5 h-3.5" />
+                ) : (
+                  <Minimize2 className="w-3.5 h-3.5" />
+                )}
+                <span>{bookshelfCompact ? '기본 밀도' : '컴팩트'}</span>
+              </button>
+              {/* 새 장부 등록 버튼 (모바일 min-h-[44px] 터치 영역 보장) */}
               <button
                 type="button"
                 onClick={() => setNewLedgerModalOpen(true)}
-                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 sm:gap-1.5 px-3 py-1.5 sm:py-1 text-xs font-bold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white transition-all shadow-2xs cursor-pointer select-none whitespace-nowrap active:scale-95 min-h-[36px]"
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 sm:gap-1.5 px-3 py-1.5 sm:py-1 text-xs font-bold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white transition-all shadow-2xs cursor-pointer select-none whitespace-nowrap active:scale-95 min-h-[44px]"
                 title="새 장부 개설하기"
               >
                 <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                 <span>새 장부</span>
               </button>
 
-              {/* 책장 열기 / 닫기 버튼 (모바일 min-h-[38px] 터치 영역 보장) */}
+              {/* 책장 열기 / 닫기 버튼 (모바일 min-h-[44px] 터치 영역 보장) */}
               <button
                 type="button"
                 onClick={() => setIsBookshelfOpen((prev) => !prev)}
-                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 sm:gap-1.5 px-3 py-1.5 sm:py-1 text-xs font-bold rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-all shadow-2xs cursor-pointer select-none whitespace-nowrap active:scale-95 min-h-[36px]"
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 sm:gap-1.5 px-3 py-1.5 sm:py-1 text-xs font-bold rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-all shadow-2xs cursor-pointer select-none whitespace-nowrap active:scale-95 min-h-[44px]"
                 title={isBookshelfOpen ? "책장을 닫고 선택한 장부만 표시합니다" : "책장을 열어 전체 장부를 표시합니다"}
               >
                 {isBookshelfOpen ? (

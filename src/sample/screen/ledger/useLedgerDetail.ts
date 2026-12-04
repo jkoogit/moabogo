@@ -299,6 +299,18 @@ export function useLedgerDetail() {
     return true;
   });
 
+  const [bookshelfCompact, setBookshelfCompact] = useState<boolean>(() =>
+    clientStorage.getJson<boolean>('moabogo_bookshelf_compact_v1', false)
+  );
+
+  const toggleBookshelfCompact = () => {
+    setBookshelfCompact((prev) => {
+      const next = !prev;
+      clientStorage.setJson('moabogo_bookshelf_compact_v1', next);
+      return next;
+    });
+  };
+
   useEffect(() => {
     const selectedId = clientStorage.getItem('moabogo_selected_ledger_id');
     if (selectedId) {
@@ -2342,7 +2354,9 @@ export function useLedgerDetail() {
     unregisteredAccounts,
     viewClosingStatement,
     visibleLedgers,
-    writeSubTab
+    writeSubTab,
+    bookshelfCompact,
+    toggleBookshelfCompact
   };
 }
 

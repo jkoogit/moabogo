@@ -206,7 +206,7 @@ export const MoneyTransferModals: React.FC<{ state: MoneyTransferState }> = ({ s
                   key={amt}
                   type="button"
                   onClick={() => setPartialRepayAmount(String(amt))}
-                  className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-zinc-800 text-[11px] font-semibold text-slate-700 dark:text-zinc-300 hover:bg-slate-200 cursor-pointer"
+                  className="min-h-[44px] px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-zinc-800 text-[11px] font-semibold text-slate-700 dark:text-zinc-300 hover:bg-slate-200 cursor-pointer"
                 >
                   +{amt.toLocaleString()}원
                 </button>
@@ -214,7 +214,7 @@ export const MoneyTransferModals: React.FC<{ state: MoneyTransferState }> = ({ s
               <button
                 type="button"
                 onClick={() => setPartialRepayAmount(String(repayModalItem.remaining))}
-                className="min-h-[36px] px-2.5 py-1 rounded-lg bg-purple-100 dark:bg-purple-950/60 text-[11px] font-bold text-purple-700 dark:text-purple-300 hover:bg-purple-200 cursor-pointer"
+                className="min-h-[44px] px-2.5 py-1 rounded-lg bg-purple-100 dark:bg-purple-950/60 text-[11px] font-bold text-purple-700 dark:text-purple-300 hover:bg-purple-200 cursor-pointer"
               >
                 잔액 전액 (₩{repayModalItem.remaining.toLocaleString()})
               </button>

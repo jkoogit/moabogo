@@ -22,6 +22,7 @@ import {
   OCTOBER_CARD_STATEMENTS,
   SCR_LED_01_그룹가계부관리상세,
 } from '../../src/sample/screen/SCR_LED_01_그룹가계부관리상세';
+import { ElmRng01 } from '../../src/shared/ui';
 import { SCR_DSH_01_로그인메인대시보드 } from '../../src/sample/screen/SCR_DSH_01_로그인메인대시보드';
 import { SCR_DAY_01_모아데이 } from '../../src/sample/screen/SCR_DAY_01_모아데이';
 import { SCR_MON_01_모아머니이동관리 } from '../../src/sample/screen/SCR_MON_01_모아머니이동관리';
@@ -140,12 +141,32 @@ describe('서비스 검증: clientStorage · 루틴 플러그인 · 4대 핵심 
     assert.equal(dispatched.length, 1);
   });
 
-  it('SCR_LED_01_그룹가계부관리상세 는 분할 후에도 통합 장부·책장·원장 뷰와 6대 카드사 SSOT 데이터를 정상 제공한다', () => {
+  it('SCR_LED_01_그룹가계부관리상세 는 분할 후에도 통합 장부·책장·원장 뷰와 컴팩트 모드 스위치·6대 카드사 SSOT 데이터를 정상 제공한다', () => {
     assert.equal(OCTOBER_CARD_STATEMENTS.length, 6);
     const html = renderWithProviders(React.createElement(SCR_LED_01_그룹가계부관리상세, {}));
     assert.ok(html.includes('통합 장부 · 지출내역 종합관리'));
     assert.ok(html.includes('SCR-LED-01'));
     assert.ok(html.includes('장부작성'));
+    assert.ok(html.includes('컴팩트'));
+  });
+
+  it('ElmRng01 증감드래그휠은 키보드 접근성 ARIA 속성과 44px 터치 타겟을 제공한다', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(ElmRng01, {
+        value: 4,
+        min: 2,
+        max: 12,
+        step: 1,
+        unit: '명',
+        label: '참여 인원',
+        onChange: () => {},
+      })
+    );
+    assert.ok(html.includes('aria-valuemin="2"'));
+    assert.ok(html.includes('aria-valuemax="12"'));
+    assert.ok(html.includes('aria-valuenow="4"'));
+    assert.ok(html.includes('aria-valuetext="4명"'));
+    assert.ok(html.includes('min-h-[44px]'));
   });
 
   it('SCR_DSH_01_로그인메인대시보드 는 분할 후에도 메인 대시보드 헤더·책꽂이·벤토 모듈을 정상 렌더링한다', () => {
