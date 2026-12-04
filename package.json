@@ -12,7 +12,10 @@
     "start": "tsx server.ts",
     "lint": "tsc --noEmit",
     "test": "node --import tsx --test \"tests/**/*.test.ts\"",
-    "db:check": "node --import tsx agentwork/db-ops/cli.ts check"
+    "db:check": "node --import tsx agentwork/db-ops/cli.ts check",
+    "db:migrate": "node --import tsx agentwork/db-ops/cli.ts migrate",
+    "db:validate": "node --import tsx agentwork/db-ops/cli.ts validate",
+    "db:history": "node --import tsx agentwork/db-ops/cli.ts history"
   },
   "dependencies": {
     "express": "^4.21.2",
