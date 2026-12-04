@@ -2,6 +2,18 @@
 @custom-variant dark (&:where(.dark, .dark *, [data-theme=dark], [data-theme=dark] *));
 
 @layer base {
+  :root {
+    --moa-bookshelf-pt: 0.25rem;
+    --moa-bookshelf-pb: 0.75rem;
+    --moa-bookshelf-gap: 0.5rem;
+  }
+
+  [data-bookshelf-density='compact'] {
+    --moa-bookshelf-pt: 0px;
+    --moa-bookshelf-pb: 0.25rem;
+    --moa-bookshelf-gap: 0.25rem;
+  }
+
   body {
     font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, 'Helvetica Neue', 'Segoe UI', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif;
   }

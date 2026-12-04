@@ -33,9 +33,19 @@ export interface ElmRng01Props {
   onAddThreshold?: () => void;
 }
 
+/** SSR-safe Web Vibration API 햅틱 피드백 트리거 */
+function triggerHapticFeedback(durationMs = 10): void {
+  if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+  try {
+    navigator.vibrate(durationMs);
+  } catch {
+    // 일부 브라우저 정책상 사용자 제스처 외 차단 시 무시
+  }
+}
+
 /**
  * [ELM-RNG-01] 상태바 증감드래그휠 컴포넌트
- * - 목적: [-]/[+] 버튼, range 슬라이더, 마우스 휠 ±step, 숫자 직접 입력을 하나로 결합한다.
+ * - 목적: [-]/[+] 버튼, range 슬라이더, 마우스 휠 ±step, 숫자 직접 입력, 키보드·햅틱 제어를 하나로 결합한다.
  * - 핵심 분기: DOM 레벨 `{ passive: false }` wheel 리스너로 상위 페이지 스크롤 간섭을 차단한다.
  */
 export const ElmRng01: React.FC<ElmRng01Props> = ({
@@ -56,6 +66,47 @@ export const ElmRng01: React.FC<ElmRng01Props> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
+  const commitValue = (rawNext: number) => {
+    if (disabled) return;
+    const clamped = Math.max(min, Math.min(max, rawNext));
+    if (clamped !== value) {
+      triggerHapticFeedback(10);
+      onChange(clamped);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (disabled) return;
+    switch (e.key) {
+      case 'ArrowLeft':
+      case 'ArrowDown':
+        e.preventDefault();
+        commitValue(value - step);
+        break;
+      case 'ArrowRight':
+      case 'ArrowUp':
+        e.preventDefault();
+        commitValue(value + step);
+        break;
+      case 'PageDown':
+        e.preventDefault();
+        commitValue(value - step * 5);
+        break;
+      case 'PageUp':
+        e.preventDefault();
+        commitValue(value + step * 5);
+        break;
+      case 'Home':
+        e.preventDefault();
+        commitValue(min);
+        break;
+      case 'End':
+        e.preventDefault();
+        commitValue(max);
+        break;
+    }
+  };
+
   // 브라우저 기본 상하 스크롤과 충돌하지 않도록 passive: false로 휠 이벤트를 직접 제어한다.
   useEffect(() => {
     const el = containerRef.current;
@@ -66,9 +117,9 @@ export const ElmRng01: React.FC<ElmRng01Props> = ({
       e.stopPropagation();
       if (disabled) return;
       if (e.deltaY < 0) {
-        onChange(Math.min(max, value + step));
+        commitValue(value + step);
       } else if (e.deltaY > 0) {
-        onChange(Math.max(min, value - step));
+        commitValue(value - step);
       }
     };
 
@@ -149,21 +200,13 @@ export const ElmRng01: React.FC<ElmRng01Props> = ({
 
       <div
         ref={containerRef}
-        title={title || '마우스 휠을 굴리거나 좌우로 드래그하여 조절할 수 있습니다'}
-        onWheel={(e) => {
-          e.stopPropagation();
-          if (disabled) return;
-          if (e.deltaY < 0) {
-            onChange(Math.min(max, value + step));
-          } else if (e.deltaY > 0) {
-            onChange(Math.max(min, value - step));
-          }
-        }}
+        title={title || '마우스 휠, 키보드 방향키, 좌우 드래그로 조절할 수 있습니다'}
+        onKeyDown={handleKeyDown}
         className="flex items-center gap-2 select-none"
       >
         <button
           type="button"
-          onClick={() => onChange(Math.max(min, value - step))}
+          onClick={() => commitValue(value - step)}
           disabled={disabled || value <= min}
           aria-label={`${label || '값'} ${step} 감소`}
           className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg border bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 disabled:opacity-30 disabled:pointer-events-none transition-all active:scale-95 cursor-pointer shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${colorStyles.btnHover}`}
@@ -180,7 +223,11 @@ export const ElmRng01: React.FC<ElmRng01Props> = ({
           value={value}
           disabled={disabled}
           aria-label={label || '수치 범위 슬라이더'}
-          onChange={(e) => onChange(Number(e.target.value))}
+          aria-valuemin={min}
+          aria-valuemax={max}
+          aria-valuenow={value}
+          aria-valuetext={`${value}${unit}`}
+          onChange={(e) => commitValue(Number(e.target.value))}
           onPointerDown={(e) => e.stopPropagation()}
           onTouchStart={(e) => e.stopPropagation()}
           onTouchMove={(e) => e.stopPropagation()}
@@ -190,7 +237,7 @@ export const ElmRng01: React.FC<ElmRng01Props> = ({
 
         <button
           type="button"
-          onClick={() => onChange(Math.min(max, value + step))}
+          onClick={() => commitValue(value + step)}
           disabled={disabled || value >= max}
           aria-label={`${label || '값'} ${step} 증가`}
           className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg border bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 disabled:opacity-30 disabled:pointer-events-none transition-all active:scale-95 cursor-pointer shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${colorStyles.btnHover}`}
