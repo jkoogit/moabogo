@@ -2,10 +2,10 @@
 -- 모아보고 (MoaBogo) - PostgreSQL 16 통합 마이그레이션 DDL 및 초기 시드
 -- 문서 ID: 040004 (docs/04.데이터/init_schema.sql)
 -- 기준 설계: docs/04.데이터/00.데이터표준정의서.md (v1.0)
---           docs/04.데이터/01.데이터설계.md (v3.2 — 53개 정규 테이블)
---           docs/04.데이터/02-화면_DB_1대1_대사검증서.md (21개 화면 1:1 검증)
+--           docs/04.데이터/01.데이터설계.md (v4.0 — 59개 정규 테이블)
+--           docs/04.데이터/02-화면_DB_1대1_대사검증서.md (21개 화면 1:1 검증 v2.0)
 -- 대상 인프라: Ubuntu 단일 노드 Docker (pgvector/pgvector:pg16, 스키마: aiagent)
--- 작성일: 2026-11-25 (세션 [0050-02])
+-- 최종 수정일: 2026-12-04 (세션 [0070-03] 4P-06 v4.0 확정)
 -- =============================================================================
 
 -- 0. 스키마 및 필수 확장 모듈 활성화
@@ -646,12 +646,10 @@ CREATE TABLE IF NOT EXISTS aiagent.moa_duties (
     current_user_id         UUID,
     current_guest_id        VARCHAR(64),
     current_assignee_name   VARCHAR(120) NOT NULL,
-    participants_json       JSONB        NOT NULL DEFAULT '[]',
     next_due_date           DATE,
     progress_status_code    VARCHAR(40)  NOT NULL DEFAULT 'ASSIGNED',
     settlement_status_code  VARCHAR(40)  NOT NULL DEFAULT 'UNSETTLED',
     evaluation_status_code  VARCHAR(40)  NOT NULL DEFAULT 'UNVERIFIED',
-    substitute_req_json     JSONB,
     created_sys             VARCHAR(50)  NOT NULL DEFAULT 'WEB_APP',
     created_at              TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
     created_by              VARCHAR(100) NOT NULL DEFAULT 'SYSTEM',
@@ -705,6 +703,81 @@ CREATE TABLE IF NOT EXISTS aiagent.moa_duty_attachments (
     deleted_at              TIMESTAMPTZ
 );
 
+-- 28-1. 모아당번 참여자 및 순환 가중치 (CASCADE 예외, v4.0 정규화)
+CREATE TABLE IF NOT EXISTS aiagent.moa_duty_participants (
+    duty_participant_id     UUID         PRIMARY KEY DEFAULT aiagent.uuid_generate_v7(),
+    duty_id                 UUID         NOT NULL REFERENCES aiagent.moa_duties(duty_id) ON DELETE CASCADE,
+    user_id                 UUID,
+    guest_id                VARCHAR(64),
+    participant_name        VARCHAR(120) NOT NULL,
+    duty_role_code          VARCHAR(40)  NOT NULL DEFAULT 'ASSIGNEE',
+    guest_yn                BOOLEAN      NOT NULL DEFAULT FALSE,
+    order_index_count       INT          NOT NULL DEFAULT 0,
+    invitation_status_code  VARCHAR(40)  NOT NULL DEFAULT 'ACCEPTED',
+    birth_date              DATE,
+    weight_rate             DECIMAL(5,2) NOT NULL DEFAULT 1.00,
+    created_sys             VARCHAR(50)  NOT NULL DEFAULT 'WEB_APP',
+    created_at              TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_by              VARCHAR(100) NOT NULL DEFAULT 'SYSTEM',
+    updated_sys             VARCHAR(50)  NOT NULL DEFAULT 'WEB_APP',
+    updated_at              TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_by              VARCHAR(100) NOT NULL DEFAULT 'SYSTEM',
+    version                 INT          NOT NULL DEFAULT 1,
+    deleted_yn              BOOLEAN      NOT NULL DEFAULT FALSE,
+    deleted_at              TIMESTAMPTZ
+);
+
+-- 28-2. 모아당번 대신 수행(대타) 요청 이력 (CASCADE 예외, v4.0 정규화)
+CREATE TABLE IF NOT EXISTS aiagent.moa_duty_substitute_requests (
+    substitute_request_id   UUID          PRIMARY KEY DEFAULT aiagent.uuid_generate_v7(),
+    duty_id                 UUID          NOT NULL REFERENCES aiagent.moa_duties(duty_id) ON DELETE CASCADE,
+    requester_user_id       UUID          NOT NULL,
+    target_type_code        VARCHAR(40)   NOT NULL DEFAULT 'OPEN',
+    target_user_id          UUID,
+    status_code             VARCHAR(40)   NOT NULL DEFAULT 'PENDING',
+    benefit_type_code       VARCHAR(40)   NOT NULL DEFAULT 'ALLOWANCE_MONEY',
+    allowance_amount        DECIMAL(15,2) NOT NULL DEFAULT 0,
+    auto_create_expense_yn  BOOLEAN       NOT NULL DEFAULT FALSE,
+    payment_link_url        TEXT,
+    responded_by_user_id    UUID,
+    responded_at            TIMESTAMPTZ,
+    created_sys             VARCHAR(50)   NOT NULL DEFAULT 'WEB_APP',
+    created_at              TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_by              VARCHAR(100)  NOT NULL DEFAULT 'SYSTEM',
+    updated_sys             VARCHAR(50)   NOT NULL DEFAULT 'WEB_APP',
+    updated_at              TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_by              VARCHAR(100)  NOT NULL DEFAULT 'SYSTEM',
+    version                 INT           NOT NULL DEFAULT 1,
+    deleted_yn              BOOLEAN       NOT NULL DEFAULT FALSE,
+    deleted_at              TIMESTAMPTZ
+);
+
+-- 28-3. 모아당번 품앗이 상계(Netting) 정산 원장 (CASCADE 예외, v4.0 정규화)
+CREATE TABLE IF NOT EXISTS aiagent.moa_duty_settlements (
+    duty_settlement_id      UUID          PRIMARY KEY DEFAULT aiagent.uuid_generate_v7(),
+    duty_id                 UUID          NOT NULL REFERENCES aiagent.moa_duties(duty_id) ON DELETE CASCADE,
+    substitute_request_id   UUID,
+    requester_name          VARCHAR(120)  NOT NULL,
+    substitute_name         VARCHAR(120)  NOT NULL,
+    benefit_type_code       VARCHAR(40)   NOT NULL DEFAULT 'ALLOWANCE_MONEY',
+    settlement_amount       DECIMAL(15,2) NOT NULL DEFAULT 0,
+    netted_amount           DECIMAL(15,2) NOT NULL DEFAULT 0,
+    settlement_status_code  VARCHAR(40)   NOT NULL DEFAULT 'UNSETTLED',
+    auto_created_expense_yn BOOLEAN       NOT NULL DEFAULT FALSE,
+    linked_transaction_id   UUID,
+    payment_link_url        TEXT,
+    settled_at              TIMESTAMPTZ,
+    created_sys             VARCHAR(50)   NOT NULL DEFAULT 'WEB_APP',
+    created_at              TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_by              VARCHAR(100)  NOT NULL DEFAULT 'SYSTEM',
+    updated_sys             VARCHAR(50)   NOT NULL DEFAULT 'WEB_APP',
+    updated_at              TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_by              VARCHAR(100)  NOT NULL DEFAULT 'SYSTEM',
+    version                 INT           NOT NULL DEFAULT 1,
+    deleted_yn              BOOLEAN       NOT NULL DEFAULT FALSE,
+    deleted_at              TIMESTAMPTZ
+);
+
 -- 29. 모아목표 챌린지 마스터 (당번에서 완전 분리)
 CREATE TABLE IF NOT EXISTS aiagent.moa_goals (
     goal_id                 UUID          PRIMARY KEY DEFAULT aiagent.uuid_generate_v7(),
@@ -719,6 +792,9 @@ CREATE TABLE IF NOT EXISTS aiagent.moa_goals (
     unit_name               VARCHAR(120)  NOT NULL DEFAULT '회',
     fixed_rule_text         TEXT,
     input_rule_text         TEXT,
+    celebration_rule_text   TEXT,
+    penalty_rule_text       TEXT,
+    plugin_meta_json        JSONB         NOT NULL DEFAULT '{}',
     cheer_count             INT           NOT NULL DEFAULT 0,
     created_sys             VARCHAR(50)   NOT NULL DEFAULT 'WEB_APP',
     created_at              TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -762,7 +838,6 @@ CREATE TABLE IF NOT EXISTS aiagent.moa_goal_logs (
     recorded_value_qty      DECIMAL(12,3) NOT NULL DEFAULT 0,
     memo_text               TEXT,
     cheer_count             INT           NOT NULL DEFAULT 0,
-    comments_json           JSONB         NOT NULL DEFAULT '[]',
     created_sys             VARCHAR(50)   NOT NULL DEFAULT 'WEB_APP',
     created_at              TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
     created_by              VARCHAR(100)  NOT NULL DEFAULT 'SYSTEM',
@@ -780,6 +855,26 @@ CREATE TABLE IF NOT EXISTS aiagent.moa_goal_attachments (
     goal_log_id             UUID         NOT NULL REFERENCES aiagent.moa_goal_logs(goal_log_id) ON DELETE CASCADE,
     file_id                 UUID         NOT NULL,
     sort_order_count        INT          NOT NULL DEFAULT 1,
+    created_sys             VARCHAR(50)  NOT NULL DEFAULT 'WEB_APP',
+    created_at              TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_by              VARCHAR(100) NOT NULL DEFAULT 'SYSTEM',
+    updated_sys             VARCHAR(50)  NOT NULL DEFAULT 'WEB_APP',
+    updated_at              TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_by              VARCHAR(100) NOT NULL DEFAULT 'SYSTEM',
+    version                 INT          NOT NULL DEFAULT 1,
+    deleted_yn              BOOLEAN      NOT NULL DEFAULT FALSE,
+    deleted_at              TIMESTAMPTZ
+);
+
+-- 32-1. 모아목표 댓글 피드 (CASCADE 예외, v4.0 정규화)
+CREATE TABLE IF NOT EXISTS aiagent.moa_goal_comments (
+    goal_comment_id         UUID         PRIMARY KEY DEFAULT aiagent.uuid_generate_v7(),
+    goal_id                 UUID         NOT NULL REFERENCES aiagent.moa_goals(goal_id) ON DELETE CASCADE,
+    goal_log_id             UUID,
+    author_user_id          UUID,
+    author_name             VARCHAR(120) NOT NULL,
+    goal_role_code          VARCHAR(40)  NOT NULL DEFAULT 'PARTICIPANT',
+    comment_text            TEXT         NOT NULL,
     created_sys             VARCHAR(50)  NOT NULL DEFAULT 'WEB_APP',
     created_at              TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
     created_by              VARCHAR(100) NOT NULL DEFAULT 'SYSTEM',
@@ -1147,13 +1242,41 @@ CREATE TABLE IF NOT EXISTS aiagent.routine_card_settlements (
     source_account_id       UUID,
     source_bank_name        VARCHAR(120)  NOT NULL,
     source_account_masked   VARCHAR(80)   NOT NULL,
-    card_statements_json    JSONB         NOT NULL DEFAULT '[]',
     total_amount            DECIMAL(15,2) NOT NULL DEFAULT 0,
     memo_text               TEXT,
     transferred_ledger_yn   BOOLEAN       NOT NULL DEFAULT FALSE,
     linked_transaction_id   UUID,
     idempotency_hash        VARCHAR(128)  NOT NULL UNIQUE,
     executed_at             TIMESTAMPTZ,
+    created_sys             VARCHAR(50)   NOT NULL DEFAULT 'WEB_APP',
+    created_at              TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_by              VARCHAR(100)  NOT NULL DEFAULT 'SYSTEM',
+    updated_sys             VARCHAR(50)   NOT NULL DEFAULT 'WEB_APP',
+    updated_at              TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_by              VARCHAR(100)  NOT NULL DEFAULT 'SYSTEM',
+    version                 INT           NOT NULL DEFAULT 1,
+    deleted_yn              BOOLEAN       NOT NULL DEFAULT FALSE,
+    deleted_at              TIMESTAMPTZ
+);
+
+-- 46-1. 모아루틴 — 카드 정산 세부 항목 (CASCADE 예외, v4.0 정규화)
+CREATE TABLE IF NOT EXISTS aiagent.routine_card_settlement_items (
+    settlement_item_id      UUID          PRIMARY KEY DEFAULT aiagent.uuid_generate_v7(),
+    settlement_id           UUID          NOT NULL REFERENCES aiagent.routine_card_settlements(settlement_id) ON DELETE CASCADE,
+    owner_user_id           UUID          NOT NULL,
+    card_name               VARCHAR(120)  NOT NULL,
+    item_category_code      VARCHAR(40)   NOT NULL DEFAULT 'CARD',
+    target_bank_name        VARCHAR(120)  NOT NULL,
+    target_account_masked   VARCHAR(80)   NOT NULL,
+    payment_day_count       INT           NOT NULL DEFAULT 15,
+    deposit_date            DATE,
+    billed_amount           DECIMAL(15,2) NOT NULL DEFAULT 0,
+    repaid_amount           DECIMAL(15,2) NOT NULL DEFAULT 0,
+    prepaid_memo_text       TEXT,
+    sync_source_code        VARCHAR(40)   NOT NULL DEFAULT 'MANUAL',
+    status_code             VARCHAR(40)   NOT NULL DEFAULT 'PENDING',
+    transferred_at          TIMESTAMPTZ,
+    ocr_review_state_code   VARCHAR(40),
     created_sys             VARCHAR(50)   NOT NULL DEFAULT 'WEB_APP',
     created_at              TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
     created_by              VARCHAR(100)  NOT NULL DEFAULT 'SYSTEM',
@@ -1225,6 +1348,7 @@ CREATE TABLE IF NOT EXISTS aiagent.vehicle_logs (
     detail_memo_text        TEXT,
     meta_json               JSONB         NOT NULL DEFAULT '{}',
     linked_expense_id       UUID,
+    linked_related_log_id   UUID,
     sync_to_day_yn          BOOLEAN       NOT NULL DEFAULT FALSE,
     linked_day_schedule_id  UUID,
     duplicate_suspected_yn  BOOLEAN       NOT NULL DEFAULT FALSE,
@@ -1253,6 +1377,7 @@ CREATE TABLE IF NOT EXISTS aiagent.vehicle_maintenance_rules (
     last_done_odometer_km_count INT,
     next_due_date               DATE,
     next_due_odometer_km_count  INT,
+    linked_routine_id           UUID,
     sync_to_routine_yn          BOOLEAN      NOT NULL DEFAULT TRUE,
     sync_to_day_yn              BOOLEAN      NOT NULL DEFAULT TRUE,
     active_yn                   BOOLEAN      NOT NULL DEFAULT TRUE,
@@ -1282,6 +1407,29 @@ CREATE TABLE IF NOT EXISTS aiagent.vehicle_attachments (
     updated_by              VARCHAR(100) NOT NULL DEFAULT 'SYSTEM',
     version                 INT          NOT NULL DEFAULT 1,
     deleted_yn              BOOLEAN      NOT NULL DEFAULT FALSE,
+    deleted_at              TIMESTAMPTZ
+);
+
+-- 51-1. 모아부릉·가계부 중복지출 대사 후보 원장 (v4.0 정규화)
+CREATE TABLE IF NOT EXISTS aiagent.expense_duplicate_candidates (
+    candidate_id            UUID          PRIMARY KEY DEFAULT aiagent.uuid_generate_v7(),
+    owner_user_id           UUID          NOT NULL,
+    occurred_date           DATE          NOT NULL,
+    payment_method_code     VARCHAR(40)   NOT NULL,
+    txn_amount              DECIMAL(15,2) NOT NULL DEFAULT 0,
+    entries_json            JSONB         NOT NULL DEFAULT '[]',
+    resolved_yn             BOOLEAN       NOT NULL DEFAULT FALSE,
+    resolution_type_code    VARCHAR(40),
+    primary_source_id       UUID,
+    resolved_at             TIMESTAMPTZ,
+    created_sys             VARCHAR(50)   NOT NULL DEFAULT 'WEB_APP',
+    created_at              TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_by              VARCHAR(100)  NOT NULL DEFAULT 'SYSTEM',
+    updated_sys             VARCHAR(50)   NOT NULL DEFAULT 'WEB_APP',
+    updated_at              TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_by              VARCHAR(100)  NOT NULL DEFAULT 'SYSTEM',
+    version                 INT           NOT NULL DEFAULT 1,
+    deleted_yn              BOOLEAN       NOT NULL DEFAULT FALSE,
     deleted_at              TIMESTAMPTZ
 );
 
@@ -1369,13 +1517,18 @@ CREATE INDEX IF NOT EXISTS idx_ledger_daily_agg_dirty ON aiagent.ledger_daily_ag
 
 -- 모아당번 · 모아목표 · 모아머니 · 게임
 CREATE INDEX IF NOT EXISTS idx_moa_duties_ledger_states ON aiagent.moa_duties (ledger_id, progress_status_code, settlement_status_code) WHERE deleted_yn = FALSE;
+CREATE INDEX IF NOT EXISTS idx_moa_duty_participants_duty ON aiagent.moa_duty_participants (duty_id, user_id) WHERE deleted_yn = FALSE;
+CREATE INDEX IF NOT EXISTS idx_moa_duty_sub_req_duty ON aiagent.moa_duty_substitute_requests (duty_id, status_code) WHERE deleted_yn = FALSE;
+CREATE INDEX IF NOT EXISTS idx_moa_duty_settlements_duty ON aiagent.moa_duty_settlements (duty_id, settlement_status_code) WHERE deleted_yn = FALSE;
 CREATE INDEX IF NOT EXISTS idx_moa_goals_owner_status ON aiagent.moa_goals (owner_user_id, status_code) WHERE deleted_yn = FALSE;
+CREATE INDEX IF NOT EXISTS idx_moa_goal_comments_log ON aiagent.moa_goal_comments (goal_id, goal_log_id, created_at DESC) WHERE deleted_yn = FALSE;
 CREATE INDEX IF NOT EXISTS idx_moa_allowances_requester ON aiagent.moa_allowances (requester_user_id, status_code) WHERE deleted_yn = FALSE;
 CREATE INDEX IF NOT EXISTS idx_moa_loans_users ON aiagent.moa_loans (lender_user_id, borrower_user_id, status_code) WHERE deleted_yn = FALSE;
 CREATE INDEX IF NOT EXISTS idx_game_live_rooms_expires ON aiagent.game_live_rooms (expires_at) WHERE deleted_yn = FALSE;
 
 -- 모아데이 · 모아루틴 · 모아부릉 · 오프라인
 CREATE INDEX IF NOT EXISTS idx_day_schedules_user_date ON aiagent.day_schedules (owner_user_id, start_date, source_type_code) WHERE deleted_yn = FALSE;
+CREATE INDEX IF NOT EXISTS idx_day_schedules_source_proj ON aiagent.day_schedules (owner_user_id, source_type_code, source_id) WHERE source_id IS NOT NULL AND deleted_yn = FALSE;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_day_diaries_user_date ON aiagent.day_diaries (owner_user_id, diary_date) WHERE deleted_yn = FALSE;
 CREATE INDEX IF NOT EXISTS idx_day_diaries_tags_gin ON aiagent.day_diaries USING GIN (keyword_tags_json);
 CREATE INDEX IF NOT EXISTS idx_day_media_user_captured ON aiagent.day_media_attachments (owner_user_id, media_type_code, captured_at DESC) WHERE deleted_yn = FALSE;
@@ -1385,17 +1538,19 @@ CREATE INDEX IF NOT EXISTS idx_routine_logs_routine_date ON aiagent.routine_logs
 CREATE INDEX IF NOT EXISTS idx_routine_mvno_round ON aiagent.routine_mvno_lines (owner_user_id, round_code, promo_end_date) WHERE deleted_yn = FALSE;
 CREATE INDEX IF NOT EXISTS idx_routine_tax_ym ON aiagent.routine_tax_clients (owner_user_id, target_year_month_code, status_code) WHERE deleted_yn = FALSE;
 CREATE INDEX IF NOT EXISTS idx_routine_card_ym ON aiagent.routine_card_settlements (owner_user_id, settlement_ym_code) WHERE deleted_yn = FALSE;
+CREATE INDEX IF NOT EXISTS idx_routine_card_items_settle ON aiagent.routine_card_settlement_items (settlement_id, status_code) WHERE deleted_yn = FALSE;
 
 CREATE INDEX IF NOT EXISTS idx_vehicles_owner_primary ON aiagent.vehicles (owner_user_id, active_yn, primary_yn) WHERE deleted_yn = FALSE;
 CREATE INDEX IF NOT EXISTS idx_vehicle_logs_vehicle_date ON aiagent.vehicle_logs (vehicle_id, log_type_code, occurred_at DESC) WHERE deleted_yn = FALSE;
 CREATE INDEX IF NOT EXISTS idx_vehicle_logs_dup_3key ON aiagent.vehicle_logs (owner_user_id, ((occurred_at AT TIME ZONE 'Asia/Seoul')::date), payment_method_code, txn_amount) WHERE deleted_yn = FALSE;
 CREATE INDEX IF NOT EXISTS idx_vehicle_rules_due ON aiagent.vehicle_maintenance_rules (vehicle_id, active_yn, next_due_date, next_due_odometer_km_count) WHERE deleted_yn = FALSE;
+CREATE INDEX IF NOT EXISTS idx_expense_dup_candidates_owner ON aiagent.expense_duplicate_candidates (owner_user_id, resolved_yn, occurred_date DESC) WHERE deleted_yn = FALSE;
 
 CREATE INDEX IF NOT EXISTS idx_offline_queue_user_status ON aiagent.offline_sync_queue (owner_user_id, sync_status_code, queued_at) WHERE deleted_yn = FALSE;
 CREATE INDEX IF NOT EXISTS idx_offline_sessions_user_active ON aiagent.offline_auth_sessions (owner_user_id, active_yn, expires_at) WHERE deleted_yn = FALSE;
 
 -- =============================================================================
--- 51개 업무 테이블 7대 감사 컬럼 자동 갱신 트리거 일괄 바인딩
+-- 57개 업무 테이블 7대 감사 컬럼 자동 갱신 트리거 일괄 바인딩
 -- (영구 불변 감사 로그 sys_audit_change_logs, sys_pii_access_logs 제외)
 -- =============================================================================
 DO $$
@@ -1431,8 +1586,8 @@ BEGIN
         'storage_file_objects', 'ocr_tasks', 'ocr_extraction_results', 'ai_semantic_embeddings',
         'day_schedules', 'day_diaries', 'day_media_attachments',
         'routines', 'routine_logs', 'routine_medicine_drugs', 'routine_mvno_lines',
-        'routine_tax_clients', 'routine_card_settlements', 'routine_attachments',
-        'vehicles', 'offline_sync_queue', 'offline_auth_sessions'
+        'routine_tax_clients', 'routine_card_settlements', 'routine_card_settlement_items', 'routine_attachments',
+        'vehicles', 'expense_duplicate_candidates', 'offline_sync_queue', 'offline_auth_sessions'
     ]
     LOOP
         EXECUTE format('ALTER TABLE aiagent.%I ENABLE ROW LEVEL SECURITY;', rls_tbl);
