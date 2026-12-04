@@ -15,7 +15,8 @@
     "db:check": "node --import tsx agentwork/db-ops/cli.ts check",
     "db:migrate": "node --import tsx agentwork/db-ops/cli.ts migrate",
     "db:validate": "node --import tsx agentwork/db-ops/cli.ts validate",
-    "db:history": "node --import tsx agentwork/db-ops/cli.ts history"
+    "db:history": "node --import tsx agentwork/db-ops/cli.ts history",
+    "db:verify-rbac": "node --import tsx agentwork/db-ops/cli.ts verify-rbac"
   },
   "dependencies": {
     "express": "^4.21.2",

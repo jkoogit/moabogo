@@ -1,6 +1,6 @@
 import { join } from 'node:path';
-import { createDbClient } from './db-client.ts';
-import { loadDbConfig, type DbEnvName } from './db-config.ts';
+import { createDbClient, type DbClient } from './db-client.ts';
+import { loadDbConfig, readDotEnv, type DbConfig, type DbEnvName } from './db-config.ts';
 import { loadMigrationFiles } from './db-migrate.ts';
 
 export interface DbValidateItem {
@@ -282,6 +282,215 @@ export async function runDbHistory(repoRoot: string, targetEnv?: string): Promis
     }
 
     return { status: 'ok', markdown: lines.join('\n') };
+  } finally {
+    await client.end();
+  }
+}
+
+async function runAppRoleChecks(
+  client: DbClient,
+  appRole: string,
+  checks: DbValidateItem[],
+): Promise<boolean> {
+  let hasFailure = false;
+  await client.query('BEGIN');
+  try {
+    await client.query('SAVEPOINT sp_app_select_public');
+    try {
+      const res = await client.query<{ cnt: number }>('SELECT count(1)::int AS cnt FROM public.sys_code_groups');
+      checks.push({
+        name: `${appRole}:public_select`,
+        status: 'pass',
+        detail: `allowed (sys_code_groups=${res.rows[0]?.cnt ?? 0})`,
+      });
+    } catch (err: unknown) {
+      await client.query('ROLLBACK TO SAVEPOINT sp_app_select_public');
+      hasFailure = true;
+      checks.push({
+        name: `${appRole}:public_select`,
+        status: 'fail',
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    await client.query('SAVEPOINT sp_app_select_ops');
+    try {
+      await client.query('SELECT count(1) FROM db_ops.migration_history');
+      hasFailure = true;
+      checks.push({
+        name: `${appRole}:db_ops_blocked`,
+        status: 'fail',
+        detail: 'SECURITY BREACH: app_user was able to read db_ops.migration_history',
+      });
+    } catch (err: unknown) {
+      await client.query('ROLLBACK TO SAVEPOINT sp_app_select_ops');
+      checks.push({
+        name: `${appRole}:db_ops_blocked`,
+        status: 'pass',
+        detail: `blocked as expected (${err instanceof Error ? err.message : String(err)})`,
+      });
+    }
+
+    await client.query('SAVEPOINT sp_app_ddl_public');
+    try {
+      await client.query('CREATE TABLE public._rbac_probe_tmp (id int)');
+      hasFailure = true;
+      checks.push({
+        name: `${appRole}:public_ddl_blocked`,
+        status: 'fail',
+        detail: 'SECURITY BREACH: app_user was able to CREATE TABLE in public',
+      });
+    } catch (err: unknown) {
+      await client.query('ROLLBACK TO SAVEPOINT sp_app_ddl_public');
+      checks.push({
+        name: `${appRole}:public_ddl_blocked`,
+        status: 'pass',
+        detail: `blocked as expected (${err instanceof Error ? err.message : String(err)})`,
+      });
+    }
+  } finally {
+    await client.query('ROLLBACK').catch(() => undefined);
+  }
+  return hasFailure;
+}
+
+function tryLoadDirectAppConfig(repoRoot: string, env: DbEnvName): DbConfig | null {
+  if (env !== 'dev') return null;
+  const fileEnv = readDotEnv(join(repoRoot, '.env'));
+  const rawUrl = process.env.DATABASE_URL ?? fileEnv.DATABASE_URL;
+  if (!rawUrl) return null;
+  try {
+    const parsed = new URL(rawUrl);
+    const user = decodeURIComponent(parsed.username || '');
+    if (user !== `app_user_${env}`) return null;
+    return {
+      env,
+      host: parsed.hostname,
+      port: parsed.port ? Number(parsed.port) : 5432,
+      database: decodeURIComponent(parsed.pathname.replace(/^\//, '')),
+      user,
+      password: decodeURIComponent(parsed.password || ''),
+      ssl: parsed.searchParams.get('sslmode') === 'require' || parsed.searchParams.get('sslmode') === 'verify-full',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function runDbVerifyRbac(repoRoot: string, targetEnv?: string): Promise<DbValidateResult> {
+  const loaded = loadDbConfig(repoRoot, targetEnv);
+  if (loaded.status === 'blocked' || !loaded.config) {
+    const env = loaded.config?.env ?? 'dev';
+    const checks: DbValidateItem[] = [
+      {
+        name: 'config',
+        status: 'blocked',
+        detail: loaded.reason ?? `missing: ${loaded.missing.join(', ')}`,
+      },
+    ];
+    return {
+      status: 'blocked',
+      env,
+      checks,
+      markdown: formatValidateReport('MoaBogo db-ops verify-rbac', env, checks),
+    };
+  }
+
+  const env = loaded.config.env;
+  const opsRole = `ops_migrator_${env}`;
+  const appRole = `app_user_${env}`;
+  const client = await createDbClient(loaded.config);
+  const checks: DbValidateItem[] = [];
+  let hasFailure = false;
+
+  try {
+    const rolesRes = await client.query<{ rolname: string }>(
+      `SELECT rolname FROM pg_roles WHERE rolname = ANY($1) ORDER BY rolname`,
+      [[opsRole, appRole]],
+    );
+    const foundRoles = new Set(rolesRes.rows.map((r) => r.rolname));
+    checks.push({
+      name: `role:${opsRole}`,
+      status: foundRoles.has(opsRole) ? 'pass' : 'fail',
+      detail: foundRoles.has(opsRole) ? 'exists' : 'missing (run db/scripts/bootstrap_roles.sql)',
+    });
+    checks.push({
+      name: `role:${appRole}`,
+      status: foundRoles.has(appRole) ? 'pass' : 'fail',
+      detail: foundRoles.has(appRole) ? 'exists' : 'missing (run db/scripts/bootstrap_roles.sql)',
+    });
+
+    if (!foundRoles.has(opsRole) || !foundRoles.has(appRole)) {
+      return {
+        status: 'invalid',
+        env,
+        checks,
+        markdown: formatValidateReport('MoaBogo db-ops verify-rbac', env, checks),
+      };
+    }
+
+    let canSetAppRole = true;
+    await client.query('BEGIN');
+    try {
+      await client.query(`SET LOCAL ROLE ${appRole}`);
+    } catch {
+      canSetAppRole = false;
+      await client.query('ROLLBACK').catch(() => undefined);
+    }
+
+    if (canSetAppRole) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      await client.query('BEGIN');
+      try {
+        await client.query(`SET LOCAL ROLE ${appRole}`);
+        if (await runAppRoleChecks(client, appRole, checks)) {
+          hasFailure = true;
+        }
+      } finally {
+        await client.query('ROLLBACK').catch(() => undefined);
+      }
+    } else {
+      const directAppCfg = tryLoadDirectAppConfig(repoRoot, env);
+      if (directAppCfg) {
+        const appClient = await createDbClient(directAppCfg);
+        try {
+          if (await runAppRoleChecks(appClient, appRole, checks)) {
+            hasFailure = true;
+          }
+        } finally {
+          await appClient.end();
+        }
+      } else {
+        checks.push({
+          name: `${appRole}:boundaries`,
+          status: 'info',
+          detail: `Skipped SET ROLE (non-superuser ${loaded.config.user}); configure DATABASE_URL with ${appRole} for direct verification`,
+        });
+      }
+    }
+
+    try {
+      const res = await client.query<{ cnt: number }>('SELECT count(1)::int AS cnt FROM db_ops.migration_history');
+      checks.push({
+        name: `${opsRole}:db_ops_read`,
+        status: 'pass',
+        detail: `allowed (migration_history=${res.rows[0]?.cnt ?? 0})`,
+      });
+    } catch (err: unknown) {
+      hasFailure = true;
+      checks.push({
+        name: `${opsRole}:db_ops_read`,
+        status: 'fail',
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    return {
+      status: hasFailure ? 'invalid' : 'valid',
+      env,
+      checks,
+      markdown: formatValidateReport('MoaBogo db-ops verify-rbac', env, checks),
+    };
   } finally {
     await client.end();
   }
