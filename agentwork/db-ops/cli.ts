@@ -1,4 +1,6 @@
 import { runDbCheck } from './db-check.ts';
+import { runDbMigrate, runDbRollback } from './db-migrate.ts';
+import { runDbHistory, runDbValidate } from './db-validate.ts';
 
 function parseArg(args: string[], flag: string): string | undefined {
   const index = args.indexOf(flag);
@@ -6,6 +8,10 @@ function parseArg(args: string[], flag: string): string | undefined {
     return undefined;
   }
   return args[index + 1];
+}
+
+function hasFlag(args: string[], flag: string): boolean {
+  return args.includes(flag);
 }
 
 async function main() {
@@ -18,8 +24,40 @@ async function main() {
     process.exit(result.status === 'connected' ? 0 : 1);
   }
 
+  if (command === 'migrate') {
+    const dryRun = hasFlag(rest, '--dry-run');
+    const result = await runDbMigrate(process.cwd(), targetEnv, { dryRun });
+    console.log(result.markdown);
+    process.exit(result.status === 'success' ? 0 : 1);
+  }
+
+  if (command === 'rollback') {
+    const version = parseArg(rest, '--version');
+    if (!version) {
+      console.error('Usage: node --import tsx agentwork/db-ops/cli.ts rollback --version <0001> [--env dev]');
+      process.exit(1);
+    }
+    const result = await runDbRollback(process.cwd(), version, targetEnv);
+    console.log(result.markdown);
+    process.exit(result.status === 'success' ? 0 : 1);
+  }
+
+  if (command === 'validate') {
+    const result = await runDbValidate(process.cwd(), targetEnv);
+    console.log(result.markdown);
+    process.exit(result.status === 'valid' ? 0 : 1);
+  }
+
+  if (command === 'history') {
+    const result = await runDbHistory(process.cwd(), targetEnv);
+    console.log(result.markdown);
+    process.exit(result.status === 'ok' ? 0 : 1);
+  }
+
   console.error(`Unknown db-ops command: ${command}`);
-  console.error('Usage: node --import tsx agentwork/db-ops/cli.ts check [--env dev|stg|prd]');
+  console.error(
+    'Usage: node --import tsx agentwork/db-ops/cli.ts <check|migrate|rollback|validate|history> [--env dev|stg|prd]',
+  );
   process.exit(1);
 }
 

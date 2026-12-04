@@ -64,13 +64,13 @@ export async function runDbCheck(repoRoot: string, targetEnv?: string): Promise<
     const schemaRes = await client.query<{ schema_name: string }>(`
       SELECT schema_name
       FROM information_schema.schemata
-      WHERE schema_name IN ('public', 'data', 'aiagent')
+      WHERE schema_name IN ('public', 'db_ops', 'data', 'aiagent')
       ORDER BY schema_name
     `);
     const schemas = schemaRes.rows.map((r) => r.schema_name);
 
     const migRes = await client.query<{ mig_table: string | null }>(`
-      SELECT to_regclass('data.migration_history')::text AS mig_table
+      SELECT to_regclass('db_ops.migration_history')::text AS mig_table
     `);
     const hasMigrationTable = Boolean(migRes.rows[0]?.mig_table);
 
@@ -95,7 +95,7 @@ export async function runDbCheck(repoRoot: string, targetEnv?: string): Promise<
       { name: 'schemas', status: 'info', detail: schemas.join(', ') || 'none' },
       { name: 'public_tables', status: 'info', detail: String(publicTableCount) },
       {
-        name: 'data.migration_history',
+        name: 'db_ops.migration_history',
         status: hasMigrationTable ? 'pass' : 'info',
         detail: hasMigrationTable ? 'initialized' : 'not initialized (pending 5P-02 V0001)',
       },
