@@ -1,6 +1,6 @@
 import { runDbCheck } from './db-check.ts';
 import { runDbMigrate, runDbRollback } from './db-migrate.ts';
-import { runDbHistory, runDbValidate } from './db-validate.ts';
+import { runDbHistory, runDbValidate, runDbVerifyRbac } from './db-validate.ts';
 
 function parseArg(args: string[], flag: string): string | undefined {
   const index = args.indexOf(flag);
@@ -54,9 +54,15 @@ async function main() {
     process.exit(result.status === 'ok' ? 0 : 1);
   }
 
+  if (command === 'verify-rbac') {
+    const result = await runDbVerifyRbac(process.cwd(), targetEnv);
+    console.log(result.markdown);
+    process.exit(result.status === 'valid' ? 0 : 1);
+  }
+
   console.error(`Unknown db-ops command: ${command}`);
   console.error(
-    'Usage: node --import tsx agentwork/db-ops/cli.ts <check|migrate|rollback|validate|history> [--env dev|stg|prd]',
+    'Usage: node --import tsx agentwork/db-ops/cli.ts <check|migrate|rollback|validate|history|verify-rbac> [--env dev|stg|prd]',
   );
   process.exit(1);
 }
