@@ -24,6 +24,7 @@ import {
 } from './types';
 import { useRepositories } from '../../../app/RepositoryContext';
 import { sanitizeForLocalStorage } from '../../shared/securityGuards';
+import { clientStorage } from '../../../shared/lib/clientStorage';
 import { publishLedgerTransfer } from '../../shared/ledgerTransferBridge';
 import { isRoutineItemUrgent } from './plugins/registry';
 
@@ -171,16 +172,8 @@ export function useMoaRoutine() {
   const { dataSourceMode, repositories: { routine } } = useRepositories();
   const [routines, setRoutines] = useState<RoutineItem[]>(() => {
     const fallbackRoutines = routine.listRoutines({ mode: dataSourceMode });
-    if (typeof window === 'undefined') return fallbackRoutines;
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed as RoutineItem[];
-      }
-    } catch {
-      // Fallback safely to repository dataset
-    }
+    const parsed = clientStorage.getJson<RoutineItem[] | null>(STORAGE_KEY, null);
+    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     return fallbackRoutines;
   });
 
@@ -212,12 +205,8 @@ export function useMoaRoutine() {
   }>({ message: null, type: 'success' });
 
   useEffect(() => {
-    try {
-      const sanitized = sanitizeForLocalStorage(routines);
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
-    } catch {
-      // Ignore storage quota errors
-    }
+    const sanitized = sanitizeForLocalStorage(routines);
+    clientStorage.setJson(STORAGE_KEY, sanitized);
   }, [routines]);
 
   const showToast = useCallback(

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Bell, ShieldCheck, KeyRound, Eye, EyeOff } from 'lucide-react';
 import { ElmInp01, ElmChk01 } from '../../../shared/ui';
+import { clientStorage } from '../../../shared/lib/clientStorage';
 import type { CommonServicePreferences, SystemNotificationMatrix } from '../../../contracts';
 
 /* ============================================================================
@@ -146,24 +147,14 @@ export const OcrSettingsTab: React.FC<OcrSettingsTabProps> = ({ onNotify }) => {
     'GEMINI'
   );
   const [ocrModel, setOcrModel] = useState<string>('gemini-2.0-flash');
-  const [ocrKey, setOcrKey] = useState<string>(() => {
-    try {
-      return localStorage.getItem('moabogo_user_ocr_key') || '';
-    } catch {
-      return '';
-    }
-  });
+  const [ocrKey, setOcrKey] = useState<string>(() => clientStorage.getItem('moabogo_user_ocr_key') || '');
   const [showOcrKey, setShowOcrKey] = useState<boolean>(false);
 
   const handleSaveOcrKey = (newKey: string) => {
     setOcrKey(newKey);
-    try {
-      localStorage.setItem('moabogo_user_ocr_key', newKey);
-      localStorage.setItem('moabogo_user_ocr_engine', ocrEngine);
-      localStorage.setItem('moabogo_user_ocr_model', ocrModel);
-    } catch {
-      // ignore storage errors
-    }
+    clientStorage.setItem('moabogo_user_ocr_key', newKey);
+    clientStorage.setItem('moabogo_user_ocr_engine', ocrEngine);
+    clientStorage.setItem('moabogo_user_ocr_model', ocrModel);
     onNotify();
   };
 

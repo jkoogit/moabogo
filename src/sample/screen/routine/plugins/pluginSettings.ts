@@ -4,6 +4,7 @@
 // ============================================================================
 
 import { RoutineCategory } from '../types';
+import { clientStorage } from '../../../../shared/lib/clientStorage';
 
 export interface RoutinePluginSettings {
   HEALTH_MEDICINE: boolean;
@@ -23,31 +24,25 @@ export const ROUTINE_PLUGIN_SETTINGS_KEY = 'moabogo_routine_plugin_settings_v1';
 export const ROUTINE_PLUGIN_SETTINGS_EVENT = 'moabogo_routine_plugin_settings_changed';
 
 export function loadRoutinePluginSettings(): RoutinePluginSettings {
-  try {
-    const raw = localStorage.getItem(ROUTINE_PLUGIN_SETTINGS_KEY);
-    if (!raw) return { ...DEFAULT_ROUTINE_PLUGIN_SETTINGS };
-    const parsed = JSON.parse(raw);
-    return {
-      HEALTH_MEDICINE: parsed.HEALTH_MEDICINE ?? true,
-      LIFE_PHONE: parsed.LIFE_PHONE ?? true,
-      BIZ_TAX: parsed.BIZ_TAX ?? true,
-      FINANCE_CARD_SETTLE: parsed.FINANCE_CARD_SETTLE ?? true,
-    };
-  } catch {
-    return { ...DEFAULT_ROUTINE_PLUGIN_SETTINGS };
-  }
+  const parsed = clientStorage.getJson<Partial<RoutinePluginSettings> | null>(
+    ROUTINE_PLUGIN_SETTINGS_KEY,
+    null
+  );
+  if (!parsed) return { ...DEFAULT_ROUTINE_PLUGIN_SETTINGS };
+  return {
+    HEALTH_MEDICINE: parsed.HEALTH_MEDICINE ?? true,
+    LIFE_PHONE: parsed.LIFE_PHONE ?? true,
+    BIZ_TAX: parsed.BIZ_TAX ?? true,
+    FINANCE_CARD_SETTLE: parsed.FINANCE_CARD_SETTLE ?? true,
+  };
 }
 
 export function saveRoutinePluginSettings(settings: RoutinePluginSettings): void {
-  try {
-    localStorage.setItem(ROUTINE_PLUGIN_SETTINGS_KEY, JSON.stringify(settings));
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(
-        new CustomEvent(ROUTINE_PLUGIN_SETTINGS_EVENT, { detail: settings })
-      );
-    }
-  } catch (err) {
-    console.error('Failed to save routine plugin settings:', err);
+  clientStorage.setJson(ROUTINE_PLUGIN_SETTINGS_KEY, settings);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(ROUTINE_PLUGIN_SETTINGS_EVENT, { detail: settings })
+    );
   }
 }
 
