@@ -12,8 +12,8 @@
 ## 1. 구현 내역 요약
 
 ### 1.1 `pgBackRest` 설정 템플릿 및 우분투 운영 스크립트
-- [pgbackrest.conf.template](/db/scripts/pgbackrest.conf.template): `/var/svc-backups/moabogo/pgbackrest`, `aes-256-cbc` 암호화, WAL 연속 아카이빙, `--db-include=moabogo_prd` 격리 PITR 복구 설정 템플릿 추가
-- [pgbackrest_ops.sh](/db/scripts/pgbackrest_ops.sh): `init`, `backup-full`, `backup-diff`, `milestone-dump`, `restore-drill` 실행 스크립트 추가
+- [261205_05_pgbackrest.conf.template](/db/scripts/261205_05_pgbackrest.conf.template): `/var/svc-backups/moabogo/pgbackrest`, `aes-256-cbc` 암호화, WAL 연속 아카이빙, `--db-include=moabogo_prd` 격리 PITR 복구 설정 템플릿 추가
+- [261205_06_pgbackrest_ops.sh](/db/scripts/261205_06_pgbackrest_ops.sh): `init`, `backup-full`, `backup-diff`, `milestone-dump`, `restore-drill` 실행 스크립트 추가
 
 ### 1.2 `agentwork/db-ops` CLI 백업·GFS·PII 마스킹·PITR 리허설 확장
 - [db-backup.ts](/agentwork/db-ops/db-backup.ts):

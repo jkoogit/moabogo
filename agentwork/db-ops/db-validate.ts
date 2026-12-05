@@ -467,12 +467,12 @@ export async function runDbVerifyRbac(repoRoot: string, targetEnv?: string): Pro
     checks.push({
       name: `role:${opsRole}`,
       status: foundRoles.has(opsRole) ? 'pass' : 'fail',
-      detail: foundRoles.has(opsRole) ? 'exists' : 'missing (run db/scripts/bootstrap_roles.sql)',
+      detail: foundRoles.has(opsRole) ? 'exists' : 'missing (run db/scripts/261205_01_bootstrap_roles.sql)',
     });
     checks.push({
       name: `role:${appRole}`,
       status: foundRoles.has(appRole) ? 'pass' : 'fail',
-      detail: foundRoles.has(appRole) ? 'exists' : 'missing (run db/scripts/bootstrap_roles.sql)',
+      detail: foundRoles.has(appRole) ? 'exists' : 'missing (run db/scripts/261205_01_bootstrap_roles.sql)',
     });
 
     if (!foundRoles.has(opsRole) || !foundRoles.has(appRole)) {
