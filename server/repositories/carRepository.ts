@@ -10,6 +10,7 @@ import {
   buildUpdateAudit,
   isUuid,
   lockForUpdate,
+  setRlsUserContext,
   withTransaction,
   type AuditActor,
   type QueryExecutor,
@@ -180,6 +181,7 @@ export async function createVehicle(
       userId: input.userId,
       actor,
     });
+    await setRlsUserContext(client, ctx.userId);
     const audit = buildCreateAudit(actor ?? { by: ctx.userId });
     const masked = maskPlateNo(input.plate_no);
 
@@ -243,6 +245,7 @@ export async function createVehicleLog(
       userId: input.userId,
       actor,
     });
+    await setRlsUserContext(client, ctx.userId);
 
     if (input.idempotency_hash) {
       const existing = await client.query<VehicleLogDbRow>(

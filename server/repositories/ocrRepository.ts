@@ -13,6 +13,7 @@ import {
   buildUpdateAudit,
   isUuid,
   lockForUpdate,
+  runWithRls,
   setRlsUserContext,
   withTransaction,
   type AuditActor,
@@ -442,7 +443,7 @@ export async function searchOcrResults(
     created_at: Date | string;
   }
 
-  const runQuery = (exec: QueryExecutor) =>
+  const res = await runWithRls(executor, input.userId, (exec) =>
     exec.query<SearchRow>(
       `SELECT t.task_id::text,
               r.result_id::text,
@@ -464,12 +465,8 @@ export async function searchOcrResults(
        ORDER BY r.created_at DESC
        LIMIT $3`,
       params,
-    );
-
-  const res =
-    input.userId && isUuid(input.userId) && 'connect' in executor && typeof (executor as Pool).connect === 'function'
-      ? await withTransaction(executor as Pool, (client) => runQuery(client), input.userId)
-      : await runQuery(executor);
+    ),
+  );
 
   return res.rows.map((row) => {
     const mapped = row.user_mapped_json ?? {};

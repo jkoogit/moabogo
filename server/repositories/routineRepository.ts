@@ -8,6 +8,8 @@ import {
   buildUpdateAudit,
   isUuid,
   lockForUpdate,
+  runWithRls,
+  setRlsUserContext,
   withTransaction,
   type AuditActor,
   type QueryExecutor,
@@ -100,15 +102,17 @@ export async function listRoutines(
     ownerClause = 'AND owner_user_id = $1::uuid';
   }
 
-  const res = await executor.query<RoutineDbRow>(
-    `SELECT routine_id::text, owner_user_id::text, category_code,
-            routine_title, subtitle_text, cycle_type_code,
-            streak_days_count, active_yn, updated_at
-     FROM public.routines
-     WHERE deleted_yn = FALSE
-       ${ownerClause}
-     ORDER BY created_at DESC`,
-    params,
+  const res = await runWithRls(executor, ownerUserId, (exec) =>
+    exec.query<RoutineDbRow>(
+      `SELECT routine_id::text, owner_user_id::text, category_code,
+              routine_title, subtitle_text, cycle_type_code,
+              streak_days_count, active_yn, updated_at
+       FROM public.routines
+       WHERE deleted_yn = FALSE
+         ${ownerClause}
+       ORDER BY created_at DESC`,
+      params,
+    ),
   );
 
   return res.rows.map(mapRoutineRow);
@@ -136,6 +140,7 @@ export async function createRoutine(
       userId: input.userId,
       actor,
     });
+    await setRlsUserContext(client, ctx.userId);
     const audit = buildCreateAudit(actor ?? { by: ctx.userId });
 
     const res = await client.query<RoutineDbRow>(
@@ -198,6 +203,7 @@ export async function logRoutineExecution(
     if (!locked) {
       return null;
     }
+    await setRlsUserContext(client, String(locked.owner_user_id));
 
     if (input.idempotency_hash) {
       const existing = await client.query<RoutineLogDbRow>(
@@ -261,5 +267,5 @@ export async function logRoutineExecution(
       log: mapRoutineLogRow(inserted.rows[0]),
       deduplicated: false,
     };
-  });
+  }, input.userId);
 }

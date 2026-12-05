@@ -4,6 +4,8 @@ import {
   buildUpdateAudit,
   isUuid,
   lockForUpdate,
+  runWithRls,
+  setRlsUserContext,
   withTransaction,
   type AuditActor,
   type QueryExecutor,
@@ -129,17 +131,19 @@ export async function listSyncQueue(
     params.push(ownerUserId.trim());
     ownerClause = ' AND owner_user_id = $1';
   }
-  const res = await executor.query<SyncQueueDbRow>(
-    `SELECT queue_id::text, owner_user_id::text, idempotency_hash,
-            entity_type_code, entity_id::text, operation_type_code,
-            summary_title, payload_json, client_version_count,
-            sync_status_code, conflict_resolution_code,
-            synced_at, updated_at, version
-       FROM public.offline_sync_queue
-      WHERE deleted_yn = FALSE${ownerClause}
-      ORDER BY queued_at DESC
-      LIMIT 200`,
-    params,
+  const res = await runWithRls(executor, ownerUserId, (exec) =>
+    exec.query<SyncQueueDbRow>(
+      `SELECT queue_id::text, owner_user_id::text, idempotency_hash,
+              entity_type_code, entity_id::text, operation_type_code,
+              summary_title, payload_json, client_version_count,
+              sync_status_code, conflict_resolution_code,
+              synced_at, updated_at, version
+         FROM public.offline_sync_queue
+        WHERE deleted_yn = FALSE${ownerClause}
+        ORDER BY queued_at DESC
+        LIMIT 200`,
+      params,
+    ),
   );
   return res.rows.map(mapQueueRow);
 }
@@ -163,6 +167,7 @@ export async function processSyncBatch(
 
   const results = await withTransaction(pool, async (client) => {
     const { userId, ledgerId } = await resolveOwnerAndLedger(client, input.userId);
+    await setRlsUserContext(client, userId);
     const audit = buildCreateAudit(actor ?? { by: userId });
     const updateAudit = buildUpdateAudit(actor ?? { by: userId });
     const itemResults: SyncBatchItemResult[] = [];
@@ -402,7 +407,7 @@ async function upsertSyncQueueRow(
      ) VALUES (
        $1, $2, $3, $4,
        $5, $6, $7::jsonb, $8,
-       $9, $10, CASE WHEN $9 = 'SYNCED' THEN CURRENT_TIMESTAMP ELSE NULL END,
+       $9, $10, CASE WHEN $9::varchar = 'SYNCED' THEN CURRENT_TIMESTAMP ELSE NULL END,
        $11, $12, $13, $14, $15
      )`,
     [
@@ -445,6 +450,7 @@ export async function resolveSyncConflict(
   return withTransaction(pool, async (client) => {
     const nowMs = Date.now();
     const { userId: resolvedUserId } = await resolveOwnerAndLedger(client, userId);
+    await setRlsUserContext(client, resolvedUserId);
     const updateAudit = buildUpdateAudit(actor ?? { by: resolvedUserId });
     const createAudit = buildCreateAudit(actor ?? { by: resolvedUserId });
 
