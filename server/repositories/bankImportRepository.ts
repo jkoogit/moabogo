@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import {
   buildCreateAudit,
   isUuid,
+  setRlsUserContext,
   withTransaction,
   type AuditActor,
   type QueryExecutor,
@@ -129,6 +130,7 @@ export async function processBankStatementBatch(
       ledgerId: input.ledgerId,
       actor,
     });
+    await setRlsUserContext(client, ctx.userId);
     const audit = buildCreateAudit(actor ?? { by: ctx.userId, sys: 'BANK_BATCH' });
 
     const fileResults: BankBatchFileResult[] = [];

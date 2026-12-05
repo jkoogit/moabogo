@@ -18,7 +18,7 @@
 | :---: | :--- | :--- |
 | **수정** | [db-validate.ts](/agentwork/db-ops/db-validate.ts) · [cli.ts](/agentwork/db-ops/cli.ts) · [package.json](/package.json) | `runDbVerifyRbac` (`db:verify-rbac`) 구현 및 비슈퍼유저(`ops_migrator_dev`) 실행 시 `DATABASE_URL`(`app_user_dev`) 직접 접속 fallback 지원 |
 | **신규** | [db-migration-ci.yml](/.github/workflows/db-migration-ci.yml) | `pgvector/pgvector:pg17` 빈 DB 위에서 `lint` · `test` · `db:migrate` · `db:validate` · `db:history` · `db:verify-rbac` 자동 검증 워크플로우 |
-| **수정/신규** | [bootstrap_roles.sql](/db/scripts/bootstrap_roles.sql) · [bootstrap_roles_dev.sql](/db/scripts/bootstrap_roles_dev.sql) · [bootstrap_roles_stg.sql](/db/scripts/bootstrap_roles_stg.sql) · [bootstrap_roles_prd.sql](/db/scripts/bootstrap_roles_prd.sql) | `db_ops` 권한, `PUBLIC` 회수, `public` 함수 실행권한, 기존 테이블 `OWNER` 이관 포함 환경별 RBAC 스크립트 |
+| **수정/신규** | [261205_01_bootstrap_roles.sql](/db/scripts/261205_01_bootstrap_roles.sql) · [261205_02_bootstrap_roles_dev.sql](/db/scripts/261205_02_bootstrap_roles_dev.sql) · [261205_03_bootstrap_roles_stg.sql](/db/scripts/261205_03_bootstrap_roles_stg.sql) · [261205_04_bootstrap_roles_prd.sql](/db/scripts/261205_04_bootstrap_roles_prd.sql) | `db_ops` 권한, `PUBLIC` 회수, `public` 함수 실행권한, 기존 테이블 `OWNER` 이관 포함 환경별 RBAC 스크립트 |
 | **수정** | [03-데이터_시스템_운영_및_백업복구_전략.md](/docs/04.데이터/03-데이터_시스템_운영_및_백업복구_전략.md) · [5차 우선작업계획](/docs/05.계획/261205_5차계획_데이터플랫폼_구축_및_백엔드_실DB_영속화_로드맵.md) | `db:verify-rbac` 사용법 및 `5P-01` · `5P-02` 완료 상태 현행화 |
 
 ---

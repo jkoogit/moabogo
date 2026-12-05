@@ -158,6 +158,7 @@ export function registerP05V1Routes(
         });
         const completed = await completeOcrTask(pool, {
           taskId: task.task_id,
+          userId: task.user_id ?? userId,
           result: structured,
           processingMs: 12,
           rawText: String(extracted_text),

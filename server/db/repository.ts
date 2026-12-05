@@ -109,15 +109,29 @@ export function assertOptimisticLock(
 }
 
 /**
+ * Set transaction-local PostgreSQL RLS user context (`app.current_user_id`).
+ */
+export async function setRlsUserContext(
+  executor: QueryExecutor,
+  userId?: string | null,
+): Promise<void> {
+  if (userId && UUID_REGEX.test(userId)) {
+    await executor.query(`SELECT set_config('app.current_user_id', $1, true)`, [userId]);
+  }
+}
+
+/**
  * Execute a callback inside a PostgreSQL transaction (BEGIN / COMMIT / ROLLBACK).
  */
 export async function withTransaction<T>(
   pool: Pool,
   fn: (client: PoolClient) => Promise<T>,
+  rlsUserId?: string,
 ): Promise<T> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    await setRlsUserContext(client, rlsUserId);
     const result = await fn(client);
     await client.query('COMMIT');
     return result;

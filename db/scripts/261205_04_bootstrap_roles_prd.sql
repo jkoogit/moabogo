@@ -5,9 +5,9 @@
 -- [운영 원칙]
 -- 1. 우분투 단일 PostgreSQL 인스턴스에 moabogo_dev, moabogo_stg, moabogo_prd 3개 DB가 공존합니다.
 -- 2. Role은 클러스터 전역 객체이므로, 환경별 접미사로 분리합니다.
---    - dev: db/scripts/bootstrap_roles_dev.sql (ops_migrator_dev / app_user_dev)
---    - stg: db/scripts/bootstrap_roles_stg.sql (ops_migrator_stg / app_user_stg)
---    - prd: db/scripts/bootstrap_roles_prd.sql (ops_migrator_prd / app_user_prd)
+--    - dev: db/scripts/261205_02_bootstrap_roles_dev.sql (ops_migrator_dev / app_user_dev)
+--    - stg: db/scripts/261205_03_bootstrap_roles_stg.sql (ops_migrator_stg / app_user_stg)
+--    - prd: db/scripts/261205_04_bootstrap_roles_prd.sql (ops_migrator_prd / app_user_prd)
 -- 3. 부트스트랩 슈퍼유저(devdbusr / postgres)로 대상 DB에 접속하여 실행하세요.
 --    비밀번호에 /, + 등 특수문자가 포함되면 .env DATABASE_URL에 URL 인코딩이 필요합니다.
 -- =============================================================================

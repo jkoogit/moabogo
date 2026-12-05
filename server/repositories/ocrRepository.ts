@@ -13,6 +13,7 @@ import {
   buildUpdateAudit,
   isUuid,
   lockForUpdate,
+  setRlsUserContext,
   withTransaction,
   type AuditActor,
   type QueryExecutor,
@@ -194,6 +195,7 @@ export async function createOrGetOcrTask(
       userId: input.userId,
       actor,
     });
+    await setRlsUserContext(client, ctx.userId);
     const audit = buildCreateAudit(actor ?? { by: ctx.userId });
 
     const inserted = await client.query<OcrTaskJoinedRow>(
@@ -252,6 +254,7 @@ export async function completeOcrTask(
   pool: Pool,
   input: {
     taskId: string;
+    userId?: string;
     result: OcrResult;
     processingMs?: number;
     rawText?: string;
@@ -265,6 +268,9 @@ export async function completeOcrTask(
   }
 
   return withTransaction(pool, async (client) => {
+    if (input.userId) {
+      await setRlsUserContext(client, input.userId);
+    }
     const locked = await lockForUpdate(
       client,
       'public.ocr_tasks',
@@ -436,28 +442,34 @@ export async function searchOcrResults(
     created_at: Date | string;
   }
 
-  const res = await executor.query<SearchRow>(
-    `SELECT t.task_id::text,
-            r.result_id::text,
-            r.user_mapped_json,
-            r.redacted_raw_text,
-            t.extraction_source_code,
-            t.page_index,
-            t.roi_coords_json,
-            r.created_at
-     FROM public.ocr_extraction_results r
-     INNER JOIN public.ocr_tasks t
-       ON t.task_id = r.task_id
-      AND t.deleted_yn = FALSE
-     WHERE r.deleted_yn = FALSE
-       AND (
-         COALESCE(r.searchable_text_nfc, '') ILIKE $1
-         OR COALESCE(r.searchable_choseong, '') ILIKE $2
-       )${userClause}
-     ORDER BY r.created_at DESC
-     LIMIT $3`,
-    params,
-  );
+  const runQuery = (exec: QueryExecutor) =>
+    exec.query<SearchRow>(
+      `SELECT t.task_id::text,
+              r.result_id::text,
+              r.user_mapped_json,
+              r.redacted_raw_text,
+              t.extraction_source_code,
+              t.page_index,
+              t.roi_coords_json,
+              r.created_at
+       FROM public.ocr_extraction_results r
+       INNER JOIN public.ocr_tasks t
+         ON t.task_id = r.task_id
+        AND t.deleted_yn = FALSE
+       WHERE r.deleted_yn = FALSE
+         AND (
+           COALESCE(r.searchable_text_nfc, '') ILIKE $1
+           OR COALESCE(r.searchable_choseong, '') ILIKE $2
+         )${userClause}
+       ORDER BY r.created_at DESC
+       LIMIT $3`,
+      params,
+    );
+
+  const res =
+    input.userId && isUuid(input.userId) && 'connect' in executor && typeof (executor as Pool).connect === 'function'
+      ? await withTransaction(executor as Pool, (client) => runQuery(client), input.userId)
+      : await runQuery(executor);
 
   return res.rows.map((row) => {
     const mapped = row.user_mapped_json ?? {};
