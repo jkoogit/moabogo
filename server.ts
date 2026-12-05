@@ -4,28 +4,13 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import {
-  type Ledger,
-  type OCRTask,
-  type StandaloneEvent,
-  type Transaction,
-  type User,
-} from './src/contracts/index';
-import {
-  cloneDecoySeedState,
   createReadOnlyDecoySnapshot,
   getDecoyAuditLogs,
 } from './server/decoy/decoyFixtures';
 import { initDbPool } from './server/db/pool';
 import { registerCoreV1Routes } from './server/routes/coreV1Routes';
 import { registerStage2V1Routes } from './server/routes/stage2V1Routes';
-
-// In-Memory Sandbox Store (Remaining domains pending 5P-03 Stage-3+)
-const initialSeed = cloneDecoySeedState();
-const DEFAULT_USER: User = initialSeed.defaultUser;
-let LEDGERS: Ledger[] = initialSeed.ledgers;
-let TRANSACTIONS: Transaction[] = initialSeed.transactions;
-let OCR_TASKS: OCRTask[] = [];
-let STANDALONE_EVENTS: StandaloneEvent[] = initialSeed.standaloneEvents;
+import { registerStage3V1Routes } from './server/routes/stage3V1Routes';
 
 async function startServer() {
   const dbPool = initDbPool();
@@ -47,215 +32,11 @@ async function startServer() {
   });
 
   // -------------------------------------------------------------
-  // REST API Endpoints (Stage-1 & Stage-2 PostgreSQL Persisted Routes)
+  // REST API Endpoints (Stage-1, Stage-2, Stage-3 PostgreSQL Persisted Routes)
   // -------------------------------------------------------------
   registerCoreV1Routes(app);
   registerStage2V1Routes(app);
-
-  // 4. OCR 2-Stage Engine & Tasks
-  app.post('/api/v1/ocr/upload', (req, res) => {
-    const { image_base64, image_name = 'receipt.jpg', user_ocr_key } = req.body;
-
-    const hash = crypto
-      .createHash('sha256')
-      .update(image_base64 || image_name + Date.now())
-      .digest('hex');
-
-    // Idempotency: If exact same hash processed, return existing
-    const existing = OCR_TASKS.find((t) => t.image_hash === hash);
-    if (existing) {
-      return res.json({
-        task_id: existing.task_id,
-        status: existing.status,
-        message: '이미 등록된 영수증 해시입니다. 기존 작업 결과를 반환합니다.',
-      });
-    }
-
-    const taskId = `ocr-${Date.now()}`;
-
-    // Sample recognition simulation (with realistic 1st OCR or 2nd OCR flow)
-    const usesUserKey = Boolean(user_ocr_key || DEFAULT_USER.personal_ocr_key);
-
-    const task: OCRTask = {
-      task_id: taskId,
-      user_id: DEFAULT_USER.user_id,
-      image_hash: hash,
-      status: 'PROCESSING',
-      retry_count: 0,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-
-    OCR_TASKS.unshift(task);
-
-    // Asynchronous parse simulation
-    setTimeout(() => {
-      // Simulate validation results:
-      // If image_name includes 'error' or 'unclear', produce flagged fields for manual correction modal
-      const isProblematic = image_name.toLowerCase().includes('blur') || image_name.toLowerCase().includes('fail');
-
-      task.status = 'COMPLETED';
-      task.updated_at = new Date().toISOString();
-      task.ocr_result = {
-        merchant_name: isProblematic ? '??마트 (인식불명)' : 'GS25 역삼디오빌점',
-        amount: isProblematic ? 0 : 18500,
-        transaction_date: isProblematic ? '' : '2026-10-05T12:30:00Z',
-        items: [
-          { name: '생수 2L 6입', price: 3600, qty: 1 },
-          { name: '도시락 든든한 한끼', price: 5400, qty: 1 },
-          { name: '아메리카노 헤이즐넛', price: 2500, qty: 2 },
-          { name: '크림 롤케이크', price: 4500, qty: 1 },
-        ],
-        is_validated: !isProblematic,
-        flagged_fields: isProblematic ? ['merchant_name', 'amount', 'transaction_date'] : [],
-        engine_used: usesUserKey ? 'USER_KEY_OCR' : 'EASY_OCR_LOCAL',
-      };
-    }, 600);
-
-    res.status(202).json({
-      task_id: taskId,
-      status: 'PROCESSING',
-      message: '영수증이 접수되었습니다. (Ubuntu EasyOCR 세마포어 대기열 등록)',
-    });
-  });
-
-  app.get('/api/v1/ocr/tasks/:taskId', (req, res) => {
-    const { taskId } = req.params;
-    const task = OCR_TASKS.find((t) => t.task_id === taskId);
-    if (!task) {
-      return res.status(404).json({ error: 'OCR 작업을 찾을 수 없습니다.' });
-    }
-    res.json(task);
-  });
-
-  // 5. Standalone Events & Games (1/N Settlement, Ladder, Tag)
-  app.get('/api/v1/events', (req, res) => {
-    res.json(STANDALONE_EVENTS);
-  });
-
-  app.post('/api/v1/events/settle', (req, res) => {
-    const {
-      event_type = 'SETTLEMENT_1_N',
-      event_title,
-      total_amount,
-      participants,
-      binding_option = 'ASK_AFTER',
-    } = req.body;
-
-    if (!event_title || !total_amount || !participants || participants.length === 0) {
-      return res.status(400).json({ error: '정산 제목, 총액 및 참가자 명단을 입력해주세요.' });
-    }
-
-    const hasGuests = participants.some((p: any) => p.is_guest);
-    const splitAmount = Math.round(Number(total_amount) / participants.length);
-
-    const formattedParticipants = participants.map((p: any, idx: number) => ({
-      participant_id: `p-${Date.now()}-${idx}`,
-      user_id: p.user_id,
-      name: p.name,
-      is_guest: Boolean(p.is_guest),
-      amount_due: splitAmount,
-      is_settled: p.user_id === DEFAULT_USER.user_id,
-      is_mapped: !p.is_guest,
-    }));
-
-    const newEvent: StandaloneEvent = {
-      event_id: `evt-${Date.now()}`,
-      created_by: DEFAULT_USER.user_id,
-      event_type,
-      event_title,
-      total_amount: Number(total_amount),
-      binding_option,
-      has_guests: hasGuests,
-      created_at: new Date().toISOString(),
-      participants: formattedParticipants,
-    };
-
-    STANDALONE_EVENTS.unshift(newEvent);
-
-    // If binding_option is AUTO_LINK and no guests, link to active ledger
-    if (binding_option === 'AUTO_LINK' && !hasGuests) {
-      const activeLedger = LEDGERS[0];
-      TRANSACTIONS.unshift({
-        transaction_id: `tx-evt-${Date.now()}`,
-        ledger_id: activeLedger.ledger_id,
-        user_id: DEFAULT_USER.user_id,
-        transaction_type: 'EXPENSE',
-        amount: Number(total_amount),
-        merchant_name: event_title,
-        category_name: '모임/정산',
-        transaction_date: new Date().toISOString(),
-        is_asset_transfer: false,
-        created_at: new Date().toISOString(),
-        note: `[자동 연동] ${event_title} (${participants.length}인 분할)`,
-      });
-    }
-
-    res.status(201).json(newEvent);
-  });
-
-  // Participant settlement toggle
-  app.post('/api/v1/events/:eventId/participants/:participantId/settle', (req, res) => {
-    const { eventId, participantId } = req.params;
-    const evt = STANDALONE_EVENTS.find((e) => e.event_id === eventId);
-    if (!evt) return res.status(404).json({ error: '이벤트를 찾을 수 없습니다.' });
-
-    const p = evt.participants.find((item) => item.participant_id === participantId);
-    if (!p) return res.status(404).json({ error: '참가자를 찾을 수 없습니다.' });
-
-    p.is_settled = !p.is_settled;
-    res.json({ success: true, participant: p });
-  });
-
-  // Manual link verified member to ledger
-  app.post('/api/v1/events/:eventId/link-to-ledger', (req, res) => {
-    const { eventId } = req.params;
-    const { ledger_id, participant_ids } = req.body;
-
-    const evt = STANDALONE_EVENTS.find((e) => e.event_id === eventId);
-    if (!evt) return res.status(404).json({ error: '이벤트를 찾을 수 없습니다.' });
-
-    const selectedLedger = LEDGERS.find((l) => l.ledger_id === ledger_id) || LEDGERS[0];
-
-    // Only allow verified members (not unmapped guests)
-    const validParticipants = evt.participants.filter(
-      (p) => !p.is_guest && (!participant_ids || participant_ids.includes(p.participant_id))
-    );
-
-    const sumAmount = validParticipants.reduce((acc, cur) => acc + cur.amount_due, 0);
-
-    const newTx: Transaction = {
-      transaction_id: `tx-link-${Date.now()}`,
-      ledger_id: selectedLedger.ledger_id,
-      user_id: DEFAULT_USER.user_id,
-      transaction_type: 'EXPENSE',
-      amount: sumAmount || evt.total_amount,
-      merchant_name: evt.event_title,
-      category_name: '모임/정산',
-      transaction_date: new Date().toISOString(),
-      is_asset_transfer: false,
-      created_at: new Date().toISOString(),
-      note: `[수동 연동] 정식 회원 ${validParticipants.length}명 분할`,
-    };
-
-    TRANSACTIONS.unshift(newTx);
-    res.json({ success: true, transaction: newTx, linked_count: validParticipants.length });
-  });
-
-  // 6~8. MoaDuty / MoaAllowance / MoaLoan -> Stage-2 PostgreSQL Routes (server/routes/stage2V1Routes.ts)
-
-  // 8.5 Life Domains API (모아부릉 / 모아루틴 / 모아목표 REST 엔드포인트 - WP-07)
-  app.get('/api/v1/cars/logs', (_req, res) => {
-    res.json([]);
-  });
-
-  app.get('/api/v1/routines', (_req, res) => {
-    res.json([]);
-  });
-
-  app.get('/api/v1/goals', (_req, res) => {
-    res.json([]);
-  });
+  registerStage3V1Routes(app);
 
   // -------------------------------------------------------------
   // 9. Real-time Game Rooms & Cross-Device SSE Relay
