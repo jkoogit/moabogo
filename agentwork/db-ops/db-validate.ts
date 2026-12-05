@@ -24,14 +24,52 @@ function formatValidateReport(title: string, env: DbEnvName, checks: DbValidateI
   return lines.join('\n');
 }
 
+export interface DbValidateOptions {
+  migrationsDir?: string;
+  targetSchema?: string;
+  maxVersion?: string;
+}
+
+const SAFE_SCHEMA_REGEX = /^[a-z_][a-z0-9_]*$/i;
+
+export function resolveValidateOptions(
+  repoRoot: string,
+  env: DbEnvName,
+  options?: DbValidateOptions,
+  procEnv: NodeJS.ProcessEnv = process.env,
+): { targetSchema: string; maxVersion?: string } {
+  const dotEnv = readDotEnv(join(repoRoot, '.env'));
+  const agentEnv = readDotEnv(join(repoRoot, 'agentwork', '.agent-env'));
+  const merged = { ...dotEnv, ...agentEnv, ...procEnv };
+  const suffix = env.toUpperCase();
+
+  const rawSchema =
+    options?.targetSchema?.trim() ||
+    merged[`DB_SCHEMA_${suffix}`]?.trim() ||
+    merged.DB_SCHEMA?.trim() ||
+    'public';
+
+  if (!SAFE_SCHEMA_REGEX.test(rawSchema)) {
+    throw new Error(`유효하지 않은 스키마명입니다: ${rawSchema}`);
+  }
+
+  const rawMaxVer =
+    options?.maxVersion?.trim() ||
+    merged[`DB_MAX_VERSION_${suffix}`]?.trim() ||
+    undefined;
+
+  const maxVersion = rawMaxVer ? rawMaxVer.replace(/^V/i, '').padStart(4, '0') : undefined;
+  return { targetSchema: rawSchema, maxVersion };
+}
+
 /**
- * Validate migration checksums, public/data schema tables, ddl_command_end trigger,
+ * Validate migration checksums, target/public & db_ops schema tables, ddl_command_end trigger,
  * and untracked manual DDLs in db_ops.ddl_audit_logs.
  */
 export async function runDbValidate(
   repoRoot: string,
   targetEnv?: string,
-  options?: { migrationsDir?: string },
+  options?: DbValidateOptions,
 ): Promise<DbValidateResult> {
   const loaded = loadDbConfig(repoRoot, targetEnv);
   if (loaded.status === 'blocked' || !loaded.config) {
@@ -51,13 +89,29 @@ export async function runDbValidate(
     };
   }
 
+  const { targetSchema, maxVersion } = resolveValidateOptions(
+    repoRoot,
+    loaded.config.env,
+    options,
+  );
   const migrationsDir = options?.migrationsDir ?? join(repoRoot, 'db', 'migrations');
-  const localForwardFiles = loadMigrationFiles(migrationsDir).filter((f) => f.kind === 'V');
+  const allForwardFiles = loadMigrationFiles(migrationsDir).filter((f) => f.kind === 'V');
+  const localForwardFiles = maxVersion
+    ? allForwardFiles.filter((f) => f.version <= maxVersion)
+    : allForwardFiles;
   const localMap = new Map(localForwardFiles.map((f) => [f.version, f]));
 
   const client = await createDbClient(loaded.config);
   const checks: DbValidateItem[] = [];
   let hasFailure = false;
+
+  if (maxVersion) {
+    checks.push({
+      name: 'version_cap',
+      status: 'info',
+      detail: `Validating up to V${maxVersion} (${localForwardFiles.length}/${allForwardFiles.length} local scripts)`,
+    });
+  }
 
   try {
     const migTableRes = await client.query<{ tbl: string | null }>(
@@ -131,23 +185,24 @@ export async function runDbValidate(
       });
     }
 
-    const tableCountsRes = await client.query<{ table_schema: string; cnt: number }>(`
-      SELECT table_schema, count(1)::int AS cnt
-      FROM information_schema.tables
-      WHERE table_schema IN ('public', 'db_ops')
-        AND table_type = 'BASE TABLE'
-      GROUP BY table_schema
-    `);
+    const tableCountsRes = await client.query<{ table_schema: string; cnt: number }>(
+      `SELECT table_schema, count(1)::int AS cnt
+         FROM information_schema.tables
+        WHERE table_schema IN ($1, 'db_ops')
+          AND table_type = 'BASE TABLE'
+        GROUP BY table_schema`,
+      [targetSchema],
+    );
     const counts = new Map(tableCountsRes.rows.map((r) => [r.table_schema, r.cnt]));
-    const publicCount = counts.get('public') ?? 0;
+    const targetTableCount = counts.get(targetSchema) ?? 0;
     const opsCount = counts.get('db_ops') ?? 0;
 
     checks.push({
-      name: 'public_tables',
-      status: publicCount >= 59 ? 'pass' : 'fail',
-      detail: `${publicCount} / 59 expected`,
+      name: `${targetSchema}_tables`,
+      status: targetTableCount >= 59 ? 'pass' : 'fail',
+      detail: `${targetTableCount} / 59 expected`,
     });
-    if (publicCount < 59) hasFailure = true;
+    if (targetTableCount < 59) hasFailure = true;
 
     checks.push({
       name: 'db_ops_tables',

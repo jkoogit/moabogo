@@ -43,7 +43,12 @@ async function main() {
   }
 
   if (command === 'validate') {
-    const result = await runDbValidate(process.cwd(), targetEnv);
+    const targetSchema = parseArg(rest, '--schema');
+    const maxVersion = parseArg(rest, '--max-version');
+    const result = await runDbValidate(process.cwd(), targetEnv, {
+      targetSchema,
+      maxVersion,
+    });
     console.log(result.markdown);
     process.exit(result.status === 'valid' ? 0 : 1);
   }
