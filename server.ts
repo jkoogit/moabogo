@@ -7,7 +7,13 @@ import {
   createReadOnlyDecoySnapshot,
   getDecoyAuditLogs,
 } from './server/decoy/decoyFixtures';
-import { initDbPool } from './server/db/pool';
+import { getDbPool, initDbPool } from './server/db/pool';
+import {
+  getActiveGameRoom,
+  hashHostToken,
+  purgeExpiredGameRooms,
+  upsertGameRoom,
+} from './server/repositories/gameRoomRepository';
 import { registerCoreV1Routes } from './server/routes/coreV1Routes';
 import { registerStage2V1Routes } from './server/routes/stage2V1Routes';
 import { registerStage3V1Routes } from './server/routes/stage3V1Routes';
@@ -47,6 +53,7 @@ async function startServer() {
     gameType: 'LADDER' | 'ROULETTE' | 'SETTLEMENT';
     hostTabId: string;
     hostToken: string; // 🔑 [보안] 방장 권한 위조 방지 난수 인증 토큰
+    hostTokenHash?: string; // 🔑 [영속화] DB 복원 시 hostToken 단방향 해시 대조용
     hostName: string;
     data: any; // LadderSyncState or RouletteSyncState
     isClosed?: boolean; // 게임 종료 여부 (신규 유입 차단, 기존 최종 결과만 표시)
@@ -60,6 +67,79 @@ async function startServer() {
   const GAME_ROOMS = new Map<string, GameRoomState>();
   // 🔑 [안정화] 탭 단기 재연결/새로고침 시 1↔2 펄럭거림(Ping-pong) 방어용 Grace Period 타이머 (1.5초)
   const TAB_DISCONNECT_TIMERS = new Map<string, NodeJS.Timeout>();
+
+  function isHostTokenValid(room: GameRoomState, provided: unknown): boolean {
+    if (room.hostToken) {
+      return room.hostToken === provided;
+    }
+    if (!provided || !room.hostTokenHash) {
+      return false;
+    }
+    return hashHostToken(String(provided)) === room.hostTokenHash;
+  }
+
+  function persistRoomToDb(room: GameRoomState): void {
+    const pool = getDbPool();
+    if (!pool) return;
+    const tokenHash =
+      room.hostTokenHash ||
+      (room.hostToken ? hashHostToken(room.hostToken) : '');
+    if (!tokenHash) return;
+
+    upsertGameRoom(pool, {
+      roomCode: room.roomId,
+      gameType: room.gameType,
+      hostTokenHash: tokenHash,
+      state: {
+        hostTabId: room.hostTabId,
+        hostName: room.hostName,
+        isClosed: Boolean(room.isClosed),
+        closedAt: room.closedAt,
+        finalResult: room.finalResult,
+        data: (room.data ?? {}) as Record<string, unknown>,
+        lastActive: room.lastActive,
+        createdAt: room.createdAt,
+      },
+    }).catch((err) => {
+      console.warn('[MoaBogo GameRoom DB Sync Warning]', err);
+    });
+  }
+
+  async function getOrHydrateGameRoom(
+    roomId: string,
+  ): Promise<GameRoomState | undefined> {
+    const cached = GAME_ROOMS.get(roomId);
+    if (cached) return cached;
+
+    const pool = getDbPool();
+    if (!pool) return undefined;
+
+    try {
+      const persisted = await getActiveGameRoom(pool, roomId);
+      if (!persisted) return undefined;
+
+      const hydrated: GameRoomState = {
+        roomId: persisted.roomCode,
+        gameType: persisted.gameType,
+        hostTabId: persisted.state.hostTabId,
+        hostToken: '',
+        hostTokenHash: persisted.hostTokenHash,
+        hostName: persisted.state.hostName,
+        data: persisted.state.data ?? {},
+        isClosed: Boolean(persisted.state.isClosed),
+        closedAt: persisted.state.closedAt,
+        finalResult: persisted.state.finalResult,
+        connectedTabs: new Map(),
+        lastActive: persisted.state.lastActive || Date.now(),
+        createdAt: persisted.state.createdAt || Date.now(),
+      };
+      GAME_ROOMS.set(roomId, hydrated);
+      return hydrated;
+    } catch (err) {
+      console.warn('[MoaBogo GameRoom DB Hydrate Warning]', err);
+      return undefined;
+    }
+  }
 
   // Background cleanup for stale rooms (TTL 2 hours)
   setInterval(() => {
@@ -77,16 +157,20 @@ async function startServer() {
         GAME_ROOMS.delete(roomId);
       }
     }
+    const pool = getDbPool();
+    if (pool) {
+      purgeExpiredGameRooms(pool).catch(() => undefined);
+    }
   }, 10 * 60 * 1000);
 
   // 9.1 Create or Update Game Room
-  app.post('/api/v1/games/rooms', (req, res) => {
+  app.post('/api/v1/games/rooms', async (req, res) => {
     const { roomId, gameType = 'LADDER', hostTabId, hostName = '호스트', data } = req.body;
     if (!roomId) {
       return res.status(400).json({ error: '방 식별자(roomId)가 필요합니다.' });
     }
 
-    let room = GAME_ROOMS.get(roomId);
+    let room = await getOrHydrateGameRoom(roomId);
     if (!room) {
       // 🔑 방장 고유 보안 인증 토큰 (64bit hex)
       const generatedHostToken = crypto.randomBytes(16).toString('hex');
@@ -95,6 +179,7 @@ async function startServer() {
         gameType,
         hostTabId: hostTabId || 'host',
         hostToken: generatedHostToken,
+        hostTokenHash: hashHostToken(generatedHostToken),
         hostName,
         data: data || {},
         isClosed: false,
@@ -111,6 +196,7 @@ async function startServer() {
         room.data = { ...room.data, ...data };
       }
     }
+    persistRoomToDb(room);
 
     res.json({
       success: true,
@@ -125,9 +211,9 @@ async function startServer() {
   });
 
   // 9.2 Get Room State
-  app.get('/api/v1/games/rooms/:roomId', (req, res) => {
+  app.get('/api/v1/games/rooms/:roomId', async (req, res) => {
     const { roomId } = req.params;
-    const room = GAME_ROOMS.get(roomId);
+    const room = await getOrHydrateGameRoom(roomId);
     if (!room) {
       return res.status(404).json({ error: '게임 방을 찾을 수 없습니다.' });
     }
@@ -148,20 +234,22 @@ async function startServer() {
   });
 
   // 9.3 Server-Sent Events (SSE) Stream for real-time room events
-  app.get('/api/v1/games/rooms/:roomId/events', (req, res) => {
+  app.get('/api/v1/games/rooms/:roomId/events', async (req, res) => {
     const { roomId } = req.params;
     const { tabId } = req.query;
     const currentTab = String(tabId || `tab_${Math.random().toString(36).slice(2, 9)}`);
 
-    let room = GAME_ROOMS.get(roomId);
+    let room = await getOrHydrateGameRoom(roomId);
     if (!room) {
       // Auto-initialize if joined directly via shared URL/QR
       const typePrefix = roomId.startsWith('ROU') ? 'ROULETTE' : 'LADDER';
+      const generatedHostToken = crypto.randomBytes(16).toString('hex');
       room = {
         roomId,
         gameType: typePrefix,
         hostTabId: currentTab,
-        hostToken: crypto.randomBytes(16).toString('hex'),
+        hostToken: generatedHostToken,
+        hostTokenHash: hashHostToken(generatedHostToken),
         hostName: '호스트',
         data: {},
         connectedTabs: new Map(),
@@ -169,6 +257,7 @@ async function startServer() {
         createdAt: Date.now(),
       };
       GAME_ROOMS.set(roomId, room);
+      persistRoomToDb(room);
     }
     const currentRoom: GameRoomState = room;
 
@@ -287,12 +376,12 @@ async function startServer() {
   });
 
   // 9.4 Action Relay (Clients dispatch actions, server updates state and broadcasts to all peers)
-  app.post('/api/v1/games/rooms/:roomId/action', (req, res) => {
+  app.post('/api/v1/games/rooms/:roomId/action', async (req, res) => {
     const { roomId } = req.params;
     const { action, senderTabId } = req.body;
     const providedHostToken = req.headers['x-host-token'] || req.body?.hostToken || req.query?.hostToken;
 
-    const room = GAME_ROOMS.get(roomId);
+    const room = await getOrHydrateGameRoom(roomId);
     if (!room) {
       return res.status(404).json({ error: '방을 찾을 수 없습니다.' });
     }
@@ -329,9 +418,9 @@ async function startServer() {
     ];
 
     if (HOST_ONLY_ACTIONS.includes(action.type)) {
-      // room에 hostToken이 설정되어 있는데 요청자의 토큰과 일치하지 않는 경우
-      if (room.hostToken && room.hostToken !== providedHostToken) {
-        console.warn(`[Action 403 Forbidden] Action '${action.type}' denied for room '${roomId}'. room.hostToken=${room.hostToken?.slice(0, 6)}..., provided=${providedHostToken ? String(providedHostToken).slice(0, 6) + '...' : 'none'}`);
+      // room에 hostToken(또는 해시)이 설정되어 있는데 요청자의 토큰과 일치하지 않는 경우
+      if (!isHostTokenValid(room, providedHostToken)) {
+        console.warn(`[Action 403 Forbidden] Action '${action.type}' denied for room '${roomId}'.`);
         return res.status(403).json({
           error: '방장 전용 권한입니다. 권한 토큰이 유효하지 않습니다.',
           code: 'FORBIDDEN_NOT_HOST',
@@ -527,11 +616,13 @@ async function startServer() {
       }
     }
 
+    persistRoomToDb(room);
+
     res.json({ success: true, broadcastCount: room.connectedTabs.size });
   });
 
   // 9.5 Leave Room & Immediate Seat Release (Supports navigator.sendBeacon upon tab close)
-  app.post('/api/v1/games/rooms/:roomId/leave', (req, res) => {
+  app.post('/api/v1/games/rooms/:roomId/leave', async (req, res) => {
     const { roomId } = req.params;
     let tabId = req.body?.tabId;
     if (!tabId && typeof req.body === 'string') {
@@ -543,7 +634,7 @@ async function startServer() {
       }
     }
 
-    const room = GAME_ROOMS.get(roomId);
+    const room = await getOrHydrateGameRoom(roomId);
     if (!room) {
       return res.status(404).json({ error: '방을 찾을 수 없습니다.' });
     }
