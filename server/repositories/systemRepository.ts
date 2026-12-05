@@ -34,6 +34,9 @@ export interface GovernanceConfigRow {
   version: number;
 }
 
+/**
+ * @concurrency IDEMPOTENT_APPEND (read-only)
+ */
 export async function listCodeGroups(
   executor: QueryExecutor,
   domainScope?: string,

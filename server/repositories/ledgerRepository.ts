@@ -272,6 +272,9 @@ export async function createTransaction(
   return mapTransactionRow(inserted.rows[0]);
 }
 
+/**
+ * @concurrency OPTIMISTIC_LOCK (table: transactions)
+ */
 export async function softDeleteTransaction(
   executor: QueryExecutor,
   transactionId: string,

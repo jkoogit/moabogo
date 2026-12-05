@@ -8,6 +8,36 @@ export interface QueryExecutor {
   ): Promise<QueryResult<R>>;
 }
 
+/**
+ * 4대 RDBMS 동시성 제어 전략 (@concurrency JSDoc 규약)
+ * - OPTIMISTIC_LOCK: 단일 행 수정/삭제 시 version = $expected 조건 검증 (불일치 시 409)
+ * - PESSIMISTIC_FOR_UPDATE: 트랜잭션 내 lockForUpdate로 부모/대상 행 잠금 후 상태·잔액 검증
+ * - AGGREGATE_ROOT_LOCK: 부모+자식 일괄 저장 시 부모 version 선행 증가 후 자식 반영
+ * - IDEMPOTENT_APPEND: 읽기 전용 조회 또는 idempotency_hash UNIQUE 기반 멱등 추가
+ */
+export type ConcurrencyStrategy =
+  | 'OPTIMISTIC_LOCK'
+  | 'PESSIMISTIC_FOR_UPDATE'
+  | 'AGGREGATE_ROOT_LOCK'
+  | 'IDEMPOTENT_APPEND';
+
+export const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(value: unknown): value is string {
+  return typeof value === 'string' && UUID_REGEX.test(value.trim());
+}
+
+const SAFE_SQL_IDENTIFIER_REGEX = /^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$/i;
+
+function assertSafeIdentifier(identifier: string, label: string): string {
+  const trimmed = identifier.trim();
+  if (!SAFE_SQL_IDENTIFIER_REGEX.test(trimmed)) {
+    throw new Error(`유효하지 않은 SQL 식별자(${label}): ${identifier}`);
+  }
+  return trimmed;
+}
+
 export interface AuditActor {
   sys?: string;
   by?: string;
@@ -36,6 +66,17 @@ export class OptimisticLockError extends Error {
         : `${entityName} 낙관적 락 충돌이 발생했습니다.`,
     );
     this.name = 'OptimisticLockError';
+  }
+}
+
+export class DomainConflictError extends Error {
+  readonly code: string;
+  readonly statusCode = 409;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'DomainConflictError';
+    this.code = code;
   }
 }
 
@@ -90,6 +131,38 @@ export async function withTransaction<T>(
   } finally {
     client.release();
   }
+}
+
+/**
+ * @concurrency PESSIMISTIC_FOR_UPDATE
+ * 트랜잭션(withTransaction) 내부에서 대상/부모 행을 SELECT ... FOR UPDATE로 배타 잠금합니다.
+ */
+export async function lockForUpdate<R extends QueryResultRow = QueryResultRow>(
+  client: PoolClient,
+  tableName: string,
+  idColumn: string,
+  id: string,
+  selectColumns: string = '*',
+): Promise<R | null> {
+  const safeTable = assertSafeIdentifier(tableName, 'tableName');
+  const safeIdCol = assertSafeIdentifier(idColumn, 'idColumn');
+  const safeCols =
+    selectColumns.trim() === '*'
+      ? '*'
+      : selectColumns
+          .split(',')
+          .map((c) => assertSafeIdentifier(c.trim().replace(/::[a-z0-9_]+$/i, ''), 'column') + (c.trim().match(/::[a-z0-9_]+$/i)?.[0] ?? ''))
+          .join(', ');
+
+  const res = await client.query<R>(
+    `SELECT ${safeCols}
+       FROM ${safeTable}
+      WHERE ${safeIdCol} = $1
+        AND deleted_yn = FALSE
+      FOR UPDATE`,
+    [id],
+  );
+  return res.rows[0] ?? null;
 }
 
 /**

@@ -148,6 +148,9 @@ export async function findOrCreateSocialUser(
   return mapUserRow(inserted.rows[0]);
 }
 
+/**
+ * @concurrency OPTIMISTIC_LOCK (table: users)
+ */
 export async function updateUserOcrKey(
   executor: QueryExecutor,
   userId: string,
