@@ -7,7 +7,7 @@ import {
   createReadOnlyDecoySnapshot,
   getDecoyAuditLogs,
 } from './server/decoy/decoyFixtures';
-import { getDbPool, initDbPool } from './server/db/pool';
+import { getDbPool, initDbPool, initOpsDbPool } from './server/db/pool';
 import {
   getActiveGameRoom,
   hashHostToken,
@@ -17,9 +17,11 @@ import {
 import { registerCoreV1Routes } from './server/routes/coreV1Routes';
 import { registerStage2V1Routes } from './server/routes/stage2V1Routes';
 import { registerStage3V1Routes } from './server/routes/stage3V1Routes';
+import { registerSysOpsV1Routes } from './server/routes/sysOpsV1Routes';
 
 async function startServer() {
   const dbPool = initDbPool();
+  initOpsDbPool();
   if (!dbPool) {
     console.warn(
       '[MoaBogo] DATABASE_URL 미설정: 메인화면 및 게스트 게임만 이용 가능하며 로그인·데이터 서비스는 503 차단됩니다.',
@@ -43,6 +45,7 @@ async function startServer() {
   registerCoreV1Routes(app);
   registerStage2V1Routes(app);
   registerStage3V1Routes(app);
+  registerSysOpsV1Routes(app);
 
   // -------------------------------------------------------------
   // 9. Real-time Game Rooms & Cross-Device SSE Relay

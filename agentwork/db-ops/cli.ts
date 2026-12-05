@@ -1,6 +1,12 @@
 import { runDbCheck } from './db-check.ts';
 import { runDbMigrate, runDbRollback } from './db-migrate.ts';
 import { runDbHistory, runDbValidate, runDbVerifyRbac } from './db-validate.ts';
+import {
+  runBackupRecord,
+  runGfsPrune,
+  runPiiMask,
+  runRestoreDrill,
+} from './db-backup.ts';
 
 function parseArg(args: string[], flag: string): string | undefined {
   const index = args.indexOf(flag);
@@ -65,9 +71,48 @@ async function main() {
     process.exit(result.status === 'valid' ? 0 : 1);
   }
 
+  if (command === 'backup-record') {
+    const result = await runBackupRecord(process.cwd(), targetEnv, {
+      backupType: parseArg(rest, '--type'),
+      gfsTier: parseArg(rest, '--tier'),
+      storagePath: parseArg(rest, '--path'),
+      checksumSha256: parseArg(rest, '--sha256'),
+      encryptionKeyId: parseArg(rest, '--key-id'),
+      retentionLock: hasFlag(rest, '--lock'),
+    });
+    console.log(result.markdown);
+    process.exit(result.status === 'success' ? 0 : 1);
+  }
+
+  if (command === 'gfs-prune') {
+    const result = await runGfsPrune(process.cwd(), targetEnv, {
+      dryRun: !hasFlag(rest, '--apply'),
+    });
+    console.log(result.markdown);
+    process.exit(result.status === 'success' ? 0 : 1);
+  }
+
+  if (command === 'pii-mask') {
+    const result = await runPiiMask(process.cwd(), targetEnv, {
+      apply: hasFlag(rest, '--apply'),
+    });
+    console.log(result.markdown);
+    process.exit(result.status === 'success' ? 0 : 1);
+  }
+
+  if (command === 'restore-drill') {
+    const backupIdRaw = parseArg(rest, '--backup-id');
+    const result = await runRestoreDrill(process.cwd(), targetEnv, {
+      backupId: backupIdRaw ? Number(backupIdRaw) : undefined,
+      detailNote: parseArg(rest, '--note'),
+    });
+    console.log(result.markdown);
+    process.exit(result.status === 'success' ? 0 : 1);
+  }
+
   console.error(`Unknown db-ops command: ${command}`);
   console.error(
-    'Usage: node --import tsx agentwork/db-ops/cli.ts <check|migrate|rollback|validate|history|verify-rbac> [--env dev|stg|prd]',
+    'Usage: node --import tsx agentwork/db-ops/cli.ts <check|migrate|rollback|validate|history|verify-rbac|backup-record|gfs-prune|pii-mask|restore-drill> [--env dev|stg|prd]',
   );
   process.exit(1);
 }

@@ -16,7 +16,11 @@
     "db:migrate": "node --import tsx agentwork/db-ops/cli.ts migrate",
     "db:validate": "node --import tsx agentwork/db-ops/cli.ts validate",
     "db:history": "node --import tsx agentwork/db-ops/cli.ts history",
-    "db:verify-rbac": "node --import tsx agentwork/db-ops/cli.ts verify-rbac"
+    "db:verify-rbac": "node --import tsx agentwork/db-ops/cli.ts verify-rbac",
+    "db:backup-record": "node --import tsx agentwork/db-ops/cli.ts backup-record",
+    "db:gfs-prune": "node --import tsx agentwork/db-ops/cli.ts gfs-prune",
+    "db:pii-mask": "node --import tsx agentwork/db-ops/cli.ts pii-mask",
+    "db:restore-drill": "node --import tsx agentwork/db-ops/cli.ts restore-drill"
   },
   "dependencies": {
     "express": "^4.21.2",
