@@ -4,6 +4,7 @@ import { getOpsDbPool } from '../db/pool';
 import {
   getDbOpsOverview,
   listBackupCatalog,
+  listCheckpointSnapshots,
   listDdlAuditLogs,
   listMigrationHistory,
   listRestoreDrills,
@@ -93,6 +94,16 @@ export function registerSysOpsV1Routes(
     const pool = res.locals.opsDbPool as Pool;
     try {
       const items = await listDdlAuditLogs(pool, parseLimit(req.query.limit));
+      res.json({ items });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  });
+
+  app.get('/api/v1/system/db-ops/checkpoints', requireOpsDb, async (req, res) => {
+    const pool = res.locals.opsDbPool as Pool;
+    try {
+      const items = await listCheckpointSnapshots(pool, parseLimit(req.query.limit));
       res.json({ items });
     } catch (err) {
       handleRouteError(res, err);
