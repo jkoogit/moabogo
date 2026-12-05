@@ -39,6 +39,7 @@ export const SCR_SYS_01_시스템운영관리: React.FC<{
   const [activeTab, setActiveTab] = useState<SystemTabId>('INFRA');
   const [saveToast, setSaveToast] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [refreshTick, setRefreshTick] = useState<number>(0);
 
   const showToast = (message: string) => {
     setSaveToast(message);
@@ -47,6 +48,7 @@ export const SCR_SYS_01_시스템운영관리: React.FC<{
 
   const handleRefresh = () => {
     setIsRefreshing(true);
+    setRefreshTick((prev) => prev + 1);
     setTimeout(() => {
       setIsRefreshing(false);
       showToast('인프라 관제 지표가 갱신되었습니다.');
@@ -131,7 +133,7 @@ export const SCR_SYS_01_시스템운영관리: React.FC<{
       </section>
 
       {/* 3. 8대 탭 컨텐츠 영역 (모듈화된 하위 패널 오케스트레이션) */}
-      {activeTab === 'INFRA' && <InfraSettingsTab onToast={showToast} />}
+      {activeTab === 'INFRA' && <InfraSettingsTab onToast={showToast} refreshTick={refreshTick} />}
       {activeTab === 'AUTH_SEC' && <AuthSecurityTab onToast={showToast} />}
       {activeTab === 'NOTIFY' && <NotificationMatrixTab onToast={showToast} />}
       {activeTab === 'RBAC_LEGAL' && <RbacGovernanceTab onToast={showToast} />}

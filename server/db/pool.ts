@@ -27,6 +27,8 @@ export class DatabaseUnavailableError extends Error {
 
 let activePool: Pool | null = null;
 let configuredFlag = false;
+let activeOpsPool: Pool | null = null;
+let opsConfiguredFlag = false;
 
 function readDotEnvValue(repoRoot: string, key: string): string | undefined {
   const envPath = join(repoRoot, '.env');
@@ -166,6 +168,73 @@ export async function closeDbPool(): Promise<void> {
     const poolToClose = activePool;
     activePool = null;
     configuredFlag = false;
+    await poolToClose.end();
+  }
+}
+
+export function resolveOpsDatabaseUrl(
+  env: NodeJS.ProcessEnv = process.env,
+  repoRoot: string = process.cwd(),
+): string | undefined {
+  const keys = ['DB_OPS_URL', 'DB_OPS_URL_DEV', 'DATABASE_URL_DEV'];
+  for (const key of keys) {
+    const direct = env[key]?.trim();
+    if (direct) return direct;
+  }
+  if (env.MOABOGO_DISABLE_DOTENV === '1') {
+    return undefined;
+  }
+  for (const key of keys) {
+    const fromEnv = readDotEnvValue(repoRoot, key);
+    if (fromEnv) return fromEnv;
+  }
+  return undefined;
+}
+
+/**
+ * Initialize a small isolated Pool for ops_migrator / db_ops.* read-only monitoring
+ * in SCR-SYS-01 without relaxing app_user's db_ops RBAC isolation.
+ */
+export function initOpsDbPool(options?: {
+  connectionString?: string | null;
+  env?: NodeJS.ProcessEnv;
+  repoRoot?: string;
+}): Pool | null {
+  const env = options?.env ?? process.env;
+  const url =
+    options?.connectionString !== undefined
+      ? options.connectionString?.trim() || undefined
+      : resolveOpsDatabaseUrl(env, options?.repoRoot);
+
+  if (!url) {
+    activeOpsPool = null;
+    opsConfiguredFlag = false;
+    return null;
+  }
+
+  const baseConfig = buildPoolConfig(url, env);
+  activeOpsPool = new Pool({
+    ...baseConfig,
+    max: Math.min(baseConfig.max ?? 3, 3),
+    options: '-c search_path=db_ops,public',
+  });
+  opsConfiguredFlag = true;
+  return activeOpsPool;
+}
+
+export function isOpsDbConfigured(): boolean {
+  return opsConfiguredFlag && activeOpsPool !== null;
+}
+
+export function getOpsDbPool(): Pool | null {
+  return activeOpsPool;
+}
+
+export async function closeOpsDbPool(): Promise<void> {
+  if (activeOpsPool) {
+    const poolToClose = activeOpsPool;
+    activeOpsPool = null;
+    opsConfiguredFlag = false;
     await poolToClose.end();
   }
 }

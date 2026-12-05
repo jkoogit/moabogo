@@ -16,15 +16,17 @@ import type {
 } from '../../../contracts';
 import { useRepositories } from '../../../app/RepositoryContext';
 import { RetentionPolicyPanel } from './RetentionPolicyPanel';
+import { DbOpsMonitoringPanel } from './DbOpsMonitoringPanel';
 
 interface SystemTabProps {
   onToast: (message: string) => void;
+  refreshTick?: number;
 }
 
 /* =========================================================================
    Tab 1: 인프라 상세 관제 + 스토리지 수명주기 정책
    ========================================================================= */
-export const InfraSettingsTab: React.FC<SystemTabProps> = ({ onToast }) => {
+export const InfraSettingsTab: React.FC<SystemTabProps> = ({ onToast, refreshTick = 0 }) => {
   const { repositories: { governance } } = useRepositories();
   const [retentionPolicy, setRetentionPolicy] = useState<SystemRetentionPolicy>(() =>
     governance.getRetentionPolicy()
@@ -118,6 +120,8 @@ export const InfraSettingsTab: React.FC<SystemTabProps> = ({ onToast }) => {
           <p className="text-[10px] text-slate-400 dark:text-zinc-500">오늘 완료: 48건 • OOM 재시도: 0건</p>
         </div>
       </div>
+
+      <DbOpsMonitoringPanel refreshTick={refreshTick} />
 
       <RetentionPolicyPanel
         retention={retentionPolicy}
