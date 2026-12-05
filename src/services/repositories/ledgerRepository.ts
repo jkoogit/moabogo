@@ -176,3 +176,39 @@ export const ledgerRepository: ILedgerRepository = {
     );
   },
 };
+
+/** 5P-05 고도화 백로그(BKL-OCR-03, BKL-FIX-04, BKL-EXP-06) 백엔드 API 어댑터 */
+export const p05FinanceApi = {
+  async parseCardStatement(
+    csvText: string,
+    issuer?: string,
+    ctx?: RepositoryContext
+  ): Promise<unknown> {
+    return apiClient.post('/api/v1/ledgers/parsers/card-statement', {
+      csv_text: csvText,
+      issuer,
+    }, { signal: ctx?.signal });
+  },
+
+  async runRecurringIncomeCron(runDate?: string, ctx?: RepositoryContext): Promise<unknown> {
+    return apiClient.post('/api/v1/cron/recurring-incomes/run', {
+      run_date: runDate,
+    }, { signal: ctx?.signal });
+  },
+
+  async submitBankStatementBatch(
+    payload: { ledger_id?: string; files: unknown[] },
+    ctx?: RepositoryContext
+  ): Promise<unknown> {
+    return apiClient.post('/api/v1/bank-imports/batch', payload, {
+      signal: ctx?.signal,
+      idempotencyKey: ctx?.idempotencyKey,
+    });
+  },
+
+  async searchOcrProofs(query: string, ctx?: RepositoryContext): Promise<unknown> {
+    return apiClient.get(`/api/v1/ocr/search?q=${encodeURIComponent(query)}`, {
+      signal: ctx?.signal,
+    });
+  },
+};

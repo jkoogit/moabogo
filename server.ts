@@ -15,9 +15,11 @@ import {
   upsertGameRoom,
 } from './server/repositories/gameRoomRepository';
 import { registerCoreV1Routes } from './server/routes/coreV1Routes';
+import { registerP05V1Routes } from './server/routes/p05V1Routes';
 import { registerStage2V1Routes } from './server/routes/stage2V1Routes';
 import { registerStage3V1Routes } from './server/routes/stage3V1Routes';
 import { registerSysOpsV1Routes } from './server/routes/sysOpsV1Routes';
+import { runRecurringIncomeSchedule } from './server/repositories/recurringRuleRepository';
 
 async function startServer() {
   const dbPool = initDbPool();
@@ -46,6 +48,19 @@ async function startServer() {
   registerStage2V1Routes(app);
   registerStage3V1Routes(app);
   registerSysOpsV1Routes(app);
+  registerP05V1Routes(app);
+
+  // BKL-FIX-04: 고정수입 자동 스케줄러 (1시간 주기 멱등 실행, .unref()로 종료 블로킹 방지)
+  if (dbPool && process.env.DISABLE_RECURRING_CRON !== 'true') {
+    const cronTimer = setInterval(() => {
+      const activePool = getDbPool();
+      if (!activePool) return;
+      void runRecurringIncomeSchedule(activePool).catch((err) => {
+        console.error('[MoaBogo Recurring Cron Error]', err);
+      });
+    }, 60 * 60 * 1000);
+    cronTimer.unref?.();
+  }
 
   // -------------------------------------------------------------
   // 9. Real-time Game Rooms & Cross-Device SSE Relay

@@ -27,10 +27,10 @@
 | :---: | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :--- |
 | **`BKL-DATA-01`** | **P0** | 데이터/백엔드 | PostgreSQL 16 실제 원장 테이블 마이그레이션 & ORM 연동 | **처리중** | `0009` | 2026-10-17 | `0072` (1차 Baseline 완료) | [01.데이터설계.md](/docs/04.데이터/01.데이터설계.md) · [V0001](/db/migrations/V0001__baseline_public_data_rbac.sql) |
 | **`BKL-SYNC-02`** | **P0** | 오프라인/FSD | 오프라인 우선 IndexedDB 동기화 큐 및 멱등키 일괄 동기화 | **처리중** | `0009` | 2026-10-17 | `0053` (1차 완료) | [syncEngine.ts](/src/services/syncEngine.ts) · [offlineRepository.ts](/src/services/repositories/offlineRepository.ts) |
-| **`BKL-OCR-03`** | **P1** | 인프라/ML/보안 | PDFit·PDFgpu 기반 하이브리드 PDF OCR 및 증빙처리 백엔드 고도화 | **등록** | `0009` | 2026-10-17 | - | [BKL-OCR-03 스펙](/docs/06.백로그/BKL-OCR-03_PDFit_PDFgpu_기반_PDF_OCR_및_증빙처리_백엔드_고도화_스펙.md) |
-| **`BKL-FIX-04`** | **P1** | 스케줄러/자동화 | 고정수입 자동 스케줄러(Cron) 및 6대 카드사 명세서 파서 확장 | **등록** | `0009` | 2026-10-17 | - | [02-backlog-spec.md](/docs/01.프로젝트/02-backlog-spec.md) |
+| **`BKL-OCR-03`** | **P1** | 인프라/ML/보안 | PDFit·PDFgpu 기반 하이브리드 PDF OCR 및 증빙처리 백엔드 고도화 | **완료** | `0009` | 2026-10-17 | `0077` | [BKL-OCR-03 스펙](/docs/06.백로그/BKL-OCR-03_PDFit_PDFgpu_기반_PDF_OCR_및_증빙처리_백엔드_고도화_스펙.md) · [ocrHybridEngine.ts](/server/services/ocrHybridEngine.ts) |
+| **`BKL-FIX-04`** | **P1** | 스케줄러/자동화 | 고정수입 자동 스케줄러(Cron) 및 6대 카드사 명세서 파서 확장 | **완료** | `0009` | 2026-10-17 | `0077` | [cardStatementParser.ts](/server/services/cardStatementParser.ts) · [recurringRuleRepository.ts](/server/repositories/recurringRuleRepository.ts) |
 | **`BKL-UX-05`** | **P1** | 프론트엔드/UX | 모바일 뷰포트 터치 타겟(44px) 및 레이어 팝업 반응형 최적화 | **완료** | `0010` | 2026-10-17 | `0013` · `0068` | [02-UI디자인정책-이미지.md](/docs/03.디자인/02-UI디자인정책-이미지.md) |
-| **`BKL-EXP-06`** | **P2** | 배치/데이터 | 통장 거래내역서 다중 파일 드롭존 및 대용량 배치 처리 | **등록** | `0010` | 2026-10-17 | - | [02-backlog-spec.md](/docs/01.프로젝트/02-backlog-spec.md) |
+| **`BKL-EXP-06`** | **P2** | 배치/데이터 | 통장 거래내역서 다중 파일 드롭존 및 대용량 배치 처리 | **완료** | `0010` | 2026-10-17 | `0077` | [bankImportRepository.ts](/server/repositories/bankImportRepository.ts) · [p05V1Routes.ts](/server/routes/p05V1Routes.ts) |
 | **`BKL-UX-07`** | **P2** | 프론트엔드/UX | 가계부 책꽂이 상단 여백 전역 토큰화 및 컴팩트 모드 스위치 | **완료** | `0011` | 2026-10-20 | `0068` | [LedgerBookshelfSection.tsx](/src/sample/screen/ledger/LedgerBookshelfSection.tsx) · [index.css](/src/index.css) |
 | **`BKL-UX-08`** | **P2** | 프론트엔드/UX | 플랫 레이아웃(Flat Peer Sections) 기반 전역 컴포넌트 구조 리팩토링 | **완료** | `0012` | 2026-10-22 | `0013` | [04-소스코드 및 UIUX 리팩토링 표준지침](/docs/02.아키텍처/04-소스코드_및_UIUX_리팩토링_표준지침.md) |
 | **`BKL-UX-09`** | **P2** | 프론트엔드/UX | ELM-RNG-01 증감드래그휠 햅틱 피드백 및 키보드 접근성 강화 | **완료** | `0012` | 2026-10-22 | `0068` | [ElmRng01.tsx](/src/shared/ui/controls/ElmRng01.tsx) · [04-공통요소정의서.md](/docs/03.디자인/04-공통요소정의서.md) |
@@ -56,3 +56,4 @@
 | :---: | :---: | :---: | :---: | :--- | :--- | :---: | :--- |
 | 2026-12-04 | `#182` | `[0067-01]` | MoaBogo Engineering Agent | `docs/06.백로그/README.md` 총괄 현황 관리 인덱스 신설 (상태/등록세션/등록일시/처리세션/상대경로 링크 통합) | Gemini 4 Hydrogen | Antigravity | [02-backlog-spec.md](/docs/01.프로젝트/02-backlog-spec.md) |
 | 2026-12-04 | `#186` | `[0068-02]` | MoaBogo Engineering Agent | `BKL-REF-01`, `BKL-UX-05`, `BKL-UX-07`, `BKL-UX-09`, `BKL-UI-01` 5건 완료 상태 현행화 | Gemini 4 Hydrogen | Antigravity | [BKL-UI-01 스펙](/docs/06.백로그/BKL-UI-01_미구현_공통UI토큰_확장후보.md) |
+| 2026-12-05 | `#219` | `[0077-01]` | MoaBogo Engineering Agent | `BKL-OCR-03`, `BKL-FIX-04`, `BKL-EXP-06` 3건 백엔드 파이프라인 통합 및 E2E 검증 완료 현행화 | Gemini 4 Hydrogen | Antigravity | [p05V1Routes.ts](/server/routes/p05V1Routes.ts) |
