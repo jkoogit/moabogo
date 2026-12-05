@@ -116,8 +116,27 @@ export async function setRlsUserContext(
   userId?: string | null,
 ): Promise<void> {
   if (userId && UUID_REGEX.test(userId)) {
-    await executor.query(`SELECT set_config('app.current_user_id', $1, true)`, [userId]);
+    await executor.query(`SELECT set_config('app.current_user_id', $1, true)`, [userId.trim()]);
   }
+}
+
+/**
+ * Run a read/write query with RLS user context when `executor` is a `Pool` and `userId` is a valid UUID.
+ */
+export async function runWithRls<T>(
+  executor: QueryExecutor,
+  userId: string | undefined | null,
+  fn: (exec: QueryExecutor) => Promise<T>,
+): Promise<T> {
+  if (
+    userId &&
+    UUID_REGEX.test(userId) &&
+    'connect' in executor &&
+    typeof (executor as Pool).connect === 'function'
+  ) {
+    return withTransaction(executor as Pool, (client) => fn(client), userId);
+  }
+  return fn(executor);
 }
 
 /**
