@@ -51,6 +51,17 @@ export interface DdlAuditLogRow {
   executed_at: string;
 }
 
+export interface CheckpointSnapshotRow {
+  id: number;
+  milestone_tag: string;
+  base_version: string;
+  dump_path: string;
+  checksum_sha256: string | null;
+  retention_lock_yn: boolean;
+  created_by: string;
+  created_at: string;
+}
+
 export interface GfsTierSummaryRow {
   gfs_tier: string;
   total_count: number;
@@ -145,6 +156,21 @@ export async function listDdlAuditLogs(
     `SELECT id::int, event_type, command_tag, object_type, schema_name,
             object_identity, application_name, executed_by, executed_at::text
        FROM db_ops.ddl_audit_logs
+      ORDER BY id DESC
+      LIMIT $1`,
+    [clampLimit(limit, 20)],
+  );
+  return res.rows;
+}
+
+export async function listCheckpointSnapshots(
+  executor: QueryExecutor,
+  limit?: number,
+): Promise<CheckpointSnapshotRow[]> {
+  const res = await executor.query<CheckpointSnapshotRow>(
+    `SELECT id::int, milestone_tag, base_version, dump_path, checksum_sha256,
+            retention_lock_yn, created_by, created_at::text
+       FROM db_ops.checkpoint_snapshots
       ORDER BY id DESC
       LIMIT $1`,
     [clampLimit(limit, 20)],
