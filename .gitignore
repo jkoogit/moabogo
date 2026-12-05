@@ -3,5 +3,7 @@ dist/
 .DS_Store
 *.log
 .env
+.agent-env
+*.agent-env
 .aistudio/
 scratch/

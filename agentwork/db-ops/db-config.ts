@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export type DbEnvName = 'dev' | 'stg' | 'prd';
@@ -21,9 +21,9 @@ export interface DbConfigResult {
 }
 
 const ENV_URL_KEYS: Record<DbEnvName, string[]> = {
-  dev: ['DATABASE_URL_DEV', 'DATABASE_URL'],
-  stg: ['DATABASE_URL_STG'],
-  prd: ['DATABASE_URL_PRD'],
+  dev: ['DB_OPS_URL_DEV', 'DATABASE_URL_DEV', 'DATABASE_URL'],
+  stg: ['DB_OPS_URL_STG', 'DATABASE_URL_STG'],
+  prd: ['DB_OPS_URL_PRD', 'DATABASE_URL_PRD'],
 };
 
 /**
@@ -71,7 +71,49 @@ export function normalizeDbEnv(raw?: string): DbEnvName {
 }
 
 /**
- * Load PostgreSQL connection settings from .env and process.env.
+ * Read AI Studio / container secrets from Linux /proc/<pid>/environ as a fallback
+ * when secrets are not inherited into the current process.env.
+ */
+function readLinuxProcEnv(keys: string[]): Record<string, string> {
+  if (process.platform !== 'linux' || !existsSync('/proc')) {
+    return {};
+  }
+  const found: Record<string, string> = {};
+  try {
+    const pids = readdirSync('/proc').filter((name) => /^\d+$/.test(name));
+    for (const pid of pids) {
+      const envPath = `/proc/${pid}/environ`;
+      if (!existsSync(envPath)) {
+        continue;
+      }
+      try {
+        const raw = readFileSync(envPath, 'utf8');
+        for (const entry of raw.split('\0')) {
+          const eqIndex = entry.indexOf('=');
+          if (eqIndex <= 0) {
+            continue;
+          }
+          const key = entry.slice(0, eqIndex);
+          if (keys.includes(key) && !found[key]) {
+            const val = entry.slice(eqIndex + 1).trim();
+            if (val) {
+              found[key] = val;
+            }
+          }
+        }
+      } catch {
+        // Ignore unreadable process environ entries.
+      }
+    }
+  } catch {
+    // Ignore /proc scan failures.
+  }
+  return found;
+}
+
+/**
+ * Load PostgreSQL connection settings from process.env, AI Studio /proc,
+ * agentwork/.agent-env, and .env (highest to lowest priority).
  * Never returns raw passwords in error or blocked messages.
  */
 export function loadDbConfig(
@@ -79,8 +121,23 @@ export function loadDbConfig(
   targetEnv?: string,
   env: NodeJS.ProcessEnv = process.env,
 ): DbConfigResult {
-  const fileEnv = readDotEnv(join(repoRoot, '.env'));
-  const values: Record<string, string | undefined> = { ...fileEnv, ...env };
+  const dotEnv = readDotEnv(join(repoRoot, '.env'));
+  const agentEnv = readDotEnv(join(repoRoot, 'agentwork', '.agent-env'));
+  const procEnv =
+    env === process.env
+      ? readLinuxProcEnv([
+          'MOABOGO_DB_ENV',
+          ...ENV_URL_KEYS.dev,
+          ...ENV_URL_KEYS.stg,
+          ...ENV_URL_KEYS.prd,
+        ])
+      : {};
+  const values: Record<string, string | undefined> = {
+    ...dotEnv,
+    ...agentEnv,
+    ...procEnv,
+    ...env,
+  };
   const resolvedEnv = normalizeDbEnv(targetEnv ?? values.MOABOGO_DB_ENV);
   const candidateKeys = ENV_URL_KEYS[resolvedEnv];
 

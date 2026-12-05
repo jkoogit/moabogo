@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -11,7 +11,7 @@ test('loadDbConfig returns blocked when DATABASE_URL is missing', () => {
   try {
     const result = loadDbConfig(dir, 'dev', {});
     assert.equal(result.status, 'blocked');
-    assert.deepEqual(result.missing, ['DATABASE_URL_DEV', 'DATABASE_URL']);
+    assert.deepEqual(result.missing, ['DB_OPS_URL_DEV', 'DATABASE_URL_DEV', 'DATABASE_URL']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -48,6 +48,52 @@ test('loadDbConfig isolates stg/prd keys and blocks invalid URL without leaking 
     });
     assert.equal(result.status, 'blocked');
     assert.equal(result.reason?.includes('not-a-valid-url-secret'), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadDbConfig prioritizes agentwork/.agent-env over .env and supports DB_OPS_URL_* and DATABASE_URL_*', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'moabogo-dbcfg-'));
+  try {
+    mkdirSync(join(dir, 'agentwork'), { recursive: true });
+    writeFileSync(
+      join(dir, '.env'),
+      'DATABASE_URL="postgresql://app_user:apppw@127.0.0.1:5432/moabogo_dev"\n',
+      'utf8',
+    );
+    writeFileSync(
+      join(dir, 'agentwork', '.agent-env'),
+      [
+        'DB_OPS_URL_DEV="postgresql://ops_migrator:devpw@127.0.0.1:5432/moabogo_dev"',
+        'DATABASE_URL_STG="postgresql://ops_migrator:stgpw@10.0.0.2:5432/moabogo_stg"',
+        'DB_OPS_URL_PRD="postgresql://ops_migrator:prdpw@10.0.0.3:5432/moabogo_prd?sslmode=require"',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const devCfg = loadDbConfig(dir, 'dev', {});
+    assert.equal(devCfg.status, 'ready');
+    assert.equal(devCfg.config?.user, 'ops_migrator');
+    assert.equal(devCfg.config?.database, 'moabogo_dev');
+
+    const stgCfg = loadDbConfig(dir, 'stg', {});
+    assert.equal(stgCfg.status, 'ready');
+    assert.equal(stgCfg.config?.host, '10.0.0.2');
+    assert.equal(stgCfg.config?.database, 'moabogo_stg');
+
+    const prdCfg = loadDbConfig(dir, 'prd', {});
+    assert.equal(prdCfg.status, 'ready');
+    assert.equal(prdCfg.config?.ssl, true);
+    assert.equal(prdCfg.config?.database, 'moabogo_prd');
+
+    // process.env overrides agentwork/.agent-env
+    const envOverride = loadDbConfig(dir, 'prd', {
+      DB_OPS_URL_PRD: 'postgresql://ops_ci:cipw@10.0.0.9:5432/moabogo_prd',
+    });
+    assert.equal(envOverride.status, 'ready');
+    assert.equal(envOverride.config?.user, 'ops_ci');
+    assert.equal(envOverride.config?.host, '10.0.0.9');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

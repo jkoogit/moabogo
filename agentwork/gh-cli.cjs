@@ -42,16 +42,18 @@ function resolveGitHubToken() {
     }
   } catch (_) {}
 
-  // 계층 3: .env 파일
-  try {
-    if (fs.existsSync('.env')) {
-      const envContent = fs.readFileSync('.env', 'utf-8');
-      const match = envContent.match(/^(?:GITHUB_TOKEN|GH_TOKEN)=(.*)$/m);
-      if (match && match[1]) {
-        return match[1].trim().replace(/^['"]|['"]$/g, '');
+  // 계층 3: agentwork/.agent-env 및 .env 파일
+  for (const envFile of ['agentwork/.agent-env', '.env']) {
+    try {
+      if (fs.existsSync(envFile)) {
+        const envContent = fs.readFileSync(envFile, 'utf-8');
+        const match = envContent.match(/^(?:GITHUB_TOKEN|GH_TOKEN)=(.*)$/m);
+        if (match && match[1]) {
+          return match[1].trim().replace(/^['"]|['"]$/g, '');
+        }
       }
-    }
-  } catch (_) {}
+    } catch (_) {}
+  }
 
   // 계층 3.5: GitHub CLI (gh auth token)
   try {
