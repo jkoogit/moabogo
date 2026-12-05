@@ -3,6 +3,8 @@ dist
 .git
 .github
 .env*
+*.agent-env
+agentwork
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*

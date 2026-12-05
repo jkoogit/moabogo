@@ -1,0 +1,12 @@
+# MoaBogo Agent Local Secrets Template (Copy to agentwork/.agent-env)
+# Note: agentwork/.agent-env is gitignored and used ONLY for local agent tooling.
+# In CI/CD, AI Studio, and Server (docker-compose.yml), inject these via environment variables.
+
+# PostgreSQL ops_migrator URLs for db-ops (URL-encode special characters in passwords)
+# Preferred keys (or use DATABASE_URL_DEV / DATABASE_URL_STG / DATABASE_URL_PRD):
+DB_OPS_URL_DEV=postgresql://ops_migrator:CHANGE_ME@127.0.0.1:5432/moabogo_dev
+DB_OPS_URL_STG=postgresql://ops_migrator:CHANGE_ME@127.0.0.1:5432/moabogo_stg
+DB_OPS_URL_PRD=postgresql://ops_migrator:CHANGE_ME@127.0.0.1:5432/moabogo_prd
+
+# Optional GitHub token for agentwork/gh-cli.cjs
+# GITHUB_TOKEN=

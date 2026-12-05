@@ -19,11 +19,12 @@ import {
   createReadOnlyDecoySnapshot,
   getDecoyAuditLogs,
 } from './server/decoy/decoyFixtures';
+import { initDbPool } from './server/db/pool';
+import { registerCoreV1Routes } from './server/routes/coreV1Routes';
 
-// In-Memory Sandbox Store (Seeded from isolated synthetic DecoyFixtures — WP-01 / WP-03)
+// In-Memory Sandbox Store (Stage-2 domains pending 5P-03 migration — WP-01 / WP-03)
 const initialSeed = cloneDecoySeedState();
 const DEFAULT_USER: User = initialSeed.defaultUser;
-const USERS: User[] = initialSeed.users;
 let LEDGERS: Ledger[] = initialSeed.ledgers;
 let TRANSACTIONS: Transaction[] = initialSeed.transactions;
 let OCR_TASKS: OCRTask[] = [];
@@ -33,6 +34,13 @@ let MOA_ALLOWANCES: MoaAllowance[] = initialSeed.allowances;
 let MOA_LOANS: MoaLoan[] = initialSeed.loans;
 
 async function startServer() {
+  const dbPool = initDbPool();
+  if (!dbPool) {
+    console.warn(
+      '[MoaBogo] DATABASE_URL 미설정: 메인화면 및 게스트 게임만 이용 가능하며 로그인·데이터 서비스는 503 차단됩니다.',
+    );
+  }
+
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
@@ -45,138 +53,9 @@ async function startServer() {
   });
 
   // -------------------------------------------------------------
-  // REST API Endpoints
+  // REST API Endpoints (Stage-1 PostgreSQL Persisted Core Routes)
   // -------------------------------------------------------------
-
-  // 1. Social Login
-  app.post('/api/v1/auth/social-login', (req, res) => {
-    const { provider = 'KAKAO', nickname, email } = req.body;
-    let user = USERS.find((u) => u.provider === provider && (!email || u.email === email));
-    if (!user) {
-      user = {
-        user_id: `u-${Date.now()}`,
-        email: email || `${provider.toLowerCase()}_decoy@example.invalid`,
-        nickname: nickname || `${provider} 사용자`,
-        provider,
-        provider_id: `${provider.toLowerCase()}_${Date.now()}`,
-        created_at: new Date().toISOString(),
-      };
-      USERS.push(user);
-    }
-    res.json({
-      success: true,
-      user,
-      token: `jwt-mock-${user.user_id}`,
-      message: '로그인 성공',
-    });
-  });
-
-  // Current User & OCR key settings
-  app.get('/api/v1/user/me', (req, res) => {
-    res.json(DEFAULT_USER);
-  });
-
-  app.post('/api/v1/user/ocr-key', (req, res) => {
-    const { personal_ocr_key } = req.body;
-    DEFAULT_USER.personal_ocr_key = personal_ocr_key || '';
-    res.json({ success: true, personal_ocr_key: DEFAULT_USER.personal_ocr_key });
-  });
-
-  // 2. Ledgers
-  app.get('/api/v1/ledgers', (req, res) => {
-    res.json(LEDGERS);
-  });
-
-  app.post('/api/v1/ledgers', (req, res) => {
-    const { ledger_name, ledger_type = 'GROUP', is_instance = false } = req.body;
-    if (!ledger_name) {
-      return res.status(400).json({ error: '가계부 이름을 입력해주세요.' });
-    }
-    const newLedger: Ledger = {
-      ledger_id: `led-${Date.now()}`,
-      owner_id: DEFAULT_USER.user_id,
-      ledger_name,
-      ledger_type,
-      is_instance,
-      role: 'OWNER',
-      created_at: new Date().toISOString(),
-    };
-    LEDGERS.push(newLedger);
-    res.status(201).json(newLedger);
-  });
-
-  // 3. Transactions
-  app.get('/api/v1/ledgers/:ledgerId/transactions', (req, res) => {
-    const { ledgerId } = req.params;
-    const txs = TRANSACTIONS.filter((t) => t.ledger_id === ledgerId).sort(
-      (a, b) => new Date(b.transaction_date).getTime() - new Date(a.transaction_date).getTime()
-    );
-    res.json(txs);
-  });
-
-  app.post('/api/v1/ledgers/:ledgerId/transactions', (req, res) => {
-    const { ledgerId } = req.params;
-    const {
-      transaction_type = 'EXPENSE',
-      amount,
-      merchant_name,
-      category_name = '기타',
-      transaction_date = new Date().toISOString(),
-      is_asset_transfer = false,
-      note = '',
-      force = false,
-    } = req.body;
-
-    if (!amount || !merchant_name) {
-      return res.status(400).json({ error: '금액과 가맹점명을 정확히 입력해주세요.' });
-    }
-
-    // Duplicate check: [날짜 + 금액 + 가맹점]
-    const dateStr = new Date(transaction_date).toISOString().slice(0, 10);
-    const duplicate = TRANSACTIONS.find(
-      (t) =>
-        t.ledger_id === ledgerId &&
-        t.amount === Number(amount) &&
-        t.merchant_name.trim().toLowerCase() === merchant_name.trim().toLowerCase() &&
-        t.transaction_date.slice(0, 10) === dateStr
-    );
-
-    if (duplicate && !force) {
-      return res.status(409).json({
-        warning: 'DUPLICATE_SUSPECTED',
-        message: '동일 날짜, 동일 금액, 동일 가맹점의 내역이 이미 존재합니다.',
-        duplicate_id: duplicate.transaction_id,
-      });
-    }
-
-    const newTx: Transaction = {
-      transaction_id: `tx-${Date.now()}`,
-      ledger_id: ledgerId,
-      user_id: DEFAULT_USER.user_id,
-      transaction_type,
-      amount: Number(amount),
-      merchant_name,
-      category_name,
-      transaction_date,
-      is_asset_transfer: Boolean(is_asset_transfer),
-      created_at: new Date().toISOString(),
-      note,
-    };
-
-    TRANSACTIONS.unshift(newTx);
-    res.status(201).json(newTx);
-  });
-
-  // Delete transaction (support testing offline stale conflict)
-  app.delete('/api/v1/transactions/:id', (req, res) => {
-    const { id } = req.params;
-    const idx = TRANSACTIONS.findIndex((t) => t.transaction_id === id);
-    if (idx !== -1) {
-      TRANSACTIONS.splice(idx, 1);
-      return res.json({ success: true, deleted_id: id });
-    }
-    res.status(404).json({ error: '내역을 찾을 수 없습니다.' });
-  });
+  registerCoreV1Routes(app);
 
   // 3-1. Offline-First Sync Queue (Idempotency Key + LWW Conflict Resolution)
   interface SyncServerEntityState {
