@@ -4,6 +4,24 @@ import type { Pool } from 'pg';
 import { requireAuth } from '../auth/authMiddleware';
 import { getDbPool } from '../db/pool';
 import {
+  getActiveGameRoom,
+  hashHostToken,
+  upsertGameRoom,
+  type GameLiveType,
+} from '../repositories/gameRoomRepository';
+import {
+  claimSeatAtomically,
+  computeAuthoritativeLadder,
+  computeAuthoritativeRoulette,
+  GameSecurityError,
+  verifyHostToken,
+} from '../services/gameSecurityEngine';
+import {
+  buildInviteQrSvgDataUrl,
+  createShortUrlStore,
+  ShortUrlValidationError,
+} from '../services/shortUrlService';
+import {
   listBankStatementImports,
   processBankStatementBatch,
   type BankBatchFileInput,
@@ -62,6 +80,7 @@ export function registerP05V1Routes(
 ): void {
   const resolvePool = options.resolvePool ?? getDbPool;
   const requireDb = createRequireDbMiddleware(resolvePool);
+  const shortUrlStore = createShortUrlStore();
 
   // -------------------------------------------------------------
   // 1. BKL-OCR-03: 하이브리드 PDF/이미지 OCR 및 통합 검색
@@ -463,5 +482,194 @@ export function registerP05V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
+  });
+
+  // -------------------------------------------------------------
+  // 4. BKL-LAD-03: 사다리·룰렛 게임공유 영속 세션 · 좌석 락 · CSPRNG/HMAC 권위 결과
+  // -------------------------------------------------------------
+  app.post('/api/v1/games/rooms', requireAuth, requireDb, async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    const {
+      room_code,
+      game_type = 'LADDER',
+      host_tab_id = 'host-tab',
+      host_name = '방장',
+      data = {},
+    } = req.body ?? {};
+    const gameType: GameLiveType =
+      game_type === 'ROULETTE' || game_type === 'SETTLEMENT' ? game_type : 'LADDER';
+    const roomCode =
+      typeof room_code === 'string' && /^[A-Z0-9_-]{4,24}$/i.test(room_code.trim())
+        ? room_code.trim().toUpperCase()
+        : `LAD-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const hostToken = crypto.randomBytes(16).toString('hex');
+    const hostTokenHash = hashHostToken(hostToken);
+
+    try {
+      const userId = resolveRequestUserId(req, res);
+      const now = Date.now();
+      const record = await upsertGameRoom(
+        pool,
+        {
+          roomCode,
+          gameType,
+          hostTokenHash,
+          state: {
+            hostTabId: String(host_tab_id),
+            hostName: String(host_name).slice(0, 40),
+            isClosed: false,
+            data: typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {},
+            lastActive: now,
+            createdAt: now,
+          },
+        },
+        userId ? { by: userId } : undefined,
+      );
+      res.status(201).json({
+        room_id: record.roomId,
+        room_code: record.roomCode,
+        game_type: record.gameType,
+        host_token: hostToken,
+        expires_at: record.expiresAt,
+      });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  });
+
+  app.get('/api/v1/games/rooms/:roomCode', requireDb, async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    try {
+      const room = await getActiveGameRoom(pool, String(req.params.roomCode).toUpperCase());
+      if (!room) {
+        res.status(404).json({ error: '활성화된 게임방을 찾을 수 없습니다.' });
+        return;
+      }
+      res.json({
+        room_id: room.roomId,
+        room_code: room.roomCode,
+        game_type: room.gameType,
+        state: room.state,
+        expires_at: room.expiresAt,
+      });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  });
+
+  app.post('/api/v1/games/rooms/:roomCode/claim-seat', requireDb, async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    const { seat_index, participant_name, tab_id } = req.body ?? {};
+    try {
+      const claimed = await claimSeatAtomically(pool, {
+        roomCode: String(req.params.roomCode).toUpperCase(),
+        seatIndex: Number(seat_index),
+        participantName: String(participant_name ?? ''),
+        tabId: String(tab_id ?? ''),
+      });
+      res.json(claimed);
+    } catch (err) {
+      if (err instanceof GameSecurityError) {
+        res.status(err.statusCode).json({ error: err.message, code: err.code });
+        return;
+      }
+      handleRouteError(res, err);
+    }
+  });
+
+  app.post('/api/v1/games/rooms/:roomCode/resolve', requireDb, async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    const roomCode = String(req.params.roomCode).toUpperCase();
+    const { host_token, participant_count = 4, winner_count = 1, items = [] } = req.body ?? {};
+    try {
+      const room = await getActiveGameRoom(pool, roomCode);
+      if (!room) {
+        res.status(404).json({ error: '활성화된 게임방을 찾을 수 없습니다.' });
+        return;
+      }
+      if (!verifyHostToken(String(host_token ?? ''), room.hostTokenHash)) {
+        res.status(403).json({ error: '방장 인증 토큰이 유효하지 않습니다.', code: 'INVALID_HOST_TOKEN' });
+        return;
+      }
+      if (room.state.isClosed === true) {
+        res.status(409).json({
+          error: '이미 결과가 확정된 게임방입니다.',
+          code: 'GAME_ROOM_CLOSED',
+          result: room.state.finalResult ?? null,
+        });
+        return;
+      }
+      const authoritativeResult =
+        room.gameType === 'ROULETTE'
+          ? computeAuthoritativeRoulette({
+              roomCode,
+              items: Array.isArray(items) ? items : [],
+            })
+          : computeAuthoritativeLadder({
+              roomCode,
+              participantCount: Number(participant_count),
+              winnerCount: Number(winner_count),
+            });
+
+      const updated = await upsertGameRoom(pool, {
+        roomCode,
+        gameType: room.gameType,
+        hostTokenHash: room.hostTokenHash,
+        state: {
+          ...room.state,
+          isClosed: true,
+          closedAt: Date.now(),
+          finalResult: authoritativeResult,
+          lastActive: Date.now(),
+        },
+      });
+      res.json({
+        room_code: updated.roomCode,
+        result: authoritativeResult,
+      });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  });
+
+  // -------------------------------------------------------------
+  // 5. BKL-DUT-01: 모아당번 단축 URL(/i/:shortCode) 및 QR코드 연계
+  // -------------------------------------------------------------
+  app.post('/api/v1/short-urls', requireAuth, (req, res) => {
+    const { target_path, ttl_seconds, label } = req.body ?? {};
+    try {
+      const userId = resolveRequestUserId(req, res) ?? 'unknown';
+      const record = shortUrlStore.create({
+        targetPath: String(target_path ?? ''),
+        createdByUserId: userId,
+        ttlSeconds: typeof ttl_seconds === 'number' ? ttl_seconds : undefined,
+      });
+      const shortPath = `/i/${record.shortCode}`;
+      res.status(201).json({
+        short_code: record.shortCode,
+        short_path: shortPath,
+        target_path: record.targetPath,
+        expires_at: record.expiresAt,
+        qr_svg_data_url: buildInviteQrSvgDataUrl(
+          shortPath,
+          typeof label === 'string' && label.trim() ? label.trim() : 'MoaBogo Invite',
+        ),
+      });
+    } catch (err) {
+      if (err instanceof ShortUrlValidationError) {
+        res.status(err.statusCode).json({ error: err.message, code: err.code });
+        return;
+      }
+      handleRouteError(res, err);
+    }
+  });
+
+  app.get('/i/:shortCode', (req, res) => {
+    const record = shortUrlStore.resolve(String(req.params.shortCode ?? ''));
+    if (!record) {
+      res.status(404).json({ error: '유효하지 않거나 만료된 단축 URL입니다.' });
+      return;
+    }
+    res.redirect(302, record.targetPath);
   });
 }
