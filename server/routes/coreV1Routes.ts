@@ -37,6 +37,14 @@ export function registerCoreV1Routes(
 ): void {
   const requireDb = createRequireDbMiddleware(resolvePool);
 
+  app.get('/api/v1/health', (_req, res) => {
+    res.status(200).json({
+      status: 'ok',
+      env: process.env.SYS_ENV || process.env.NODE_ENV || 'development',
+      uptimeSec: Math.floor(process.uptime()),
+    });
+  });
+
   app.get('/api/v1/health/db', async (_req, res) => {
     const health = await checkDbHealth(resolvePool());
     res.status(health.connected ? 200 : 503).json(health);
