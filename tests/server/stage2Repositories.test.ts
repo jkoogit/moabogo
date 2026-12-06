@@ -19,6 +19,7 @@ import {
   processSyncBatch,
   resolveSyncConflict,
 } from '../../server/repositories/syncRepository';
+import { signAuthToken } from '../../server/auth/tokenService';
 import { registerStage2V1Routes } from '../../server/routes/stage2V1Routes';
 
 function createMockPool(
@@ -131,6 +132,7 @@ test('processSyncBatch handles idempotent replay and conflict resolution', async
   });
 
   const res = await processSyncBatch(pool, {
+    userId,
     items: [
       { id: 'q-1', idempotency_key: 'dup-key' },
       { id: 'q-2', idempotency_key: 'new-key', type: 'LEDGER_EXPENSE', title: '편의점', amount: 4500 },
@@ -142,11 +144,15 @@ test('processSyncBatch handles idempotent replay and conflict resolution', async
   assert.equal(res.results[1].idempotent_replay, false);
   assert.ok(queries.some((q) => q.sql.includes('INSERT INTO public.transactions')));
 
-  const resolved = await resolveSyncConflict(pool, {
-    id: 'q-1',
-    idempotency_key: 'dup-key',
-    action: 'OVERWRITE',
-  });
+  const resolved = await resolveSyncConflict(
+    pool,
+    {
+      id: 'q-1',
+      idempotency_key: 'dup-key',
+      action: 'OVERWRITE',
+    },
+    userId,
+  );
   assert.equal(resolved.status, 'SYNCED');
   assert.equal(resolved.server_version, 3);
 });
@@ -321,11 +327,14 @@ test('Stage-2 routes return 503 DB_UNAVAILABLE when database pool is unavailable
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
 
+  const token = signAuthToken({ userId: '01950000-0000-7000-8000-000000000001' });
   try {
     const addr = server.address();
     assert.ok(addr && typeof addr !== 'string');
     for (const path of ['/api/v1/sync/queue', '/api/v1/duties', '/api/v1/allowance', '/api/v1/loans']) {
-      const res = await fetch(`http://127.0.0.1:${addr.port}${path}`);
+      const res = await fetch(`http://127.0.0.1:${addr.port}${path}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
       const data = (await res.json()) as { code: string };
       assert.equal(res.status, 503);
       assert.equal(data.code, 'DB_UNAVAILABLE');

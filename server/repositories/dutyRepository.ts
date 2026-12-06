@@ -12,7 +12,6 @@ import {
   type QueryExecutor,
 } from '../db/repository';
 import { resolveUserAndGroupLedger } from './contextResolver';
-import { getLatestActiveUser } from './userRepository';
 
 export interface PersistedMoaDuty extends MoaDuty {
   version: number;
@@ -306,11 +305,7 @@ export async function approveDuty(
       );
     }
 
-    let resolvedApprover = isUuid(approverUserId) ? approverUserId.trim() : undefined;
-    if (!resolvedApprover) {
-      const active = await getLatestActiveUser(client);
-      resolvedApprover = active?.user_id;
-    }
+    const resolvedApprover = isUuid(approverUserId) ? approverUserId.trim() : undefined;
 
     const nowIso = new Date().toISOString();
     const nextConfig = {

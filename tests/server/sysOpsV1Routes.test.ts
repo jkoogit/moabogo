@@ -4,7 +4,17 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import type { Pool } from 'pg';
+import { signAuthToken } from '../../server/auth/tokenService.ts';
 import { registerSysOpsV1Routes } from '../../server/routes/sysOpsV1Routes.ts';
+
+const TEST_OPS_TOKEN = signAuthToken({
+  userId: '01950000-0000-7000-8000-000000000099',
+  role: 'OPS',
+});
+const TEST_USER_TOKEN = signAuthToken({
+  userId: '01950000-0000-7000-8000-000000000001',
+  role: 'USER',
+});
 
 async function withServer(
   resolveOpsPool: () => Pool | null,
@@ -36,7 +46,17 @@ test('sysOpsV1Routes returns 503 DB_OPS_UNAVAILABLE when opsPool is null', async
         '/api/v1/system/db-ops/ddl-audits',
         '/api/v1/system/db-ops/checkpoints',
       ]) {
-        const res = await fetch(`${baseUrl}${path}`);
+        const unauthRes = await fetch(`${baseUrl}${path}`);
+        assert.equal(unauthRes.status, 401);
+
+        const forbiddenRes = await fetch(`${baseUrl}${path}`, {
+          headers: { Authorization: `Bearer ${TEST_USER_TOKEN}` },
+        });
+        assert.equal(forbiddenRes.status, 403);
+
+        const res = await fetch(`${baseUrl}${path}`, {
+          headers: { Authorization: `Bearer ${TEST_OPS_TOKEN}` },
+        });
         assert.equal(res.status, 503);
         const body = (await res.json()) as { code: string };
         assert.equal(body.code, 'DB_OPS_UNAVAILABLE');
@@ -99,18 +119,24 @@ test('sysOpsV1Routes returns 200 JSON for all 6 db_ops endpoints with query filt
   await withServer(
     () => fakePool,
     async (baseUrl) => {
-      const overviewRes = await fetch(`${baseUrl}/api/v1/system/db-ops/overview`);
+      const overviewRes = await fetch(`${baseUrl}/api/v1/system/db-ops/overview`, {
+        headers: { Authorization: `Bearer ${TEST_OPS_TOKEN}` },
+      });
       assert.equal(overviewRes.status, 200);
       const overview = (await overviewRes.json()) as { public_table_count: number };
       assert.equal(overview.public_table_count, 59);
 
-      const backupsRes = await fetch(`${baseUrl}/api/v1/system/db-ops/backups?env=prd&limit=5`);
+      const backupsRes = await fetch(`${baseUrl}/api/v1/system/db-ops/backups?env=prd&limit=5`, {
+        headers: { Authorization: `Bearer ${TEST_OPS_TOKEN}` },
+      });
       assert.equal(backupsRes.status, 200);
       const backups = (await backupsRes.json()) as { items: Array<{ env_name: string }> };
       assert.equal(backups.items[0].env_name, 'prd');
       assert.ok(recordedParams.some((p) => p[0] === 'prd' && p[1] === 5));
 
-      const checkpointsRes = await fetch(`${baseUrl}/api/v1/system/db-ops/checkpoints?limit=10`);
+      const checkpointsRes = await fetch(`${baseUrl}/api/v1/system/db-ops/checkpoints?limit=10`, {
+        headers: { Authorization: `Bearer ${TEST_OPS_TOKEN}` },
+      });
       assert.equal(checkpointsRes.status, 200);
       const checkpoints = (await checkpointsRes.json()) as {
         items: Array<{ milestone_tag: string }>;

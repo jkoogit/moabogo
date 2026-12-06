@@ -32,6 +32,7 @@ import {
   findOrCreateSocialUser,
   updateUserOcrKey,
 } from '../../server/repositories/userRepository';
+import { signAuthToken } from '../../server/auth/tokenService';
 import { registerCoreV1Routes } from '../../server/routes/coreV1Routes';
 
 async function requestJson(
@@ -153,7 +154,30 @@ test('unconfigured DATABASE_URL blocks login and ledger APIs with 503 DB_UNAVAIL
     assert.equal(loginRes.status, 503);
     assert.equal(loginRes.data.code, 'DB_UNAVAILABLE');
 
-    const ledgersRes = await requestJson(server, 'GET', '/api/v1/ledgers');
+    const unauthLedgersRes = await requestJson(server, 'GET', '/api/v1/ledgers');
+    assert.equal(unauthLedgersRes.status, 401);
+
+    const token = signAuthToken({ userId: '01950000-0000-7000-8000-000000000001' });
+    const ledgersRes = await new Promise<{ status: number; data: Record<string, unknown> }>((resolve, reject) => {
+      const addr = server.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      const req = http.request(
+        {
+          hostname: '127.0.0.1',
+          port,
+          path: '/api/v1/ledgers',
+          method: 'GET',
+          headers: { Authorization: `Bearer ${token}` },
+        },
+        (res) => {
+          let raw = '';
+          res.on('data', (c) => (raw += c));
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, data: JSON.parse(raw) }));
+        },
+      );
+      req.on('error', reject);
+      req.end();
+    });
     assert.equal(ledgersRes.status, 503);
     assert.equal(ledgersRes.data.code, 'DB_UNAVAILABLE');
 

@@ -5,11 +5,11 @@ import {
   type QueryExecutor,
 } from '../db/repository';
 import { listLedgers } from './ledgerRepository';
-import { findOrCreateSocialUser, getLatestActiveUser } from './userRepository';
 
 /**
  * 요청자 UUID 및 기본 GROUP 가계부 UUID를 안전하게 조회/생성합니다.
  * Pool 또는 트랜잭션 PoolClient(QueryExecutor) 모두에서 동작합니다.
+ * 인증된 userId가 없으면 Fail-Closed 원칙에 따라 즉시 거부합니다.
  */
 export async function resolveUserAndGroupLedger(
   executor: QueryExecutor,
@@ -19,21 +19,11 @@ export async function resolveUserAndGroupLedger(
     actor?: AuditActor;
   },
 ): Promise<{ userId: string; nickname: string; ledgerId: string }> {
-  const activeUser = await getLatestActiveUser(executor);
-  let resolvedUserId = isUuid(options?.userId)
-    ? options!.userId!.trim()
-    : activeUser?.user_id;
-  let nickname = activeUser?.nickname ?? '모아보고_기본사용자';
-
-  if (!resolvedUserId) {
-    const created = await findOrCreateSocialUser(
-      executor,
-      { provider: 'KAKAO', nickname },
-      options?.actor,
-    );
-    resolvedUserId = created.user_id;
-    nickname = created.nickname;
+  if (!isUuid(options?.userId)) {
+    throw new Error('UNAUTHORIZED: 유효한 인증 사용자 ID(UUID)가 필요합니다.');
   }
+  const resolvedUserId = options!.userId!.trim();
+  const nickname = '모아보고_사용자';
 
   let resolvedLedgerId = isUuid(options?.ledgerId)
     ? options!.ledgerId!.trim()

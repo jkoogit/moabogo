@@ -1,5 +1,6 @@
 import type { Express } from 'express';
 import type { Pool } from 'pg';
+import { requireAuth } from '../auth/authMiddleware';
 import { getDbPool } from '../db/pool';
 import {
   createLoan,
@@ -42,10 +43,10 @@ export function registerStage2V1Routes(
   // -------------------------------------------------------------
   // 1. Offline-First Sync Queue
   // -------------------------------------------------------------
-  app.get('/api/v1/sync/queue', requireDb, async (req, res) => {
+  app.get('/api/v1/sync/queue', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
-      const items = await listSyncQueue(pool, resolveRequestUserId(req));
+      const items = await listSyncQueue(pool, resolveRequestUserId(req, res));
       res.json({
         processed_count: items.length,
         items,
@@ -55,7 +56,7 @@ export function registerStage2V1Routes(
     }
   });
 
-  app.post('/api/v1/sync/batch', requireDb, async (req, res) => {
+  app.post('/api/v1/sync/batch', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { conflict_policy = 'MANUAL_CONFIRM', items } = req.body ?? {};
     if (!Array.isArray(items)) {
@@ -63,7 +64,7 @@ export function registerStage2V1Routes(
       return;
     }
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const result = await processSyncBatch(
         pool,
         { conflict_policy, items, userId },
@@ -75,7 +76,7 @@ export function registerStage2V1Routes(
     }
   });
 
-  app.post('/api/v1/sync/resolve', requireDb, async (req, res) => {
+  app.post('/api/v1/sync/resolve', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { id, idempotency_key, entity_id, action, summary_title } = req.body ?? {};
     if (!id || (action !== 'OVERWRITE' && action !== 'DISCARD')) {
@@ -85,7 +86,7 @@ export function registerStage2V1Routes(
       return;
     }
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const result = await resolveSyncConflict(
         pool,
         { id, idempotency_key, entity_id, action, summary_title },
@@ -101,7 +102,7 @@ export function registerStage2V1Routes(
   // -------------------------------------------------------------
   // 2. MoaDuty (모아당번)
   // -------------------------------------------------------------
-  app.get('/api/v1/duties', requireDb, async (req, res) => {
+  app.get('/api/v1/duties', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const ledgerId =
@@ -113,7 +114,7 @@ export function registerStage2V1Routes(
     }
   });
 
-  app.post('/api/v1/duties', requireDb, async (req, res) => {
+  app.post('/api/v1/duties', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const {
       ledger_id,
@@ -129,7 +130,7 @@ export function registerStage2V1Routes(
       return;
     }
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const created = await createDuty(
         pool,
         {
@@ -149,12 +150,12 @@ export function registerStage2V1Routes(
     }
   });
 
-  app.post('/api/v1/duties/:id/proof', requireDb, async (req, res) => {
+  app.post('/api/v1/duties/:id/proof', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const id = String(req.params.id ?? '');
     const { proof_image_url, memo } = req.body ?? {};
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const duty = await submitDutyProof(
         pool,
         id,
@@ -171,11 +172,11 @@ export function registerStage2V1Routes(
     }
   });
 
-  app.post('/api/v1/duties/:id/approve', requireDb, async (req, res) => {
+  app.post('/api/v1/duties/:id/approve', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const id = String(req.params.id ?? '');
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const duty = await approveDuty(pool, id, userId, userId ? { by: userId } : undefined);
       if (!duty) {
         res.status(404).json({ error: '당번 과업을 찾을 수 없습니다.' });
@@ -190,7 +191,7 @@ export function registerStage2V1Routes(
   // -------------------------------------------------------------
   // 3. MoaAllowance (모아용돈)
   // -------------------------------------------------------------
-  app.get('/api/v1/allowance', requireDb, async (_req, res) => {
+  app.get('/api/v1/allowance', requireAuth, requireDb, async (_req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const items = await listAllowances(pool);
@@ -200,7 +201,7 @@ export function registerStage2V1Routes(
     }
   });
 
-  app.post('/api/v1/allowance/request', requireDb, async (req, res) => {
+  app.post('/api/v1/allowance/request', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { amount, reason, requester_name, requester_user_id } = req.body ?? {};
     if (!amount || !reason) {
@@ -208,7 +209,7 @@ export function registerStage2V1Routes(
       return;
     }
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const created = await requestAllowance(
         pool,
         {
@@ -226,12 +227,12 @@ export function registerStage2V1Routes(
     }
   });
 
-  app.post('/api/v1/allowance/:id/pay', requireDb, async (req, res) => {
+  app.post('/api/v1/allowance/:id/pay', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const id = String(req.params.id ?? '');
     const { payment_method = 'TOSS' } = req.body ?? {};
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const allowance = await payAllowance(
         pool,
         id,
@@ -251,7 +252,7 @@ export function registerStage2V1Routes(
   // -------------------------------------------------------------
   // 4. MoaLoan (모아빌림)
   // -------------------------------------------------------------
-  app.get('/api/v1/loans', requireDb, async (_req, res) => {
+  app.get('/api/v1/loans', requireAuth, requireDb, async (_req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const items = await listLoans(pool);
@@ -261,7 +262,7 @@ export function registerStage2V1Routes(
     }
   });
 
-  app.post('/api/v1/loans', requireDb, async (req, res) => {
+  app.post('/api/v1/loans', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { borrower_name, amount, due_date, note, ledger_id } = req.body ?? {};
     if (!borrower_name || !amount || !due_date) {
@@ -269,7 +270,7 @@ export function registerStage2V1Routes(
       return;
     }
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const created = await createLoan(
         pool,
         {
@@ -288,12 +289,12 @@ export function registerStage2V1Routes(
     }
   });
 
-  app.post('/api/v1/loans/:id/repay', requireDb, async (req, res) => {
+  app.post('/api/v1/loans/:id/repay', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const id = String(req.params.id ?? '');
     const { amount, note = '상환금 입금' } = req.body ?? {};
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const loan = await repayLoan(
         pool,
         id,
