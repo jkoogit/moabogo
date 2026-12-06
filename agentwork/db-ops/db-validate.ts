@@ -1,7 +1,10 @@
 import { join } from 'node:path';
 import { createDbClient, type DbClient } from './db-client.ts';
 import { loadDbConfig, readDotEnv, type DbConfig, type DbEnvName } from './db-config.ts';
-import { loadMigrationFiles } from './db-migrate.ts';
+import { computeEffectiveAppliedMigrations, loadMigrationFiles } from './db-migrate.ts';
+
+export const EXPECTED_PUBLIC_TABLE_COUNT = 59;
+export const EXPECTED_DB_OPS_TABLE_COUNT = 5;
 
 export interface DbValidateItem {
   name: string;
@@ -133,18 +136,20 @@ export async function runDbValidate(
 
     const historyRes = await client.query<{
       version: string;
+      script_type: string;
       script_name: string;
       checksum_sha256: string;
       executed_at: string;
     }>(`
-      SELECT version, script_name, checksum_sha256, executed_at::text
+      SELECT version, script_type, script_name, checksum_sha256, executed_at::text
       FROM db_ops.migration_history
-      WHERE success_yn = TRUE AND script_type = 'V'
-      ORDER BY version ASC
+      WHERE success_yn = TRUE AND script_type IN ('V', 'B', 'U')
+      ORDER BY id ASC
     `);
 
+    const effectiveApplied = computeEffectiveAppliedMigrations(historyRes.rows);
     const appliedVersions = new Set<string>();
-    for (const row of historyRes.rows) {
+    for (const row of effectiveApplied.values()) {
       appliedVersions.add(row.version);
       const local = localMap.get(row.version);
       if (!local) {
@@ -199,17 +204,17 @@ export async function runDbValidate(
 
     checks.push({
       name: `${targetSchema}_tables`,
-      status: targetTableCount >= 59 ? 'pass' : 'fail',
-      detail: `${targetTableCount} / 59 expected`,
+      status: targetTableCount >= EXPECTED_PUBLIC_TABLE_COUNT ? 'pass' : 'fail',
+      detail: `${targetTableCount} / ${EXPECTED_PUBLIC_TABLE_COUNT} expected`,
     });
-    if (targetTableCount < 59) hasFailure = true;
+    if (targetTableCount < EXPECTED_PUBLIC_TABLE_COUNT) hasFailure = true;
 
     checks.push({
       name: 'db_ops_tables',
-      status: opsCount >= 5 ? 'pass' : 'fail',
-      detail: `${opsCount} / 5 expected`,
+      status: opsCount >= EXPECTED_DB_OPS_TABLE_COUNT ? 'pass' : 'fail',
+      detail: `${opsCount} / ${EXPECTED_DB_OPS_TABLE_COUNT} expected`,
     });
-    if (opsCount < 5) hasFailure = true;
+    if (opsCount < EXPECTED_DB_OPS_TABLE_COUNT) hasFailure = true;
 
     const triggerRes = await client.query<{ evtname: string; evtenabled: string }>(`
       SELECT evtname, evtenabled::text

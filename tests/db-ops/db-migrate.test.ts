@@ -4,12 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import type { DbClient } from '../../agentwork/db-ops/db-client.ts';
 import {
+  computeEffectiveAppliedMigrations,
   computeSha256,
   detectPrdUnsafeStatements,
   loadMigrationFiles,
   parseMigrationFilename,
+  runDbMigrate,
   runDbRollback,
+  stripSqlComments,
 } from '../../agentwork/db-ops/db-migrate.ts';
 
 test('parseMigrationFilename parses V/U/B scripts and ignores invalid names', () => {
@@ -90,6 +94,67 @@ test('runDbRollback blocks Undo execution in prd and stg environments', async ()
     else process.env.DATABASE_URL_STG = prevStg;
     if (prevPrd === undefined) delete process.env.DATABASE_URL_PRD;
     else process.env.DATABASE_URL_PRD = prevPrd;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('detectPrdUnsafeStatements detects destructive DDL inside dollar-quoted DO blocks', () => {
+  const dollarQuotedSql = `
+    DO $$
+    BEGIN
+      -- comment inside block
+      EXECUTE 'SELECT 1';
+      DROP TABLE public.users;
+    END $$;
+  `;
+  assert.deepEqual(detectPrdUnsafeStatements(dollarQuotedSql), ['DROP TABLE']);
+
+  const stripped = stripSqlComments("SELECT '-- keep' AS note; -- remove comment");
+  assert.equal(stripped.includes("'-- keep'"), true);
+  assert.equal(stripped.includes('remove comment'), false);
+});
+
+test('computeEffectiveAppliedMigrations allows re-applying V script after U rollback', () => {
+  const effective = computeEffectiveAppliedMigrations([
+    { version: '0001', script_type: 'V', script_name: 'V0001__init.sql', checksum_sha256: 'aaa' },
+    { version: '0002', script_type: 'V', script_name: 'V0002__feat.sql', checksum_sha256: 'bbb' },
+    { version: '0002', script_type: 'U', script_name: 'U0002__feat.sql', checksum_sha256: 'ccc' },
+  ]);
+  assert.equal(effective.has('0001'), true);
+  assert.equal(effective.has('0002'), false);
+});
+
+test('runDbMigrate blocks concurrent execution when pg_try_advisory_lock returns false', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'moabogo-lock-'));
+  try {
+    writeFileSync(join(dir, 'V0001__init.sql'), 'SELECT 1;\n', 'utf8');
+    const prevDev = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = 'postgresql://u:p@127.0.0.1:5432/moabogo_dev';
+    try {
+      let ended = false;
+      const lockedMockClient: DbClient = {
+        async query(sql: string) {
+          if (sql.includes('pg_try_advisory_lock')) {
+            return { rows: [{ locked: false }] };
+          }
+          return { rows: [] };
+        },
+        async end() {
+          ended = true;
+        },
+      };
+      const res = await runDbMigrate(dir, 'dev', {
+        migrationsDir: dir,
+        clientFactory: async () => lockedMockClient,
+      });
+      assert.equal(res.status, 'blocked');
+      assert.match(res.items[0].detail, /advisory lock/);
+      assert.equal(ended, true);
+    } finally {
+      if (prevDev === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = prevDev;
+    }
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

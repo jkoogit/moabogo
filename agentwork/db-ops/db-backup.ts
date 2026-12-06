@@ -51,11 +51,19 @@ export interface PiiColumnTarget {
   column_name: string;
 }
 
+const SAFE_IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+
+/**
+ * _enc PII 컬럼 목록을 기반으로 멱등적 MD5 마스킹 UPDATE SQL 문장을 생성합니다.
+ * 짧은 VARCHAR 컬럼과의 호환성을 위해 마스킹 결과 길이를 최대 16자로 제한합니다.
+ */
 export function buildPiiMaskStatements(targets: PiiColumnTarget[]): string[] {
-  return targets.map(
-    ({ table_name, column_name }) =>
-      `UPDATE public."${table_name}" SET "${column_name}" = 'MASKED_' || substr(md5(coalesce("${column_name}", '') || ':' || ctid::text), 1, 12) WHERE "${column_name}" IS NOT NULL AND "${column_name}" NOT LIKE 'MASKED_%';`,
-  );
+  return targets.map(({ table_name, column_name }) => {
+    if (!SAFE_IDENTIFIER_RE.test(table_name) || !SAFE_IDENTIFIER_RE.test(column_name)) {
+      throw new Error(`Unsafe SQL identifier detected: ${table_name}.${column_name}`);
+    }
+    return `UPDATE public."${table_name}" SET "${column_name}" = 'MASKED_' || substr(md5(coalesce("${column_name}", '') || ':' || ctid::text), 1, 9) WHERE "${column_name}" IS NOT NULL AND "${column_name}" NOT LIKE 'MASKED_%';`;
+  });
 }
 
 export interface BackupRecordOptions {
@@ -143,10 +151,14 @@ export async function runBackupRecord(
   }
 }
 
+/**
+ * GFS 만료 백업 카탈로그를 조회하고, apply 모드 시 retention_lock이 없는 만료 항목을 정리합니다.
+ * prd 환경에서 실제 삭제(--apply)를 수행하려면 confirmPrd=true 또는 MOABOGO_ALLOW_PRD_PRUNE=true가 필요합니다.
+ */
 export async function runGfsPrune(
   repoRoot: string,
   rawEnv: string | undefined,
-  options: { dryRun?: boolean } = {},
+  options: { dryRun?: boolean; confirmPrd?: boolean } = {},
   clientFactory: typeof createDbClient = createDbClient,
 ): Promise<BackupCommandResult> {
   const loaded = loadDbConfig(repoRoot, rawEnv);
@@ -158,6 +170,15 @@ export async function runGfsPrune(
   }
 
   const dryRun = options.dryRun ?? true;
+  const allowPrdPrune =
+    Boolean(options.confirmPrd) || process.env.MOABOGO_ALLOW_PRD_PRUNE === 'true';
+  if (!dryRun && loaded.config.env === 'prd' && !allowPrdPrune) {
+    return {
+      status: 'blocked',
+      markdown:
+        '# MoaBogo db-ops gfs-prune\n\n- status: `blocked`\n- reason: SECURITY GUARD — `gfs-prune --apply` on `prd` requires `--confirm-prd` or `MOABOGO_ALLOW_PRD_PRUNE=true`.',
+    };
+  }
   let client: DbClient | null = null;
   try {
     client = await clientFactory(loaded.config);
@@ -224,13 +245,24 @@ export async function runGfsPrune(
   }
 }
 
+/**
+ * dev/stg 환경의 _enc PII 컬럼을 비식별 마스킹 처리합니다. (prd 환경은 무조건 차단)
+ */
 export async function runPiiMask(
   repoRoot: string,
   rawEnv: string | undefined,
   options: { apply?: boolean } = {},
   clientFactory: typeof createDbClient = createDbClient,
 ): Promise<BackupCommandResult> {
-  const env: DbEnvName = normalizeDbEnv(rawEnv);
+  let env: DbEnvName;
+  try {
+    env = normalizeDbEnv(rawEnv);
+  } catch (err) {
+    return {
+      status: 'blocked',
+      markdown: `# MoaBogo db-ops pii-mask\n\n- status: \`blocked\`\n- reason: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
   if (env === 'prd') {
     return {
       status: 'blocked',

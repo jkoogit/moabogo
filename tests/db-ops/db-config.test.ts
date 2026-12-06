@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { loadDbConfig } from '../../agentwork/db-ops/db-config.ts';
+import { resolveSslConfig } from '../../agentwork/db-ops/db-client.ts';
+import { loadDbConfig, normalizeDbEnv } from '../../agentwork/db-ops/db-config.ts';
 
 test('loadDbConfig returns blocked when DATABASE_URL is missing', () => {
   const dir = mkdtempSync(join(tmpdir(), 'moabogo-dbcfg-'));
@@ -94,6 +95,40 @@ test('loadDbConfig prioritizes agentwork/.agent-env over .env and supports DB_OP
     assert.equal(envOverride.status, 'ready');
     assert.equal(envOverride.config?.user, 'ops_ci');
     assert.equal(envOverride.config?.host, '10.0.0.9');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('normalizeDbEnv fails closed on unknown env and loadDbConfig returns blocked', () => {
+  assert.equal(normalizeDbEnv(undefined), 'dev');
+  assert.equal(normalizeDbEnv(''), 'dev');
+  assert.equal(normalizeDbEnv('PRD'), 'prd');
+  assert.throws(() => normalizeDbEnv('prdd'), /Unsupported db environment/);
+
+  const dir = mkdtempSync(join(tmpdir(), 'moabogo-dbcfg-'));
+  try {
+    const res = loadDbConfig(dir, 'prdd', {
+      DATABASE_URL: 'postgresql://u:p@127.0.0.1:5432/moabogo_dev',
+    });
+    assert.equal(res.status, 'blocked');
+    assert.match(res.reason ?? '', /Unsupported db environment/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('resolveSslConfig enforces rejectUnauthorized: true for verify-full and verify-ca', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'moabogo-dbssl-'));
+  try {
+    const verifyFull = loadDbConfig(dir, 'prd', {
+      DB_OPS_URL_PRD: 'postgresql://ops:pw@db.example.com:5432/moabogo_prd?sslmode=verify-full',
+    });
+    assert.equal(verifyFull.status, 'ready');
+    assert.equal(verifyFull.config?.sslMode, 'verify-full');
+    const tlsOpts = resolveSslConfig(verifyFull.config!);
+    assert.equal(typeof tlsOpts, 'object');
+    assert.equal((tlsOpts as { rejectUnauthorized: boolean }).rejectUnauthorized, true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

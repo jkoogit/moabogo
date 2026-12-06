@@ -36,23 +36,118 @@ export interface DbMigrateResult {
 
 const MIGRATION_FILE_RE = /^(V|U|B)(\d+)__([a-zA-Z0-9_.-]+)\.sql$/;
 
+/**
+ * 체크섬 계산을 위해 개행 문자를 LF(\n)로 정규화합니다.
+ */
 export function normalizeSqlForChecksum(sql: string): string {
   return sql.replace(/\r\n/g, '\n');
 }
 
+/**
+ * 정규화된 SQL 본문의 SHA-256 16진수 해시를 계산합니다.
+ */
 export function computeSha256(sql: string): string {
   return createHash('sha256').update(normalizeSqlForChecksum(sql), 'utf8').digest('hex');
 }
 
 /**
- * Strip single-line and block SQL comments before checking for destructive statements.
+ * 문자열('...')·식별자("...")·달러 인용($$...$$, $tag$...$tag$) 내부를 보존하면서
+ * SQL 한 줄(--) 및 블록 주석만 안전하게 제거합니다.
  */
 export function stripSqlComments(sql: string): string {
-  return sql
-    .replace(/\/\*[\s\S]*?\*\//g, ' ')
-    .replace(/--[^\r\n]*/g, ' ');
+  const out: string[] = [];
+  let i = 0;
+  const len = sql.length;
+
+  while (i < len) {
+    const ch = sql[i];
+    const next = i + 1 < len ? sql[i + 1] : '';
+
+    // 1. 한 줄 주석 (-- ...)
+    if (ch === '-' && next === '-') {
+      i += 2;
+      while (i < len && sql[i] !== '\n' && sql[i] !== '\r') {
+        i += 1;
+      }
+      out.push(' ');
+      continue;
+    }
+
+    // 2. 블록 주석 (/* ... */)
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < len && !(sql[i] === '*' && sql[i + 1] === '/')) {
+        i += 1;
+      }
+      i = Math.min(len, i + 2);
+      out.push(' ');
+      continue;
+    }
+
+    // 3. 작은따옴표 문자열 리터럴 ('...')
+    if (ch === "'") {
+      out.push(ch);
+      i += 1;
+      while (i < len) {
+        out.push(sql[i]);
+        if (sql[i] === "'" && sql[i + 1] === "'") {
+          out.push(sql[i + 1]);
+          i += 2;
+          continue;
+        }
+        if (sql[i] === "'") {
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      continue;
+    }
+
+    // 4. 큰따옴표 식별자 ("...")
+    if (ch === '"') {
+      out.push(ch);
+      i += 1;
+      while (i < len) {
+        out.push(sql[i]);
+        if (sql[i] === '"' && sql[i + 1] === '"') {
+          out.push(sql[i + 1]);
+          i += 2;
+          continue;
+        }
+        if (sql[i] === '"') {
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      continue;
+    }
+
+    // 5. PostgreSQL 달러 인용 ($$...$$ 또는 $tag$...$tag$)
+    if (ch === '$') {
+      const tagMatch = /^\$[A-Za-z_0-9]*\$/.exec(sql.slice(i));
+      if (tagMatch) {
+        const tag = tagMatch[0];
+        const endIdx = sql.indexOf(tag, i + tag.length);
+        if (endIdx !== -1) {
+          out.push(sql.slice(i, endIdx + tag.length));
+          i = endIdx + tag.length;
+          continue;
+        }
+      }
+    }
+
+    out.push(ch);
+    i += 1;
+  }
+
+  return out.join('');
 }
 
+/**
+ * 운영(prd) 환경에서 금지된 파괴적 DDL 구문(DROP TABLE/SCHEMA/DATABASE, TRUNCATE)을 탐지합니다.
+ */
 export function detectPrdUnsafeStatements(sql: string): string[] {
   const cleaned = stripSqlComments(sql);
   const patterns: Array<{ label: string; regex: RegExp }> = [
@@ -121,38 +216,77 @@ function formatMigrateReport(title: string, env: DbEnvName, items: MigrationExec
   return lines.join('\n');
 }
 
+export interface MigrationHistoryRow {
+  version: string;
+  script_type: string;
+  script_name: string;
+  checksum_sha256: string;
+  executed_at?: string;
+}
+
+/**
+ * 시간순(id ASC) 마이그레이션 이력을 순회하여 현재 유효 적용 상태를 계산합니다.
+ * V/B 적용 시 등록되고, 이후 U(롤백)가 성공하면 해당 버전을 유효 목록에서 제거하여 재적용을 허용합니다.
+ */
+export function computeEffectiveAppliedMigrations(
+  rows: MigrationHistoryRow[],
+): Map<string, MigrationHistoryRow> {
+  const map = new Map<string, MigrationHistoryRow>();
+  for (const row of rows) {
+    if (row.script_type === 'U') {
+      map.delete(row.version);
+    } else if (row.script_type === 'V' || row.script_type === 'B') {
+      map.set(row.version, row);
+    }
+  }
+  return map;
+}
+
+const MIGRATION_LOCK_KEY = 7420801;
+
+async function acquireMigrationLock(client: DbClient): Promise<boolean> {
+  const res = await client.query<{ locked: boolean }>(
+    `SELECT pg_try_advisory_lock($1) AS locked`,
+    [MIGRATION_LOCK_KEY],
+  );
+  return Boolean(res.rows[0]?.locked);
+}
+
+async function releaseMigrationLock(client: DbClient): Promise<void> {
+  try {
+    await client.query(`SELECT pg_advisory_unlock($1)`, [MIGRATION_LOCK_KEY]);
+  } catch {
+    // 세션 종료(client.end) 시 PostgreSQL이 세션 수준 advisory lock을 자동 해제함
+  }
+}
+
 async function fetchAppliedMigrations(
   client: DbClient,
-): Promise<Map<string, { script_name: string; checksum_sha256: string; script_type: string }>> {
+): Promise<Map<string, MigrationHistoryRow>> {
   const regRes = await client.query<{ tbl: string | null }>(
     `SELECT to_regclass('db_ops.migration_history')::text AS tbl`,
   );
   if (!regRes.rows[0]?.tbl) {
     return new Map();
   }
-  const rowsRes = await client.query<{
-    version: string;
-    script_type: string;
-    script_name: string;
-    checksum_sha256: string;
-  }>(`
+  const rowsRes = await client.query<MigrationHistoryRow>(`
     SELECT version, script_type, script_name, checksum_sha256
     FROM db_ops.migration_history
     WHERE success_yn = TRUE
-      AND script_type IN ('V', 'B')
+      AND script_type IN ('V', 'B', 'U')
     ORDER BY id ASC
   `);
-  const map = new Map<string, { script_name: string; checksum_sha256: string; script_type: string }>();
-  for (const row of rowsRes.rows) {
-    map.set(row.version, row);
-  }
-  return map;
+  return computeEffectiveAppliedMigrations(rowsRes.rows);
 }
 
+/**
+ * 대상 환경(dev/stg/prd)에 미적용 V*.sql 마이그레이션을 순차 적용합니다.
+ * pg_try_advisory_lock으로 동시 실행을 차단하며, prd 환경에서는 파괴적 DDL을 사전 차단합니다.
+ */
 export async function runDbMigrate(
   repoRoot: string,
   targetEnv?: string,
-  options?: { migrationsDir?: string; dryRun?: boolean },
+  options?: { migrationsDir?: string; dryRun?: boolean; clientFactory?: typeof createDbClient },
 ): Promise<DbMigrateResult> {
   const loaded = loadDbConfig(repoRoot, targetEnv);
   if (loaded.status === 'blocked' || !loaded.config) {
@@ -195,10 +329,31 @@ export async function runDbMigrate(
     };
   }
 
-  const client = await createDbClient(loaded.config);
+  const clientFactory = options?.clientFactory ?? createDbClient;
+  const client = await clientFactory(loaded.config);
   const items: MigrationExecutionItem[] = [];
+  let lockAcquired = false;
 
   try {
+    lockAcquired = await acquireMigrationLock(client);
+    if (!lockAcquired) {
+      items.push({
+        scriptName: '-',
+        version: '-',
+        kind: 'V',
+        status: 'blocked',
+        checksumSha256: '-',
+        executionMs: 0,
+        detail: 'Another migration or rollback process holds the advisory lock',
+      });
+      return {
+        status: 'blocked',
+        env: loaded.config.env,
+        items,
+        markdown: formatMigrateReport('MoaBogo db-ops migrate', loaded.config.env, items),
+      };
+    }
+
     const applied = await fetchAppliedMigrations(client);
 
     for (const file of forwardFiles) {
@@ -326,15 +481,22 @@ export async function runDbMigrate(
       markdown: formatMigrateReport('MoaBogo db-ops migrate', loaded.config.env, items),
     };
   } finally {
+    if (lockAcquired) {
+      await releaseMigrationLock(client);
+    }
     await client.end();
   }
 }
 
+/**
+ * dev 전용 Undo(U*.sql) 롤백을 실행하고 db_ops.migration_history에 롤백 이력을 기록합니다.
+ * stg/prd 환경에서는 무조건 차단되며 advisory lock으로 동시 실행을 방지합니다.
+ */
 export async function runDbRollback(
   repoRoot: string,
   targetVersion: string,
   targetEnv?: string,
-  options?: { migrationsDir?: string },
+  options?: { migrationsDir?: string; clientFactory?: typeof createDbClient },
 ): Promise<DbMigrateResult> {
   const loaded = loadDbConfig(repoRoot, targetEnv);
   if (loaded.status === 'blocked' || !loaded.config) {
@@ -399,9 +561,32 @@ export async function runDbRollback(
     };
   }
 
-  const client = await createDbClient(loaded.config);
+  const clientFactory = options?.clientFactory ?? createDbClient;
+  const client = await clientFactory(loaded.config);
   const startedAt = Date.now();
+  let lockAcquired = false;
   try {
+    lockAcquired = await acquireMigrationLock(client);
+    if (!lockAcquired) {
+      const items: MigrationExecutionItem[] = [
+        {
+          scriptName: undoFile.scriptName,
+          version: undoFile.version,
+          kind: 'U',
+          status: 'blocked',
+          checksumSha256: undoFile.checksumSha256,
+          executionMs: 0,
+          detail: 'Another migration or rollback process holds the advisory lock',
+        },
+      ];
+      return {
+        status: 'blocked',
+        env: loaded.config.env,
+        items,
+        markdown: formatMigrateReport('MoaBogo db-ops rollback', loaded.config.env, items),
+      };
+    }
+
     await client.query('BEGIN');
     await client.query(undoFile.sql);
     const executionMs = Date.now() - startedAt;
@@ -465,6 +650,9 @@ export async function runDbRollback(
       markdown: formatMigrateReport('MoaBogo db-ops rollback', loaded.config.env, items),
     };
   } finally {
+    if (lockAcquired) {
+      await releaseMigrationLock(client);
+    }
     await client.end();
   }
 }

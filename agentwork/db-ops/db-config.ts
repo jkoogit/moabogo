@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export type DbEnvName = 'dev' | 'stg' | 'prd';
+export type DbSslMode = 'disable' | 'require' | 'verify-ca' | 'verify-full';
 
 export interface DbConfig {
   env: DbEnvName;
@@ -11,6 +12,8 @@ export interface DbConfig {
   user: string;
   password: string;
   ssl: boolean;
+  sslMode: DbSslMode;
+  sslRootCert?: string;
 }
 
 export interface DbConfigResult {
@@ -63,11 +66,19 @@ function unquoteEnvValue(value: string): string {
   return value;
 }
 
+/**
+ * 대상 환경 문자열(--env 또는 MOABOGO_DB_ENV)을 검증하고 정규화합니다.
+ * 미지정 시 기본값 'dev'를 반환하며, 허용되지 않은 오타 값은 Fail-Closed 원칙으로 예외를 발생시킵니다.
+ */
 export function normalizeDbEnv(raw?: string): DbEnvName {
-  if (raw === 'stg' || raw === 'prd') {
-    return raw;
+  if (raw === undefined || raw.trim() === '') {
+    return 'dev';
   }
-  return 'dev';
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === 'dev' || normalized === 'stg' || normalized === 'prd') {
+    return normalized;
+  }
+  throw new Error(`Unsupported db environment '${raw}' (expected dev, stg, or prd)`);
 }
 
 /**
@@ -112,9 +123,9 @@ function readLinuxProcEnv(keys: string[]): Record<string, string> {
 }
 
 /**
- * Load PostgreSQL connection settings from process.env, AI Studio /proc,
- * agentwork/.agent-env, and .env (highest to lowest priority).
- * Never returns raw passwords in error or blocked messages.
+ * process.env, agentwork/.agent-env, .env 순서(높음->낮음)로 PostgreSQL 연결 설정을 로드합니다.
+ * /proc/<pid>/environ 스캔은 MOABOGO_ENABLE_PROC_ENV_SCAN=true 명시 시에만 opt-in 동작합니다.
+ * 오류 및 차단 메시지에는 원시 비밀번호가 절대 노출되지 않도록 보장합니다.
  */
 export function loadDbConfig(
   repoRoot: string,
@@ -124,7 +135,7 @@ export function loadDbConfig(
   const dotEnv = readDotEnv(join(repoRoot, '.env'));
   const agentEnv = readDotEnv(join(repoRoot, 'agentwork', '.agent-env'));
   const procEnv =
-    env === process.env
+    env === process.env && env.MOABOGO_ENABLE_PROC_ENV_SCAN === 'true'
       ? readLinuxProcEnv([
           'MOABOGO_DB_ENV',
           ...ENV_URL_KEYS.dev,
@@ -138,7 +149,16 @@ export function loadDbConfig(
     ...procEnv,
     ...env,
   };
-  const resolvedEnv = normalizeDbEnv(targetEnv ?? values.MOABOGO_DB_ENV);
+  let resolvedEnv: DbEnvName;
+  try {
+    resolvedEnv = normalizeDbEnv(targetEnv ?? values.MOABOGO_DB_ENV);
+  } catch (err) {
+    return {
+      status: 'blocked',
+      missing: [],
+      reason: err instanceof Error ? err.message : String(err),
+    };
+  }
   const candidateKeys = ENV_URL_KEYS[resolvedEnv];
 
   let rawUrl: string | undefined;
@@ -181,7 +201,12 @@ export function loadDbConfig(
   const database = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
   const user = decodeURIComponent(parsed.username || '');
   const password = decodeURIComponent(parsed.password || '');
-  const sslMode = parsed.searchParams.get('sslmode');
+  const rawSslMode = parsed.searchParams.get('sslmode')?.trim().toLowerCase();
+  const sslMode: DbSslMode =
+    rawSslMode === 'verify-full' || rawSslMode === 'verify-ca' || rawSslMode === 'require'
+      ? rawSslMode
+      : 'disable';
+  const sslRootCert = parsed.searchParams.get('sslrootcert')?.trim() || undefined;
 
   const missing: string[] = [];
   if (!host) missing.push('host');
@@ -208,7 +233,9 @@ export function loadDbConfig(
       database,
       user,
       password,
-      ssl: sslMode === 'require' || sslMode === 'verify-full',
+      ssl: sslMode !== 'disable',
+      sslMode,
+      sslRootCert,
     },
   };
 }
