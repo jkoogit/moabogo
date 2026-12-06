@@ -255,7 +255,11 @@ export function useRouletteRoomSync(params: UseRouletteRoomSyncParams) {
     if (!roomId) return;
     apiClient
       .get<RouletteRoomFetchResponse>(
-        `/api/v1/games/rooms/${roomId}`
+        `/api/v1/games/rooms/${roomId}`,
+        {
+          transformRequest: false,
+          transformResponse: false,
+        }
       )
       .then((data) => {
         const roomInfo = data?.room || data;

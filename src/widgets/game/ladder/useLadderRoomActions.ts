@@ -79,7 +79,7 @@ export function useLadderRoomActions(params: UseLadderRoomActionsParams) {
     onRoomModeChange, onRegisterBroadcastTab,
   } = params;
 
-  const handleShareRoom = () => {
+  const handleShareRoom = useCallback(() => {
     let targetRoomId = roomId;
     if (!targetRoomId) {
       targetRoomId = generateGameRoomId('LADDER');
@@ -95,15 +95,15 @@ export function useLadderRoomActions(params: UseLadderRoomActionsParams) {
       const stateSnapshot: LadderSyncState = {
         roomId: targetRoomId,
         hostTabId: currentTabId,
-        members,
-        ladderGoals,
-        ladderSeed,
+        members: membersRef.current,
+        ladderGoals: ladderGoalsRef.current,
+        ladderSeed: ladderSeedRef.current,
         ladderRungs: customLadderRungs || ladderRungs,
-        winnerCount,
-        useLadderWeight,
-        ladderSpeed,
-        selectedStore,
-        ladderResult,
+        winnerCount: winnerCountRef.current,
+        useLadderWeight: useLadderWeightRef.current,
+        ladderSpeed: ladderSpeedRef.current,
+        selectedStore: selectedStoreRef.current,
+        ladderResult: ladderResultRef.current,
         timestamp: Date.now(),
       };
 
@@ -115,8 +115,11 @@ export function useLadderRoomActions(params: UseLadderRoomActionsParams) {
           roomId: targetRoomId,
           gameType: 'LADDER',
           hostTabId: currentTabId,
-          hostName: members[0]?.name || '호스트',
+          hostName: membersRef.current[0]?.name || '호스트',
           data: stateSnapshot,
+        }, {
+          transformRequest: false,
+          transformResponse: false,
         })
         .then((data) => {
           if (data?.hostToken) {
@@ -141,7 +144,7 @@ export function useLadderRoomActions(params: UseLadderRoomActionsParams) {
           gameType: 'LADDER',
           hostTabId: currentTabId,
           hostToken: existingToken || undefined,
-          hostName: members[0]?.name || '호스트',
+          hostName: membersRef.current[0]?.name || '호스트',
           data: {
             members: membersRef.current,
             ladderGoals: ladderGoalsRef.current,
@@ -153,6 +156,9 @@ export function useLadderRoomActions(params: UseLadderRoomActionsParams) {
             selectedStore: selectedStoreRef.current,
             ladderResult: ladderResultRef.current,
           },
+        }, {
+          transformRequest: false,
+          transformResponse: false,
         })
         .then((data) => {
           if (data?.hostToken) {
@@ -173,7 +179,7 @@ export function useLadderRoomActions(params: UseLadderRoomActionsParams) {
     // 🔑 [항목 2-h: 다시 공유 시작한 뒤 '게임 종료' 배너 및 종료 상태 즉시 소거]
     setIsRoomClosed(false);
     setIsShareModalOpen(true);
-  };
+  }, [currentTabId, customLadderRungs, getHostToken, ladderRungs, roomId]);
 
   // 🔑 [항목 2-i: 초대자 화면에서 게임 마감 후 새 게임 재시작 핸들러]
   const handleRestartGame = () => {

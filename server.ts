@@ -495,7 +495,7 @@ async function startServer() {
     } else if (action.type === 'UPDATE_MEMBER_NAME' && room.data?.members) {
       room.data.members = room.data.members.map((m: any) => {
         if (m.id === action.memberId) {
-          const canEdit = !m.claimedBy || m.claimedBy === senderTabId || providedHostToken === room.hostToken;
+          const canEdit = !m.claimedBy || m.claimedBy === senderTabId || isHostTokenValid(room, providedHostToken);
           if (canEdit) {
             return { ...m, name: action.name };
           }
@@ -506,7 +506,7 @@ async function startServer() {
       // 🔑 [게스트 편집 허용] 본인이 점유한 참가자 아이콘/이름/메뉴 교체 실시간 반영
       room.data.members = room.data.members.map((m: any) => {
         if (m.id === action.memberId) {
-          const canEdit = !m.claimedBy || m.claimedBy === senderTabId || providedHostToken === room.hostToken;
+          const canEdit = !m.claimedBy || m.claimedBy === senderTabId || isHostTokenValid(room, providedHostToken);
           if (canEdit) {
             return {
               ...m,

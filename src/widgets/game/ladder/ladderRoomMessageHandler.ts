@@ -111,6 +111,7 @@ export function dispatchLadderSyncMessage(
                 members: membersRef.current,
                 ladderGoals: ladderGoalsRef.current,
                 ladderSeed: ladderSeedRef.current,
+                ladderRungs: customLadderRungs || ladderRungs,
                 winnerCount: winnerCountRef.current,
                 useLadderWeight: useLadderWeightRef.current,
                 ladderSpeed: ladderSpeedRef.current,
@@ -130,6 +131,7 @@ export function dispatchLadderSyncMessage(
             prevMembersCountRef.current = nextMembers.length;
             prevWinnerCountRef.current = nextWinnerCount;
             prevSettingsKeyRef.current = `${nextMembers.length}:${nextWinnerCount}:${nextWeightsKey}`;
+            prevStoreIdRef.current = msg.state.selectedStore?.id;
 
             membersRef.current = nextMembers;
             ladderGoalsRef.current = msg.state.ladderGoals;
@@ -142,6 +144,9 @@ export function dispatchLadderSyncMessage(
             setMembers(nextMembers);
             setLadderGoals(msg.state.ladderGoals);
             setLadderSeed(msg.state.ladderSeed);
+            if (msg.state.ladderRungs && Array.isArray(msg.state.ladderRungs) && msg.state.ladderRungs.length > 0) {
+              setCustomLadderRungs(msg.state.ladderRungs);
+            }
             setWinnerCount(nextWinnerCount);
             setUseLadderWeight(msg.state.useLadderWeight);
             setLadderSpeed(msg.state.ladderSpeed);
@@ -260,6 +265,8 @@ export function dispatchLadderSyncMessage(
           if (typeof msg.winnerCount === 'number') {
             winnerCountRef.current = msg.winnerCount;
             prevWinnerCountRef.current = msg.winnerCount;
+            const nextWeightsKey = membersRef.current.map((m) => `${m.id}:${m.weight ?? 10}`).join(',');
+            prevSettingsKeyRef.current = `${membersRef.current.length}:${msg.winnerCount}:${nextWeightsKey}`;
             setWinnerCount(msg.winnerCount);
             if (msg.goals) {
               ladderGoalsRef.current = msg.goals;

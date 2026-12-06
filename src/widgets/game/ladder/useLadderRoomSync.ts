@@ -295,7 +295,11 @@ export function useLadderRoomSync(params: UseLadderRoomSyncParams) {
     if (!roomId) return;
     apiClient
       .get<LadderRoomFetchResponse>(
-        `/api/v1/games/rooms/${roomId}`
+        `/api/v1/games/rooms/${roomId}`,
+        {
+          transformRequest: false,
+          transformResponse: false,
+        }
       )
       .then((data) => {
         const roomInfo = data?.room || data;

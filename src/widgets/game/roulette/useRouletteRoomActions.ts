@@ -92,6 +92,9 @@ export function useRouletteRoomActions(params: UseRouletteRoomActionsParams) {
           hostTabId: currentTabId,
           hostName: '호스트',
           data: stateSnapshot,
+        }, {
+          transformRequest: false,
+          transformResponse: false,
         })
         .then((data) => {
           if (data?.hostToken) {
@@ -126,6 +129,9 @@ export function useRouletteRoomActions(params: UseRouletteRoomActionsParams) {
             excludeWinnerMode: excludeWinnerModeRef.current,
             timestamp: Date.now(),
           },
+        }, {
+          transformRequest: false,
+          transformResponse: false,
         })
         .then((data) => {
           if (data?.hostToken) {

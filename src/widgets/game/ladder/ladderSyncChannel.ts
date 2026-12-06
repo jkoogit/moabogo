@@ -271,6 +271,8 @@ export function createLadderSyncChannel(
           },
           {
             headers: hostToken ? { 'x-host-token': hostToken } : undefined,
+            transformRequest: false,
+            transformResponse: false,
           }
         )
         .catch((e) => {
