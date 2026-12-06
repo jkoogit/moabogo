@@ -87,6 +87,7 @@ async function main() {
   if (command === 'gfs-prune') {
     const result = await runGfsPrune(process.cwd(), targetEnv, {
       dryRun: !hasFlag(rest, '--apply'),
+      confirmPrd: hasFlag(rest, '--confirm-prd'),
     });
     console.log(result.markdown);
     process.exit(result.status === 'success' ? 0 : 1);
