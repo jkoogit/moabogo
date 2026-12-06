@@ -25,7 +25,7 @@
 
 | 백로그 ID | 우선순위 | 영역 | 과제명 | 상태 | 등록세션 | 등록일시 | 처리세션 | 상세 스펙 / 관련 문서 |
 | :---: | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :--- |
-| **`BKL-DATA-01`** | **P0** | 데이터/백엔드 | PostgreSQL 16 실제 원장 테이블 마이그레이션 & ORM 연동 | **처리중** | `0009` | 2026-10-17 | `0072` (1차 Baseline 완료) | [01.데이터설계.md](/docs/04.데이터/01.데이터설계.md) · [V0001](/db/migrations/V0001__baseline_public_data_rbac.sql) |
+| **`BKL-DATA-01`** | **P0** | 데이터/백엔드 | PostgreSQL 16 실제 원장 테이블 마이그레이션 & ORM 연동 | **완료** | `0009` | 2026-10-17 | `0072` · `0083` | [01.데이터설계.md](/docs/04.데이터/01.데이터설계.md) · [V0001](/db/migrations/V0001__baseline_public_data_rbac.sql) (운영 반영은 `BKL-OPS-01` 이관) |
 | **`BKL-SYNC-02`** | **P0** | 오프라인/FSD | 오프라인 우선 IndexedDB 동기화 큐 및 멱등키 일괄 동기화 | **완료** | `0009` | 2026-10-17 | `0053` · `0083` | [syncEngine.ts](/src/services/syncEngine.ts) · [syncRepository.ts](/server/repositories/syncRepository.ts) · [stage2V1Routes.ts](/server/routes/stage2V1Routes.ts) |
 | **`BKL-OCR-03`** | **P1** | 인프라/ML/보안 | PDFit·PDFgpu 기반 하이브리드 PDF OCR 및 증빙처리 백엔드 고도화 | **완료** | `0009` | 2026-10-17 | `0077` | [BKL-OCR-03 스펙](/docs/06.백로그/BKL-OCR-03_PDFit_PDFgpu_기반_PDF_OCR_및_증빙처리_백엔드_고도화_스펙.md) · [ocrHybridEngine.ts](/server/services/ocrHybridEngine.ts) |
 | **`BKL-FIX-04`** | **P1** | 스케줄러/자동화 | 고정수입 자동 스케줄러(Cron) 및 6대 카드사 명세서 파서 확장 | **완료** | `0009` | 2026-10-17 | `0077` | [cardStatementParser.ts](/server/services/cardStatementParser.ts) · [recurringRuleRepository.ts](/server/repositories/recurringRuleRepository.ts) |
@@ -63,3 +63,4 @@
 | 2026-12-06 | `#226` | `[0080-01]` | MoaBogo Engineering Agent | `BKL-OPS-02` (`운영 환경 보안 변수 및 리버스 프록시 trust proxy 배포 설정`) 신규 백로그 등록 | Gemini 4 Hydrogen | Antigravity | [tokenService.ts](/server/auth/tokenService.ts) |
 | 2026-12-06 | `#236` | `[0083-02]` | MoaBogo Engineering Agent | `BKL-LAD-03`(CSPRNG/HMAC/PG좌석락) 및 `BKL-DUT-01`(단축URL `/i/:shortCode`/QR/OpenRedirect차단) 백엔드 구현 완료 현행화 | Gemini 4 Hydrogen | Antigravity | [gameSecurityEngine.ts](/server/services/gameSecurityEngine.ts) |
 | 2026-12-06 | `#236` | `[0083-03]` | MoaBogo Engineering Agent | `BKL-CAL-01` 전역 일정 허브 API(`calendarRepository.ts`) 구현 및 `BKL-SYNC-02`·`BKL-ROU-01`·`BKL-CAR-01` 2차 백엔드 연동 완료 현행화 | Gemini 4 Hydrogen | Antigravity | [calendarRepository.ts](/server/repositories/calendarRepository.ts) |
+| 2026-12-06 | `#236` | `[0083-04]` | MoaBogo Engineering Agent | `BKL-DATA-01` 전 도메인(17개 리포지토리·V0001~V0003) 코드/스키마 연동 완료 현행화 (`prd` 실행은 `BKL-OPS-01` 분리) | Gemini 4 Hydrogen | Antigravity | [README.md](/docs/06.백로그/README.md) |
