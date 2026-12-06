@@ -189,6 +189,8 @@ export function createRouletteSyncChannel(
           },
           {
             headers: hostToken ? { 'x-host-token': hostToken } : undefined,
+            transformRequest: false,
+            transformResponse: false,
           }
         )
         .catch((err) => {
