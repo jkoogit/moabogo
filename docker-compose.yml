@@ -1,0 +1,85 @@
+# MoaBogo Docker Compose Standard Configuration (docs/00.인프라/02.Docker/01.Docker정책.md 기반)
+# 실행 전 루트 `.env` 파일(`.env.production.example` 참고)을 구성하세요.
+
+networks:
+  moabogo-net:
+    driver: bridge
+
+volumes:
+  moabogo_pgdata:
+    driver: local
+
+services:
+  postgres:
+    container_name: moabogo-postgres
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks:
+      - moabogo-net
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-moabogo_prd}
+      POSTGRES_USER: ${POSTGRES_USER:-moabogo_admin}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+    volumes:
+      - moabogo_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-moabogo_admin} -d ${POSTGRES_DB:-moabogo_prd}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 1024M
+
+  app:
+    container_name: moabogo-app
+    build: .
+    restart: unless-stopped
+    networks:
+      - moabogo-net
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 3000
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      DATABASE_URL: ${DATABASE_URL:-postgres://${POSTGRES_USER:-moabogo_admin}:${DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-moabogo_prd}}
+      OPS_DATABASE_URL: ${OPS_DATABASE_URL:-}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?AUTH_JWT_SECRET is required}
+      GAME_HMAC_SECRET: ${GAME_HMAC_SECRET:-}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?CORS_ALLOWED_ORIGINS is required}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-moabogo.com,www.moabogo.com}
+      ADMIN_USER_EMAILS: ${ADMIN_USER_EMAILS:-}
+      ADMIN_USER_IDS: ${ADMIN_USER_IDS:-}
+      OPS_USER_EMAILS: ${OPS_USER_EMAILS:-}
+      OPS_USER_IDS: ${OPS_USER_IDS:-}
+      OCR_SERVICE_URL: ${OCR_SERVICE_URL:-}
+      DISABLE_RECURRING_CRON: ${DISABLE_RECURRING_CRON:-false}
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1536M
+
+  # EasyOCR 독립 컨테이너는 `./docker/ocr` 이미지 구성 완료 후 아래 주석을 해제하여 활성화합니다.
+  # ocr:
+  #   container_name: moabogo-ocr
+  #   build: ./docker/ocr
+  #   restart: unless-stopped
+  #   networks:
+  #     - moabogo-net
+  #   environment:
+  #     OMP_NUM_THREADS: "2"
+  #     OPENBLAS_NUM_THREADS: "2"
+  #   tmpfs:
+  #     - /tmp:rw,size=512m
+  #   deploy:
+  #     resources:
+  #       limits:
+  #         cpus: "2.0"
+  #         memory: 2048M
