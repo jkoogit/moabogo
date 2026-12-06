@@ -95,6 +95,28 @@ const ISSUER_PROFILES: IssuerProfile[] = [
   },
 ];
 
+const CSV_FORMULA_PREFIX_REGEX = /^[=+\-@\t\r]/;
+
+/**
+ * CSV 수식 인젝션(=, +, -, @, \t, \r 선행)을 무해화합니다.
+ */
+export function sanitizeCsvFormulaCell(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  return CSV_FORMULA_PREFIX_REGEX.test(trimmed) ? `'${trimmed}` : trimmed;
+}
+
+/**
+ * CSV 내보내기 시 수식 인젝션 이스케이프 및 RFC 4180 큰따옴표 처리를 수행합니다.
+ */
+export function escapeCsvCell(value: unknown): string {
+  const safe = sanitizeCsvFormulaCell(String(value ?? ''));
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
 function splitCsvRow(line: string, delimiter: string): string[] {
   const cells: string[] = [];
   let current = '';
@@ -239,7 +261,8 @@ export function parseCardStatementCsv(
   for (let i = 1; i < lines.length; i += 1) {
     const cells = splitCsvRow(lines[i], delimiter);
     const txDate = normalizeDateString(cells[resolvedDateIdx] ?? '');
-    const merchant = (cells[resolvedMerchantIdx] ?? '').trim();
+    const rawMerchant = (cells[resolvedMerchantIdx] ?? '').trim();
+    const merchant = sanitizeCsvFormulaCell(rawMerchant);
     const amount = parseAmountNumber(cells[resolvedAmountIdx] ?? '');
 
     if (!txDate || !merchant || Number.isNaN(amount) || amount === 0) {
@@ -255,12 +278,12 @@ export function parseCardStatementCsv(
       issuerLabel: profile.label,
       transactionDate: `${txDate}T12:00:00.000Z`,
       merchantName: merchant,
-      amount: Math.abs(amount),
+      amount,
       installmentMonths,
       categoryHint: inferCategoryHint(merchant),
       rawLineIndex: i + 1,
     });
-    totalAmount += Math.abs(amount);
+    totalAmount += amount;
   }
 
   return {

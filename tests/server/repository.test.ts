@@ -14,6 +14,7 @@ import {
   buildCreateAudit,
   buildUpdateAudit,
   OptimisticLockError,
+  softDeleteById,
   withTransaction,
 } from '../../server/db/repository';
 import {
@@ -288,4 +289,31 @@ test('live moabogo_dev integration: system, user, ledger, transaction, and optim
     }
     await pool.end();
   }
+});
+
+test('WP-03 FND-18: checkDbHealth masks raw PG errors and softDeleteById rejects unsafe SQL identifiers', async () => {
+  const failingPool = {
+    query: async () => {
+      throw new Error('password authentication failed for user "postgres" at 10.0.0.5:5432');
+    },
+  } as unknown as Pool;
+
+  const health = await checkDbHealth(failingPool);
+  assert.equal(health.connected, false);
+  assert.equal(health.configured, true);
+  assert.equal(health.message, 'PostgreSQL 연결에 실패했습니다.');
+  assert.ok(!health.message.includes('postgres'));
+  assert.ok(!health.message.includes('10.0.0.5'));
+
+  const dummyExec = {
+    query: async () => ({ rows: [], rowCount: 0 }),
+  } as unknown as Pool;
+  await assert.rejects(
+    () => softDeleteById(dummyExec, 'public.users; DROP TABLE users;--', 'user_id', 'u-1'),
+    /유효하지 않은 SQL 식별자/,
+  );
+  await assert.rejects(
+    () => softDeleteById(dummyExec, 'public.users', 'user_id OR 1=1', 'u-1'),
+    /유효하지 않은 SQL 식별자/,
+  );
 });

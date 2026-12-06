@@ -1,3 +1,5 @@
+import { lookup as dnsLookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 import type {
   OcrEngineType,
   OcrExtractionSourceCode,
@@ -34,6 +36,16 @@ export interface SsrfCheckResult {
   reason?: string;
 }
 
+export interface SsrfLookupAddress {
+  address: string;
+  family: number;
+}
+
+export interface ValidateEndpointOptions {
+  /** 테스트 DI용 DNS 해석 함수 (미지정 시 node:dns/promises lookup 사용) */
+  lookup?: (hostname: string) => Promise<SsrfLookupAddress[]>;
+}
+
 const CHOSEONG_LIST = [
   'ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ',
   'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
@@ -49,7 +61,27 @@ export function validateUploadBinary(
 ): BinaryValidationResult {
   const trimmed = rawPayload.trim();
   const base64Body = trimmed.includes(',') ? trimmed.split(',').slice(1).join(',') : trimmed;
-  const buf = Buffer.from(base64Body, 'base64');
+  const compactBase64 = base64Body.replace(/\s+/g, '');
+  if (!compactBase64) {
+    return { valid: false, detectedMime: 'unknown', byteLength: 0, reason: '빈 파일 페이로드입니다.' };
+  }
+
+  // Buffer.from 할당 전 Base64 길이로 예상 바이트 크기를 사전 계산해 대용량 메모리 스파이크 차단
+  const paddingMatch = compactBase64.match(/=+$/);
+  const paddingLen = paddingMatch ? paddingMatch[0].length : 0;
+  const estimatedBytes = Math.max(0, Math.floor((compactBase64.length * 3) / 4) - paddingLen);
+  const precheckLimit =
+    claimedMime && claimedMime.startsWith('image/') ? MAX_IMAGE_BYTES : MAX_PDF_BYTES;
+  if (estimatedBytes > precheckLimit) {
+    return {
+      valid: false,
+      detectedMime: 'unknown',
+      byteLength: estimatedBytes,
+      reason: `업로드 파일 크기가 허용 상한(${precheckLimit / (1024 * 1024)}MB)을 초과했습니다.`,
+    };
+  }
+
+  const buf = Buffer.from(compactBase64, 'base64');
   const byteLength = buf.byteLength;
 
   if (byteLength === 0) {
@@ -194,14 +226,36 @@ export function assessTextLayerQuality(
 }
 
 /**
- * 주민등록번호, 카드번호, 계좌번호/전화번호 등 민감 PII를 서버 저장 및 외부 전송 전 마스킹합니다.
+ * 주민/외국인등록번호, 카드번호(15·16자리), 계좌번호/전화번호 등 민감 PII를 마스킹합니다.
  */
 export function maskSensitivePii(rawText: string): string {
   return rawText
-    .replace(/\b(\d{6})[-.\s]?([1-4]\d{6})\b/g, '$1-*******')
+    // 주민등록번호 및 외국인등록번호 (뒷자리 1~8)
+    .replace(/\b(\d{6})[-.\s]?([1-8]\d{6})\b/g, '$1-*******')
+    // 16자리 카드번호
     .replace(/\b(\d{4})[-\s]?(\d{4})[-\s]?(\d{4})[-\s]?(\d{4})\b/g, '$1-****-****-$4')
+    // 15자리 카드번호 (AMEX 등 4-6-5)
+    .replace(/\b(\d{4})[-\s]?(\d{6})[-\s]?(\d{5})\b/g, '$1-******-$3')
+    // 휴대폰 번호
     .replace(/\b(01[016789])[-\s]?(\d{3,4})[-\s]?(\d{4})\b/g, '$1-****-$3')
-    .replace(/\b(\d{3,4})[-\s](\d{2,6})[-\s](\d{4,6})\b/g, '$1-****-$3');
+    // 구분자 포함 계좌번호
+    .replace(/\b(\d{3,4})[-\s](\d{2,6})[-\s](\d{4,6})\b/g, '$1-****-$3')
+    // 계좌 컨텍스트 동반 무구분 계좌번호 (10~14자리)
+    .replace(
+      /(계좌(?:번호)?|입금|출금|이체|송금|은행)(\s*[:：]?\s*)(\d{3})\d{4,8}(\d{3})\b/g,
+      '$1$2$3****$4',
+    )
+    // 독립 무구분 계좌번호 (11~14자리, YYYYMMDD 타임스탬프 및 금액('원') 제외)
+    .replace(/\b(?!\d{8}(?=\d{3,6}\b))(?!\d+\s*원)(\d{3})\d{5,8}(\d{3})\b/g, (full, p1, p2, offset, src) => {
+      if (/^(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])/.test(full)) {
+        return full;
+      }
+      const after = src.slice(offset + full.length);
+      if (/^\s*원/.test(after)) {
+        return full;
+      }
+      return `${p1}****${p2}`;
+    });
 }
 
 /**
@@ -229,10 +283,90 @@ export function extractChoseong(text: string): string {
   return out;
 }
 
+function ipv4ToUint32(ip: string): number | null {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return null;
+  let num = 0;
+  for (const part of parts) {
+    if (!/^\d+$/.test(part)) return null;
+    const oct = Number(part);
+    if (oct < 0 || oct > 255) return null;
+    num = (num << 8) | oct;
+  }
+  return num >>> 0;
+}
+
+function isBlockedIpv4(ip: string): boolean {
+  const n = ipv4ToUint32(ip);
+  if (n === null) return true;
+  const inRange = (cidrBase: number, prefix: number): boolean => {
+    const mask = prefix === 0 ? 0 : (~0 << (32 - prefix)) >>> 0;
+    return (n & mask) === (cidrBase & mask);
+  };
+  return (
+    inRange(0x00000000, 8) || // 0.0.0.0/8 (This network)
+    inRange(0x0a000000, 8) || // 10.0.0.0/8 (Private)
+    inRange(0x64400000, 10) || // 100.64.0.0/10 (CGNAT)
+    inRange(0x7f000000, 8) || // 127.0.0.0/8 (Loopback)
+    inRange(0xa9fe0000, 16) || // 169.254.0.0/16 (Link-local / Cloud metadata)
+    inRange(0xac100000, 12) || // 172.16.0.0/12 (Private)
+    inRange(0xc0a80000, 16) || // 192.168.0.0/16 (Private)
+    inRange(0xe0000000, 4) || // 224.0.0.0/4 (Multicast)
+    inRange(0xf0000000, 4) // 240.0.0.0/4 (Reserved / Broadcast)
+  );
+}
+
+function extractMappedIpv4FromIpv6(ip: string): string | null {
+  const lower = ip.toLowerCase();
+  const dottedMatch = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (dottedMatch) {
+    return dottedMatch[1];
+  }
+  const hexMatch = lower.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (hexMatch) {
+    const hi = parseInt(hexMatch[1], 16);
+    const lo = parseInt(hexMatch[2], 16);
+    return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+  }
+  return null;
+}
+
+/**
+ * IPv4/IPv6 주소가 SSRF 차단 대상(사설·루프백·CGNAT·링크로컬·ULA·IPv4-mapped IPv6 등)인지 판별합니다.
+ */
+export function isBlockedSsrfIp(rawIp: string): boolean {
+  const ip = rawIp.trim().replace(/^\[|\]$/g, '').split('%')[0].toLowerCase();
+  const ipVersion = isIP(ip);
+  if (ipVersion === 4) {
+    return isBlockedIpv4(ip);
+  }
+  if (ipVersion === 6) {
+    if (ip === '::' || ip === '::1') return true;
+    const mappedV4 = extractMappedIpv4FromIpv6(ip);
+    if (mappedV4) {
+      return isBlockedIpv4(mappedV4);
+    }
+    // fc00::/7 (ULA), fe80::/10 (Link-local), ff00::/8 (Multicast)
+    const firstHextet = ip.split(':')[0];
+    if (firstHextet) {
+      const val = parseInt(firstHextet, 16);
+      if ((val & 0xfe00) === 0xfc00) return true; // fc00::/7
+      if ((val & 0xffc0) === 0xfe80) return true; // fe80::/10
+      if ((val & 0xff00) === 0xff00) return true; // ff00::/8
+    }
+    return false;
+  }
+  return true;
+}
+
 /**
  * BYO Vision OCR 엔드포인트 URL에 대한 SSRF 방어 가드레일입니다.
+ * 호스트명 사전 검사 후 비동기 DNS 해석(dns.lookup)으로 실제 IP 대역까지 검증합니다.
  */
-export function validateByoVisionEndpoint(rawUrl: string): SsrfCheckResult {
+export async function validateByoVisionEndpoint(
+  rawUrl: string,
+  options: ValidateEndpointOptions = {},
+): Promise<SsrfCheckResult> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl.trim());
@@ -244,7 +378,7 @@ export function validateByoVisionEndpoint(rawUrl: string): SsrfCheckResult {
     return { allowed: false, reason: 'BYO Vision OCR 엔드포인트는 HTTPS만 허용됩니다.' };
   }
 
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   const blockedHosts = new Set([
     'localhost',
     'postgres',
@@ -257,16 +391,38 @@ export function validateByoVisionEndpoint(rawUrl: string): SsrfCheckResult {
     return { allowed: false, reason: `내부 호스트(${host}) 접근은 SSRF 정책에 의해 차단됩니다.` };
   }
 
-  if (
-    host === '::1' ||
-    host === '[::1]' ||
-    /^127\./.test(host) ||
-    /^10\./.test(host) ||
-    /^192\.168\./.test(host) ||
-    /^169\.254\./.test(host) ||
-    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
-  ) {
-    return { allowed: false, reason: `사설/루프백 IP(${host}) 접근은 SSRF 정책에 의해 차단됩니다.` };
+  if (isIP(host) !== 0) {
+    if (isBlockedSsrfIp(host)) {
+      return { allowed: false, reason: `사설/루프백/예약 IP(${host}) 접근은 SSRF 정책에 의해 차단됩니다.` };
+    }
+    return { allowed: true };
+  }
+
+  const lookupFn =
+    options.lookup ??
+    (async (hostname: string) => {
+      const records = await dnsLookup(hostname, { all: true });
+      return records.map((r) => ({ address: r.address, family: r.family }));
+    });
+
+  let resolved: SsrfLookupAddress[];
+  try {
+    resolved = await lookupFn(host);
+  } catch {
+    return { allowed: false, reason: `호스트(${host}) DNS 해석에 실패했습니다.` };
+  }
+
+  if (!resolved || resolved.length === 0) {
+    return { allowed: false, reason: `호스트(${host})에 대한 유효한 IP 주소를 찾을 수 없습니다.` };
+  }
+
+  for (const entry of resolved) {
+    if (isBlockedSsrfIp(entry.address)) {
+      return {
+        allowed: false,
+        reason: `호스트(${host})가 차단된 내부/사설 IP(${entry.address})로 해석되어 SSRF 정책에 의해 차단됩니다.`,
+      };
+    }
   }
 
   return { allowed: true };

@@ -11,11 +11,16 @@ const AUTH_JSON_HEADERS = {
   'content-type': 'application/json',
   Authorization: `Bearer ${TEST_USER_TOKEN}`,
 };
-import { parseCardStatementCsv } from '../../server/services/cardStatementParser';
+import {
+  escapeCsvCell,
+  parseCardStatementCsv,
+  sanitizeCsvFormulaCell,
+} from '../../server/services/cardStatementParser';
 import {
   assessTextLayerQuality,
   calculateGarbleScore,
   extractChoseong,
+  isBlockedSsrfIp,
   maskSensitivePii,
   parseStructuredOcrText,
   validateByoVisionEndpoint,
@@ -179,7 +184,7 @@ function createMockDbPool() {
 }
 
 describe('5P-05 잔여 고도화 백로그 (BKL-OCR-03 / BKL-FIX-04 / BKL-EXP-06) 통합 E2E 검증', () => {
-  it('BKL-OCR-03: Magic Bytes, garbleSignals, 초성 추출, PII 마스킹 및 SSRF 차단이 정확히 동작한다', () => {
+  it('BKL-OCR-03: Magic Bytes, garbleSignals, 초성 추출, PII 마스킹 및 SSRF 차단이 정확히 동작한다', async () => {
     const pdfBase64 = Buffer.from('%PDF-1.7\n1 0 obj\n', 'ascii').toString('base64');
     const pdfCheck = validateUploadBinary(pdfBase64, 'application/pdf', 5);
     assert.equal(pdfCheck.valid, true);
@@ -192,6 +197,12 @@ describe('5P-05 잔여 고도화 백로그 (BKL-OCR-03 / BKL-FIX-04 / BKL-EXP-06
     const badCheck = validateUploadBinary(fakeExe, 'application/pdf', 1);
     assert.equal(badCheck.valid, false);
 
+    // Base64 사전 길이 초과 차단 (Buffer.from 선할당 방지)
+    const oversizedBase64 = 'A'.repeat(14 * 1024 * 1024); // ~10.5MB (> MAX_IMAGE_BYTES 10MB)
+    const overImageCheck = validateUploadBinary(oversizedBase64, 'image/png');
+    assert.equal(overImageCheck.valid, false);
+    assert.match(overImageCheck.reason ?? '', /허용 상한/);
+
     const cleanAssessment = assessTextLayerQuality('visible', '가맹점: 스타벅스\n합계: 12,500원');
     assert.equal(cleanAssessment.shouldFallbackToRasterOcr, false);
     assert.equal(cleanAssessment.extractionSource, 'TEXT_LAYER_VISIBLE');
@@ -202,15 +213,39 @@ describe('5P-05 잔여 고도화 백로그 (BKL-OCR-03 / BKL-FIX-04 / BKL-EXP-06
 
     assert.equal(extractChoseong('스타벅스 강남점'), 'ㅅㅌㅂㅅㄱㄴㅈ');
 
-    const masked = maskSensitivePii('주민번호 900101-1234567 카드 1234-5678-9012-3456 연락처 010-1234-5678');
+    const masked = maskSensitivePii(
+      '주민번호 900101-1234567 외국인 920202-6123456 카드16 1234-5678-9012-3456 카드15 3712-345678-90123 연락처 010-1234-5678 계좌번호: 110123456789 일시 20261206153000 금액 15000000000원',
+    );
     assert.ok(!masked.includes('1234567'));
+    assert.ok(!masked.includes('6123456'));
     assert.ok(masked.includes('1234-****-****-3456'));
+    assert.ok(masked.includes('3712-******-90123'));
     assert.ok(masked.includes('010-****-5678'));
+    assert.ok(masked.includes('계좌번호: 110****789'));
+    assert.ok(masked.includes('20261206153000'));
+    assert.ok(masked.includes('15000000000원'));
 
-    assert.equal(validateByoVisionEndpoint('http://127.0.0.1:5432').allowed, false);
-    assert.equal(validateByoVisionEndpoint('https://postgres:5432').allowed, false);
-    assert.equal(validateByoVisionEndpoint('https://192.168.0.5/v1').allowed, false);
-    assert.equal(validateByoVisionEndpoint('https://api.openai.com/v1/chat/completions').allowed, true);
+    assert.equal((await validateByoVisionEndpoint('http://127.0.0.1:5432')).allowed, false);
+    assert.equal((await validateByoVisionEndpoint('https://postgres:5432')).allowed, false);
+    assert.equal((await validateByoVisionEndpoint('https://192.168.0.5/v1')).allowed, false);
+    assert.equal((await validateByoVisionEndpoint('https://100.64.0.1/v1')).allowed, false);
+    assert.equal((await validateByoVisionEndpoint('https://0.0.0.0/v1')).allowed, false);
+    assert.equal((await validateByoVisionEndpoint('https://[::ffff:127.0.0.1]/v1')).allowed, false);
+    assert.equal((await validateByoVisionEndpoint('https://[fc00::1]/v1')).allowed, false);
+    assert.equal((await validateByoVisionEndpoint('https://[fe80::1]/v1')).allowed, false);
+    assert.equal(isBlockedSsrfIp('::ffff:7f00:1'), true);
+    assert.equal(isBlockedSsrfIp('8.8.8.8'), false);
+
+    // DNS Rebinding / 내부 IP 해석 차단 검증
+    const rebindBlocked = await validateByoVisionEndpoint('https://rebind.example.com/v1', {
+      lookup: async () => [{ address: '169.254.169.254', family: 4 }],
+    });
+    assert.equal(rebindBlocked.allowed, false);
+
+    const publicAllowed = await validateByoVisionEndpoint('https://api.openai.com/v1/chat/completions', {
+      lookup: async () => [{ address: '104.18.7.192', family: 4 }],
+    });
+    assert.equal(publicAllowed.allowed, true);
 
     const parsed = parseStructuredOcrText('가맹점: 이마트 성수점\n2026-12-05\n결제금액: 48,900원', {
       engineUsed: 'EASY_OCR_LOCAL',
@@ -238,6 +273,20 @@ describe('5P-05 잔여 고도화 백로그 (BKL-OCR-03 / BKL-FIX-04 / BKL-EXP-06
       assert.equal(res.parsedCount, 1);
       assert.ok(res.totalAmount > 0);
     }
+
+    // 환불/취소 음수 부호 보존 및 CSV 수식 인젝션 방어 검증
+    const refundAndFormulaCsv = [
+      '이용일,이용가맹점,이용금액,할부개월',
+      '2026-12-01,스타벅스,10000,일시불',
+      "2026-12-02,=CMD|'/C calc'!A0,-4000,일시불",
+    ].join('\n');
+    const refundRes = parseCardStatementCsv(refundAndFormulaCsv);
+    assert.equal(refundRes.parsedCount, 2);
+    assert.equal(refundRes.items[1].amount, -4000);
+    assert.equal(refundRes.totalAmount, 6000);
+    assert.equal(refundRes.items[1].merchantName, "'=CMD|'/C calc'!A0");
+    assert.equal(sanitizeCsvFormulaCell('+SUM(A1:A2)'), "'+SUM(A1:A2)");
+    assert.equal(escapeCsvCell('=1+1,2'), `"'=1+1,2"`);
   });
 
   it('HTTP E2E: DB 미연결 시 503 차단 및 SSRF 403 차단 후 Mock Pool로 전 API 파이프라인을 완결한다', async () => {

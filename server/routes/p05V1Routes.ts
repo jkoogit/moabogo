@@ -59,14 +59,18 @@ export function registerP05V1Routes(
   // -------------------------------------------------------------
   // 1. BKL-OCR-03: 하이브리드 PDF/이미지 OCR 및 통합 검색
   // -------------------------------------------------------------
-  app.post('/api/v1/ocr/validate-endpoint', requireAuth, (req, res) => {
-    const endpointUrl = String(req.body?.endpoint_url ?? '');
-    const result = validateByoVisionEndpoint(endpointUrl);
-    if (!result.allowed) {
-      res.status(403).json({ allowed: false, error: result.reason, code: 'SSRF_BLOCKED' });
-      return;
+  app.post('/api/v1/ocr/validate-endpoint', requireAuth, async (req, res) => {
+    try {
+      const endpointUrl = String(req.body?.endpoint_url ?? '');
+      const result = await validateByoVisionEndpoint(endpointUrl);
+      if (!result.allowed) {
+        res.status(403).json({ allowed: false, error: result.reason, code: 'SSRF_BLOCKED' });
+        return;
+      }
+      res.json({ allowed: true });
+    } catch (err) {
+      handleRouteError(res, err);
     }
-    res.json({ allowed: true });
   });
 
   app.post('/api/v1/ocr/hybrid-extract', requireAuth, requireDb, async (req, res) => {
@@ -87,7 +91,7 @@ export function registerP05V1Routes(
     } = req.body ?? {};
 
     if (byo_endpoint_url) {
-      const ssrf = validateByoVisionEndpoint(String(byo_endpoint_url));
+      const ssrf = await validateByoVisionEndpoint(String(byo_endpoint_url));
       if (!ssrf.allowed) {
         res.status(403).json({ error: ssrf.reason, code: 'SSRF_BLOCKED' });
         return;

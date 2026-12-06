@@ -154,11 +154,11 @@ export async function checkDbHealth(pool: Pool | null = activePool): Promise<DbH
       message: 'PostgreSQL 연결 정상',
       latencyMs: Date.now() - started,
     };
-  } catch (err) {
+  } catch {
     return {
       connected: false,
       configured: true,
-      message: err instanceof Error ? err.message : 'PostgreSQL 연결 실패',
+      message: 'PostgreSQL 연결에 실패했습니다.',
     };
   }
 }
