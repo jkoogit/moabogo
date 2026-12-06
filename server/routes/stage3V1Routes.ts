@@ -34,8 +34,10 @@ import {
 import {
   createRequireDbMiddleware,
   handleRouteError,
+  parsePositiveAmount,
   resolveRequestUserId,
 } from './routeHelpers';
+import { validateUploadBinary } from '../services/ocrHybridEngine';
 
 export interface Stage3RouteOptions {
   autoCompleteOcr?: boolean;
@@ -88,8 +90,18 @@ export function registerStage3V1Routes(
   // -------------------------------------------------------------
   app.post('/api/v1/ocr/upload', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
-    const { image_base64, image_name = 'receipt.jpg', user_ocr_key } =
+    const { image_base64, image_name = 'receipt.jpg', claimed_mime, user_ocr_key } =
       req.body ?? {};
+    if (image_base64 !== undefined && image_base64 !== null && String(image_base64).trim() !== '') {
+      const binCheck = validateUploadBinary(
+        String(image_base64),
+        claimed_mime ? String(claimed_mime) : undefined,
+      );
+      if (!binCheck.valid) {
+        res.status(400).json({ error: binCheck.reason, code: 'INVALID_UPLOAD_BINARY' });
+        return;
+      }
+    }
     const hash = crypto
       .createHash('sha256')
       .update(String(image_base64 || `${image_name}-${Date.now()}`))
@@ -196,14 +208,16 @@ export function registerStage3V1Routes(
       ledger_id,
     } = req.body ?? {};
 
+    const parsedTotal = parsePositiveAmount(total_amount);
     if (
       !event_title ||
-      !total_amount ||
+      parsedTotal === null ||
       !Array.isArray(participants) ||
       participants.length === 0
     ) {
       res.status(400).json({
-        error: '정산 제목, 총액 및 참가자 명단을 입력해주세요.',
+        error: '정산 제목, 0보다 큰 유효한 총액 및 참가자 명단을 입력해주세요.',
+        code: 'INVALID_AMOUNT',
       });
       return;
     }

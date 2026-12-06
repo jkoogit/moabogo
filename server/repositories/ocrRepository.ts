@@ -194,6 +194,10 @@ export async function createOrGetOcrTask(
   return withTransaction(pool, async (client) => {
     await setRlsUserContext(client, rlsUserId.trim());
     const cacheVersion = input.cacheRuleVersion ?? DEFAULT_CACHE_RULE_VERSION;
+    // 동일 사용자·이미지 해시·페이지·캐시버전 동시 요청 시 중복 INSERT 경합 방지
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+      `ocr:${rlsUserId.trim()}:${input.imageHash}:${input.pageIndex ?? 0}:${cacheVersion}`,
+    ]);
     const existing = await findOcrTaskByImageHash(
       client,
       input.imageHash,

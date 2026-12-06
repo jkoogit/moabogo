@@ -159,6 +159,10 @@ export async function requestAllowance(
   const rlsUserId = isUuid(input.approver_user_id)
     ? input.approver_user_id.trim()
     : input.requester_user_id;
+  const reqAmount = Number(input.amount);
+  if (!Number.isFinite(reqAmount) || reqAmount <= 0) {
+    throw new DomainConflictError('INVALID_ALLOWANCE_AMOUNT', '용돈 요청 금액은 0보다 큰 유한한 숫자여야 합니다.');
+  }
   return runWithRls(executor, rlsUserId, async (exec) => {
     const ctx = await resolveDefaultUserAndGroupLedger(exec, rlsUserId);
   let requesterId = isUuid(input.requester_user_id)
@@ -358,9 +362,14 @@ export async function createLoan(
   if (!isUuid(rlsUserId)) {
     throw new UnauthorizedError('사적 대여 등록을 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
   }
+  const loanAmount = Number(input.amount);
+  if (!Number.isFinite(loanAmount) || loanAmount <= 0) {
+    throw new DomainConflictError('INVALID_LOAN_AMOUNT', '대여 금액은 0보다 큰 유한한 숫자여야 합니다.');
+  }
   return withTransaction(pool, async (client) => {
     const ctx = await resolveDefaultUserAndGroupLedger(client, input.lender_user_id);
     const ledgerId = isUuid(input.ledger_id) ? input.ledger_id.trim() : ctx.ledgerId;
+    await lockForUpdate(client, 'public.ledgers', 'ledger_id', ledgerId, 'ledger_id');
     const borrowerName = input.borrower_name.trim();
 
     const borrowerUser = await findOrCreateSocialUser(client, {

@@ -24,6 +24,7 @@ import {
 import {
   createRequireDbMiddleware,
   handleRouteError,
+  parsePositiveAmount,
   resolveRequestUserId,
 } from './routeHelpers';
 
@@ -206,8 +207,9 @@ export function registerStage2V1Routes(
   app.post('/api/v1/allowance/request', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { amount, reason, requester_name, requester_user_id } = req.body ?? {};
-    if (!amount || !reason) {
-      res.status(400).json({ error: '요청 금액과 사유를 입력해주세요.' });
+    const parsedAmount = parsePositiveAmount(amount);
+    if (parsedAmount === null || !reason || !String(reason).trim()) {
+      res.status(400).json({ error: '0보다 큰 유효한 요청 금액과 사유를 입력해주세요.', code: 'INVALID_AMOUNT' });
       return;
     }
     try {
@@ -215,7 +217,7 @@ export function registerStage2V1Routes(
       const created = await requestAllowance(
         pool,
         {
-          amount: Number(amount),
+          amount: parsedAmount,
           reason,
           requester_name,
           requester_user_id: requester_user_id ?? userId,
@@ -268,8 +270,9 @@ export function registerStage2V1Routes(
   app.post('/api/v1/loans', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { borrower_name, amount, due_date, note, ledger_id } = req.body ?? {};
-    if (!borrower_name || !amount || !due_date) {
-      res.status(400).json({ error: '차용인, 금액 및 변제 예정일을 입력해주세요.' });
+    const parsedAmount = parsePositiveAmount(amount);
+    if (!borrower_name || parsedAmount === null || !due_date) {
+      res.status(400).json({ error: '차용인, 0보다 큰 유효한 금액 및 변제 예정일을 입력해주세요.', code: 'INVALID_AMOUNT' });
       return;
     }
     try {
@@ -278,7 +281,7 @@ export function registerStage2V1Routes(
         pool,
         {
           borrower_name,
-          amount: Number(amount),
+          amount: parsedAmount,
           due_date,
           note,
           lender_user_id: userId,
@@ -296,12 +299,17 @@ export function registerStage2V1Routes(
     const pool = res.locals.dbPool as Pool;
     const id = String(req.params.id ?? '');
     const { amount, note = '상환금 입금' } = req.body ?? {};
+    const parsedAmount = parsePositiveAmount(amount);
+    if (parsedAmount === null) {
+      res.status(400).json({ error: '0보다 큰 유효한 상환 금액을 입력해주세요.', code: 'INVALID_AMOUNT' });
+      return;
+    }
     try {
       const userId = resolveRequestUserId(req, res);
       const loan = await repayLoan(
         pool,
         id,
-        { amount: Number(amount), note },
+        { amount: parsedAmount, note },
         userId ? { by: userId } : undefined,
       );
       if (!loan) {
