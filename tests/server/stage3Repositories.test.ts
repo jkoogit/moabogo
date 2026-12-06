@@ -20,6 +20,12 @@ import {
 } from '../../server/repositories/ocrRepository';
 import { logRoutineExecution } from '../../server/repositories/routineRepository';
 import { signAuthToken } from '../../server/auth/tokenService';
+import {
+  createLoan,
+  requestAllowance,
+} from '../../server/repositories/allowanceLoanRepository';
+import { processBankStatementBatch } from '../../server/repositories/bankImportRepository';
+import { registerStage2V1Routes } from '../../server/routes/stage2V1Routes';
 import { registerStage3V1Routes } from '../../server/routes/stage3V1Routes';
 
 const TEST_AUTH_TOKEN = signAuthToken({ userId: '01950000-0000-7000-8000-000000000001' });
@@ -518,4 +524,135 @@ test('Routine & Goal repositories lock rows, handle idempotency, and compute ach
   });
   assert.equal(goalLog?.achievement_rate, 100);
   assert.ok(queries.some((q) => q.sql.includes('UPDATE public.moa_goal_members')));
+});
+
+test('WP-03 FND-16: advisory lock idempotency, negative/NaN input guard, and OCR upload binary validation', async () => {
+  const userId = '01950000-0000-7000-8000-000000000001';
+  const ledgerId = '01950000-0000-7000-8000-000000000002';
+
+  // 1. Repository 멱등 처리 시 pg_advisory_xact_lock 호출 검증
+  const { pool: mockPool, queries } = createMockPool((sql) => {
+    if (sql.includes('SELECT pg_advisory_xact_lock')) {
+      return { rows: [{ pg_advisory_xact_lock: '' }] };
+    }
+    if (sql.includes('FROM public.ocr_tasks') && sql.includes('source_image_hash')) {
+      return {
+        rows: [{
+          task_id: '01950000-0000-7000-8000-000000000099',
+          owner_user_id: userId,
+          source_image_hash: 'hash-1',
+          engine_type_code: 'EASY_OCR_LOCAL',
+          status_code: 'COMPLETED',
+          retry_count: 0,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }],
+      };
+    }
+    if (sql.includes('FROM public.users') || sql.includes('FROM public.ledgers')) {
+      return {
+        rows: [{
+          user_id: userId,
+          nickname_name: '테스터',
+          ledger_id: ledgerId,
+        }],
+      };
+    }
+    if (sql.includes('FROM public.bank_statement_imports')) {
+      return {
+        rows: [{
+          import_id: '01950000-0000-7000-8000-000000000088',
+          imported_count: 1,
+          duplicate_skipped_count: 0,
+        }],
+      };
+    }
+    return { rows: [] };
+  });
+
+  const ocrRes = await createOrGetOcrTask(mockPool, {
+    imageHash: 'hash-1',
+    engineType: 'EASY_OCR_LOCAL',
+    userId,
+  });
+  assert.equal(ocrRes.deduplicated, true);
+  assert.ok(queries.some((q) => q.sql.includes('pg_advisory_xact_lock') && String(q.params?.[0]).startsWith('ocr:')));
+
+  const bankRes = await processBankStatementBatch(mockPool, {
+    userId,
+    files: [{
+      bankCode: 'SHINHAN',
+      accountNoMasked: '110-***-789',
+      items: [{ transactionDate: '2026-12-01', merchantName: '스타벅스', amount: 4500 }],
+    }],
+  });
+  assert.equal(bankRes.files[0]?.deduplicatedFile, true);
+  assert.ok(queries.some((q) => q.sql.includes('pg_advisory_xact_lock') && String(q.params?.[0]).startsWith('bank_import:')));
+
+  // 2. Repository 음수/0/NaN 금액 차단 검증
+  await assert.rejects(
+    () => requestAllowance(mockPool, { amount: -5000, reason: '간식', approver_user_id: userId }),
+    /0보다 큰 유한한/,
+  );
+  await assert.rejects(
+    () => createLoan(mockPool, { borrower_name: '김철수', amount: 0, due_date: '2026-12-31', lender_user_id: userId }),
+    /0보다 큰 유한한/,
+  );
+  await assert.rejects(
+    () => createStandaloneEventSettlement(mockPool, {
+      userId,
+      event_title: '회식',
+      total_amount: Number.NaN,
+      participants: [{ name: '홍길동' }],
+    }),
+    /0보다 큰 유한한/,
+  );
+
+  // 3. 라우트 레벨 음수/NaN 및 OCR 업로드 매직바이트 차단 검증
+  const app = express();
+  app.use(express.json());
+  registerStage2V1Routes(app, () => mockPool);
+  registerStage3V1Routes(app, () => mockPool, { autoCompleteOcr: false });
+
+  const server = app.listen(0);
+  try {
+    const badAllowance = await requestJson(server, 'POST', '/api/v1/allowance/request', {
+      amount: -1000,
+      reason: '테스트',
+    });
+    assert.equal(badAllowance.status, 400);
+    assert.equal(badAllowance.json.code, 'INVALID_AMOUNT');
+
+    const badLoan = await requestJson(server, 'POST', '/api/v1/loans', {
+      borrower_name: '홍길동',
+      amount: 'NaN',
+      due_date: '2026-12-31',
+    });
+    assert.equal(badLoan.status, 400);
+    assert.equal(badLoan.json.code, 'INVALID_AMOUNT');
+
+    const badRepay = await requestJson(server, 'POST', '/api/v1/loans/01950000-0000-7000-8000-000000000010/repay', {
+      amount: 0,
+    });
+    assert.equal(badRepay.status, 400);
+    assert.equal(badRepay.json.code, 'INVALID_AMOUNT');
+
+    const badEvent = await requestJson(server, 'POST', '/api/v1/events/settle', {
+      event_title: '저녁',
+      total_amount: -500,
+      participants: [{ name: '홍길동' }],
+    });
+    assert.equal(badEvent.status, 400);
+    assert.equal(badEvent.json.code, 'INVALID_AMOUNT');
+
+    const fakeExeBase64 = Buffer.from('MZ\x90\x00dummy', 'ascii').toString('base64');
+    const badOcrUpload = await requestJson(server, 'POST', '/api/v1/ocr/upload', {
+      image_base64: fakeExeBase64,
+      claimed_mime: 'image/png',
+    });
+    assert.equal(badOcrUpload.status, 400);
+    assert.equal(badOcrUpload.json.code, 'INVALID_UPLOAD_BINARY');
+  } finally {
+    server.close();
+  }
 });

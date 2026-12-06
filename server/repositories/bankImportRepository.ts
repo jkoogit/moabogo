@@ -157,6 +157,11 @@ export async function processBankStatementBatch(
         )
         .digest('hex');
 
+      // 동일 사용자·파일 해시 동시 배치 요청 시 중복 임포트 생성 방지
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+        `bank_import:${ctx.userId}:${normalizedHash}`,
+      ]);
+
       const existingImport = await client.query<{
         import_id: string;
         imported_count: number;

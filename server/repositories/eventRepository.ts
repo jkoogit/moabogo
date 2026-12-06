@@ -173,6 +173,13 @@ export async function createStandaloneEventSettlement(
   if (!isUuid(rlsUserId)) {
     throw new UnauthorizedError('정산 이벤트 생성을 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
   }
+  const totalAmount = Number(input.total_amount);
+  if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+    throw new DomainConflictError('INVALID_EVENT_AMOUNT', '정산 총액은 0보다 큰 유한한 숫자여야 합니다.');
+  }
+  if (!Array.isArray(input.participants) || input.participants.length === 0) {
+    throw new DomainConflictError('INVALID_PARTICIPANTS', '정산 참가자가 1명 이상 필요합니다.');
+  }
   return withTransaction(pool, async (client) => {
     const ctx = await resolveUserAndGroupLedger(client, {
       userId: input.userId,
@@ -245,6 +252,7 @@ export async function createStandaloneEventSettlement(
 
     const hasGuests = insertedParticipants.some((p) => p.is_guest);
     if (bindingOption === 'AUTO_LINK' && !hasGuests) {
+      await lockForUpdate(client, 'public.ledgers', 'ledger_id', ctx.ledgerId, 'ledger_id');
       await client.query(
         `INSERT INTO public.transactions (
            ledger_id, user_id, transaction_type_code, amount,

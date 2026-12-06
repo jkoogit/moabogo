@@ -60,6 +60,21 @@ export function resolveRequestUserId(_req: Request, res?: Response): string | un
   return userId || undefined;
 }
 
+/**
+ * 요청 본문의 금액 필드가 유한한 양수(> 0)인지 검증합니다.
+ * 음수, 0, NaN, Infinity, 비숫자 문자열은 null을 반환합니다.
+ */
+export function parsePositiveAmount(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') {
+    return null;
+  }
+  const num = typeof raw === 'number' ? raw : Number(String(raw).trim());
+  if (!Number.isFinite(num) || num <= 0) {
+    return null;
+  }
+  return num;
+}
+
 export function createRequireDbMiddleware(resolvePool: () => Pool | null) {
   return (_req: Request, res: Response, next: NextFunction) => {
     const pool = resolvePool();
