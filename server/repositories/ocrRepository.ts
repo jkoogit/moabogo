@@ -445,9 +445,15 @@ export async function searchOcrResults(
   }
   const limit = Math.min(50, Math.max(1, input.limit ?? 20));
   const pattern = `%${q}%`;
-  const choseongPattern = `%${extractChoseong(q)}%`;
+  const choseong = extractChoseong(q);
 
-  const params: unknown[] = [pattern, choseongPattern, limit];
+  const params: unknown[] = [pattern, limit];
+  let matchClause = `COALESCE(r.searchable_text_nfc, '') ILIKE $1`;
+  if (choseong.length > 0) {
+    params.push(`%${choseong}%`);
+    matchClause = `(${matchClause} OR COALESCE(r.searchable_choseong, '') ILIKE $${params.length})`;
+  }
+
   let userClause = '';
   if (input.userId && isUuid(input.userId)) {
     params.push(input.userId);
@@ -480,12 +486,9 @@ export async function searchOcrResults(
          ON t.task_id = r.task_id
         AND t.deleted_yn = FALSE
        WHERE r.deleted_yn = FALSE
-         AND (
-           COALESCE(r.searchable_text_nfc, '') ILIKE $1
-           OR COALESCE(r.searchable_choseong, '') ILIKE $2
-         )${userClause}
+         AND ${matchClause}${userClause}
        ORDER BY r.created_at DESC
-       LIMIT $3`,
+       LIMIT $2`,
       params,
     ),
   );

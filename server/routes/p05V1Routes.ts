@@ -11,6 +11,7 @@ import {
 import {
   completeOcrTask,
   createOrGetOcrTask,
+  failOcrTask,
   searchOcrResults,
 } from '../repositories/ocrRepository';
 import {
@@ -25,6 +26,9 @@ import {
   type CardIssuerCode,
 } from '../services/cardStatementParser';
 import {
+  invokeByoVisionOcr,
+} from '../services/byoVisionAdapter';
+import {
   assessTextLayerQuality,
   BATCH_TASK_PRIORITY,
   INTERACTIVE_TASK_PRIORITY,
@@ -32,6 +36,7 @@ import {
   validateByoVisionEndpoint,
   validateUploadBinary,
   type TextLayerType,
+  type ValidateEndpointOptions,
 } from '../services/ocrHybridEngine';
 import {
   createRequireDbMiddleware,
@@ -41,6 +46,8 @@ import {
 
 export interface P05RoutesOptions {
   resolvePool?: () => Pool | null;
+  byoVisionFetch?: typeof fetch;
+  byoVisionLookup?: ValidateEndpointOptions['lookup'];
 }
 
 /**
@@ -62,7 +69,9 @@ export function registerP05V1Routes(
   app.post('/api/v1/ocr/validate-endpoint', requireAuth, async (req, res) => {
     try {
       const endpointUrl = String(req.body?.endpoint_url ?? '');
-      const result = await validateByoVisionEndpoint(endpointUrl);
+      const result = await validateByoVisionEndpoint(endpointUrl, {
+        lookup: options.byoVisionLookup,
+      });
       if (!result.allowed) {
         res.status(403).json({ allowed: false, error: result.reason, code: 'SSRF_BLOCKED' });
         return;
@@ -87,11 +96,23 @@ export function registerP05V1Routes(
       priority_mode = 'INTERACTIVE',
       user_ocr_key,
       byo_endpoint_url,
+      byo_opt_in = false,
+      byo_model,
       purge_source_after_ocr = false,
     } = req.body ?? {};
 
+    if ((user_ocr_key || byo_endpoint_url) && byo_opt_in !== true) {
+      res.status(400).json({
+        error: '외부 BYO Vision API 전송을 위해서는 명시적 동의(byo_opt_in: true)가 필요합니다.',
+        code: 'BYO_OPT_IN_REQUIRED',
+      });
+      return;
+    }
+
     if (byo_endpoint_url) {
-      const ssrf = await validateByoVisionEndpoint(String(byo_endpoint_url));
+      const ssrf = await validateByoVisionEndpoint(String(byo_endpoint_url), {
+        lookup: options.byoVisionLookup,
+      });
       if (!ssrf.allowed) {
         res.status(403).json({ error: ssrf.reason, code: 'SSRF_BLOCKED' });
         return;
@@ -174,6 +195,62 @@ export function registerP05V1Routes(
           task: completed ?? task,
           deduplicated: false,
           assessment,
+        });
+        return;
+      }
+
+      if (usesUserKey && byo_endpoint_url && byo_opt_in === true) {
+        const byoResult = await invokeByoVisionOcr(
+          {
+            endpointUrl: String(byo_endpoint_url),
+            apiKey: String(user_ocr_key),
+            imageBase64: file_base64 ? String(file_base64) : undefined,
+            mimeType: claimed_mime ? String(claimed_mime) : undefined,
+            extractedText: extracted_text ? String(extracted_text) : undefined,
+            fileName: String(file_name),
+            model: byo_model ? String(byo_model) : undefined,
+          },
+          {
+            fetchImpl: options.byoVisionFetch,
+            lookup: options.byoVisionLookup,
+          },
+        );
+        if (byoResult.ok) {
+          const completed = await completeOcrTask(pool, {
+            taskId: task.task_id,
+            userId: task.user_id ?? userId,
+            result: byoResult.structured,
+            processingMs: byoResult.processingMs,
+            rawText: byoResult.rawText,
+            extractionSourceCode: 'BYO_VISION_API',
+            garbleScore: assessment.garbleScore,
+          });
+          res.json({
+            task: completed ?? task,
+            deduplicated: false,
+            assessment,
+            byo_vision_used: true,
+          });
+          return;
+        }
+        if (byoResult.code === 'SSRF_BLOCKED') {
+          await failOcrTask(
+            pool,
+            task.task_id,
+            byoResult.reason,
+            userId ? { by: userId } : undefined,
+            task.user_id ?? userId,
+          ).catch(() => undefined);
+          res.status(403).json({ error: byoResult.reason, code: 'SSRF_BLOCKED' });
+          return;
+        }
+        res.status(202).json({
+          task,
+          deduplicated,
+          assessment,
+          fallback_to_local: true,
+          byo_warning: byoResult.reason,
+          message: 'BYO Vision 호출에 실패하여 로컬 EasyOCR 대기열로 안전 전환되었습니다.',
         });
         return;
       }
