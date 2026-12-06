@@ -2,7 +2,7 @@
 
 - **문서 ID**: `060000` (`/docs/06.백로그/README.md`)
 - **버전**: v1.0
-- **최종 수정일**: 2026-12-06 (세션 `[0080]`)
+- **최종 수정일**: 2026-12-06 (세션 `[0083]`)
 - **총괄 명세 연계**: [02-backlog-spec.md](/docs/01.프로젝트/02-backlog-spec.md) · [문서관리정책](/docs/00.인프라/00.문서관리/01.문서관리정책.md)
 
 본 문서는 `docs/06.백로그/` 하위 상세 스펙 문서와 [백로그 총괄 명세서](/docs/01.프로젝트/02-backlog-spec.md)에 등록된 모든 백로그 과제의 **상태(`등록` / `처리중` / `완료`), 등록세션, 등록일시, 처리세션, 관련 문서**를 1:1로 통합 추적하는 단일 진실 공급원(SSOT) 인덱스입니다.
@@ -34,10 +34,10 @@
 | **`BKL-UX-07`** | **P2** | 프론트엔드/UX | 가계부 책꽂이 상단 여백 전역 토큰화 및 컴팩트 모드 스위치 | **완료** | `0011` | 2026-10-20 | `0068` | [LedgerBookshelfSection.tsx](/src/sample/screen/ledger/LedgerBookshelfSection.tsx) · [index.css](/src/index.css) |
 | **`BKL-UX-08`** | **P2** | 프론트엔드/UX | 플랫 레이아웃(Flat Peer Sections) 기반 전역 컴포넌트 구조 리팩토링 | **완료** | `0012` | 2026-10-22 | `0013` | [04-소스코드 및 UIUX 리팩토링 표준지침](/docs/02.아키텍처/04-소스코드_및_UIUX_리팩토링_표준지침.md) |
 | **`BKL-UX-09`** | **P2** | 프론트엔드/UX | ELM-RNG-01 증감드래그휠 햅틱 피드백 및 키보드 접근성 강화 | **완료** | `0012` | 2026-10-22 | `0068` | [ElmRng01.tsx](/src/shared/ui/controls/ElmRng01.tsx) · [04-공통요소정의서.md](/docs/03.디자인/04-공통요소정의서.md) |
-| **`BKL-DUT-01`** | **P1** | 백엔드/인프라 | 모아당번 단축 URL(`/i/:shortCode`) 백엔드 리다이렉트 API 및 QR코드 생성 | **등록** | `0029` | 2026-11-14 | - | [02-backlog-spec.md](/docs/01.프로젝트/02-backlog-spec.md) |
+| **`BKL-DUT-01`** | **P1** | 백엔드/인프라 | 모아당번 단축 URL(`/i/:shortCode`) 백엔드 리다이렉트 API 및 QR코드 생성 | **완료** | `0029` | 2026-11-14 | `0083` | [shortUrlService.ts](/server/services/shortUrlService.ts) · [p05V1Routes.ts](/server/routes/p05V1Routes.ts) |
 | **`BKL-LAD-01`** | **P1** | 모아게임/실시간 | 사다리·룰렛 실시간 다자간 방 공유 및 크로스 디바이스 동기화 | **완료** | `0029` | 2026-11-14 | `0030` | [03-실시간동기화-기술검토서.md](/docs/02.아키텍처/03-실시간동기화-기술검토서.md) |
 | **`BKL-LAD-02`** | **P1** | 모아게임/실시간 | 사다리·룰렛 참가자 권한(RBAC) 제약 및 접속자 수 세션 카운팅 정밀화 | **완료** | `0030` | 2026-11-15 | `0031` | [03-실시간동기화-기술검토서.md](/docs/02.아키텍처/03-실시간동기화-기술검토서.md) |
-| **`BKL-LAD-03`** | **P1** | 백엔드/보안 | 사다리·룰렛 게임공유 백엔드 보안 강화 (RDBMS 세션/분산락/CSPRNG) | **등록** | `0031` | 2026-11-15 | - | [BKL-LAD-03 스펙](/docs/06.백로그/BKL-LAD-03_사다리_룰렛_게임공유_백엔드_보안강화.md) |
+| **`BKL-LAD-03`** | **P1** | 백엔드/보안 | 사다리·룰렛 게임공유 백엔드 보안 강화 (RDBMS 세션/분산락/CSPRNG) | **완료** | `0031` | 2026-11-15 | `0083` | [BKL-LAD-03 스펙](/docs/06.백로그/BKL-LAD-03_사다리_룰렛_게임공유_백엔드_보안강화.md) · [gameSecurityEngine.ts](/server/services/gameSecurityEngine.ts) |
 | **`BKL-LAD-04`** | **P2** | 프론트엔드/HMR | Vite HMR Fast Refresh 호환성을 위한 게임 컴포넌트-유틸리티 분리 | **완료** | `0034` | 2026-11-16 | `0034` | [ladderEngine.ts](/src/widgets/game/ladder/ladderEngine.ts) |
 | **`BKL-GAM-04`** | **P1** | 모아게임/프론트엔드 | 로그인 회원 전용 통합 게임/정산 허브 및 사용자·매장 프리셋 관리 플랫폼 | **완료** | `0037` | 2026-11-17 | `0041` | [BKL-GAM-04 스펙](/docs/06.백로그/BKL-GAM-04_로그인_전용_게임정산_허브_및_회원_매장_컨텐츠_프리셋_연동.md) |
 | **`BKL-SYS-01`** | **P1** | 인프라/보안 | 시스템 운영 관리 독립 접근 경로(`/system`) 및 8대 거버넌스 백오피스 | **완료** | `0037` | 2026-11-17 | `0039` | [BKL-SYS-01 스펙](/docs/06.백로그/BKL-SYS-01_시스템_운영관리_독립_접근경로_system_및_백오피스_아키텍처_설계.md) |
@@ -61,3 +61,4 @@
 | 2026-12-05 | `#219` | `[0077-01]` | MoaBogo Engineering Agent | `BKL-OCR-03`, `BKL-FIX-04`, `BKL-EXP-06` 3건 백엔드 파이프라인 통합 및 E2E 검증 완료 현행화 | Gemini 4 Hydrogen | Antigravity | [p05V1Routes.ts](/server/routes/p05V1Routes.ts) |
 | 2026-12-05 | `#224` | `[0079]` | MoaBogo Engineering Agent | `BKL-OPS-01` (`5차계획_운영DB_prd_V0002_반영_및_pgBackRest_운영리허설`) 신규 백로그 등록 | Gemini 4 Hydrogen | Antigravity | [261205_06_pgbackrest_ops.sh](/db/scripts/261205_06_pgbackrest_ops.sh) |
 | 2026-12-06 | `#226` | `[0080-01]` | MoaBogo Engineering Agent | `BKL-OPS-02` (`운영 환경 보안 변수 및 리버스 프록시 trust proxy 배포 설정`) 신규 백로그 등록 | Gemini 4 Hydrogen | Antigravity | [tokenService.ts](/server/auth/tokenService.ts) |
+| 2026-12-06 | `#236` | `[0083-02]` | MoaBogo Engineering Agent | `BKL-LAD-03`(CSPRNG/HMAC/PG좌석락) 및 `BKL-DUT-01`(단축URL `/i/:shortCode`/QR/OpenRedirect차단) 백엔드 구현 완료 현행화 | Gemini 4 Hydrogen | Antigravity | [gameSecurityEngine.ts](/server/services/gameSecurityEngine.ts) |
