@@ -15,6 +15,7 @@ import {
   lockForUpdate,
   runWithRls,
   setRlsUserContext,
+  UnauthorizedError,
   withTransaction,
   type AuditActor,
   type QueryExecutor,
@@ -117,6 +118,7 @@ export async function findOcrTaskByImageHash(
   imageHash: string,
   pageIndex?: number | null,
   cacheRuleVersion = DEFAULT_CACHE_RULE_VERSION,
+  userId?: string,
 ): Promise<OCRTask | null> {
   const params: unknown[] = [imageHash];
   let pageClause = '';
@@ -124,13 +126,15 @@ export async function findOcrTaskByImageHash(
     params.push(pageIndex, cacheRuleVersion);
     pageClause = ' AND COALESCE(t.page_index, -1) = $2 AND t.cache_rule_version = $3';
   }
-  const res = await executor.query<OcrTaskJoinedRow>(
-    `${SELECT_OCR_TASK_BASE}
-     WHERE t.source_image_hash = $1
-       AND t.deleted_yn = FALSE${pageClause}
-     ORDER BY t.created_at DESC
-     LIMIT 1`,
-    params,
+  const res = await runWithRls(executor, userId, (exec) =>
+    exec.query<OcrTaskJoinedRow>(
+      `${SELECT_OCR_TASK_BASE}
+       WHERE t.source_image_hash = $1
+         AND t.deleted_yn = FALSE${pageClause}
+       ORDER BY t.created_at DESC
+       LIMIT 1`,
+      params,
+    ),
   );
   return res.rows[0] ? mapOcrTaskRow(res.rows[0]) : null;
 }
@@ -142,16 +146,19 @@ export async function findOcrTaskByImageHash(
 export async function getOcrTaskById(
   executor: QueryExecutor,
   taskId: string,
+  userId?: string,
 ): Promise<OCRTask | null> {
   if (!isUuid(taskId)) {
     return null;
   }
-  const res = await executor.query<OcrTaskJoinedRow>(
-    `${SELECT_OCR_TASK_BASE}
-     WHERE t.task_id = $1::uuid
-       AND t.deleted_yn = FALSE
-     LIMIT 1`,
-    [taskId.trim()],
+  const res = await runWithRls(executor, userId, (exec) =>
+    exec.query<OcrTaskJoinedRow>(
+      `${SELECT_OCR_TASK_BASE}
+       WHERE t.task_id = $1::uuid
+         AND t.deleted_yn = FALSE
+       LIMIT 1`,
+      [taskId.trim()],
+    ),
   );
   return res.rows[0] ? mapOcrTaskRow(res.rows[0]) : null;
 }
@@ -180,23 +187,28 @@ export async function createOrGetOcrTask(
   },
   actor?: AuditActor,
 ): Promise<CreateOcrTaskResult> {
+  const rlsUserId = input.userId ?? actor?.by;
+  if (!isUuid(rlsUserId)) {
+    throw new UnauthorizedError('OCR 작업 생성을 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
+  }
   return withTransaction(pool, async (client) => {
+    await setRlsUserContext(client, rlsUserId.trim());
     const cacheVersion = input.cacheRuleVersion ?? DEFAULT_CACHE_RULE_VERSION;
     const existing = await findOcrTaskByImageHash(
       client,
       input.imageHash,
       input.pageIndex,
       cacheVersion,
+      rlsUserId.trim(),
     );
     if (existing) {
       return { task: existing, deduplicated: true };
     }
 
     const ctx = await resolveUserAndGroupLedger(client, {
-      userId: input.userId,
+      userId: rlsUserId.trim(),
       actor,
     });
-    await setRlsUserContext(client, ctx.userId);
     const audit = buildCreateAudit(actor ?? { by: ctx.userId });
 
     const inserted = await client.query<OcrTaskJoinedRow>(
@@ -373,11 +385,17 @@ export async function failOcrTask(
   taskId: string,
   errorMessage: string,
   actor?: AuditActor,
+  userId?: string,
 ): Promise<void> {
   if (!isUuid(taskId)) {
     return;
   }
+  const rlsUserId = userId ?? actor?.by;
+  if (!isUuid(rlsUserId)) {
+    throw new UnauthorizedError('OCR 실패 기록을 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
+  }
   await withTransaction(pool, async (client) => {
+    await setRlsUserContext(client, rlsUserId.trim());
     const locked = await lockForUpdate(
       client,
       'public.ocr_tasks',

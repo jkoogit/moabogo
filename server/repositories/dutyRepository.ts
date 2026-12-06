@@ -7,6 +7,8 @@ import {
   DomainConflictError,
   isUuid,
   lockForUpdate,
+  runWithRls,
+  UnauthorizedError,
   withTransaction,
   type AuditActor,
   type QueryExecutor,
@@ -92,6 +94,7 @@ async function resolveDefaultDutyContext(
 export async function listDuties(
   executor: QueryExecutor,
   ledgerId?: string,
+  userId?: string,
 ): Promise<PersistedMoaDuty[]> {
   const params: unknown[] = [];
   let ledgerClause = '';
@@ -99,16 +102,18 @@ export async function listDuties(
     params.push(ledgerId.trim());
     ledgerClause = ' AND ledger_id = $1';
   }
-  const res = await executor.query<DutyDbRow>(
-    `SELECT duty_id::text, ledger_id::text, category_code, duty_title,
-            approval_policy_code, completed_count,
-            current_user_id::text, current_guest_id, current_assignee_name,
-            progress_status_code, evaluation_status_code, cycle_config_json,
-            created_at, version
-       FROM public.moa_duties
-      WHERE deleted_yn = FALSE${ledgerClause}
-      ORDER BY created_at DESC`,
-    params,
+  const res = await runWithRls(executor, userId, (exec) =>
+    exec.query<DutyDbRow>(
+      `SELECT duty_id::text, ledger_id::text, category_code, duty_title,
+              approval_policy_code, completed_count,
+              current_user_id::text, current_guest_id, current_assignee_name,
+              progress_status_code, evaluation_status_code, cycle_config_json,
+              created_at, version
+         FROM public.moa_duties
+        WHERE deleted_yn = FALSE${ledgerClause}
+        ORDER BY created_at DESC`,
+      params,
+    ),
   );
   return res.rows.map(mapDutyRow);
 }
@@ -130,16 +135,18 @@ export async function createDuty(
   },
   actor?: AuditActor,
 ): Promise<PersistedMoaDuty> {
-  const ctx = await resolveDefaultDutyContext(
-    executor,
-    input.ledger_id,
-    input.is_guest ? undefined : input.assigned_user_id,
-  );
-  const audit = buildCreateAudit(actor ?? { by: ctx.userId });
-  const isGuest = Boolean(input.is_guest);
-  const approvalPolicy = input.approval_required ? 'PEER_1_APPROVAL' : 'AUTO';
+  const rlsUserId = isUuid(actor?.by) ? actor!.by : input.assigned_user_id;
+  return runWithRls(executor, rlsUserId, async (exec) => {
+    const ctx = await resolveDefaultDutyContext(
+      exec,
+      input.ledger_id,
+      input.is_guest ? undefined : input.assigned_user_id,
+    );
+    const audit = buildCreateAudit(actor ?? { by: ctx.userId });
+    const isGuest = Boolean(input.is_guest);
+    const approvalPolicy = input.approval_required ? 'PEER_1_APPROVAL' : 'AUTO';
 
-  const res = await executor.query<DutyDbRow>(
+    const res = await exec.query<DutyDbRow>(
     `INSERT INTO public.moa_duties (
        ledger_id, category_code, duty_title, approval_policy_code,
        current_user_id, current_guest_id, current_assignee_name,
@@ -166,6 +173,7 @@ export async function createDuty(
     ],
   );
   return mapDutyRow(res.rows[0]);
+  });
 }
 
 /**
@@ -177,9 +185,14 @@ export async function submitDutyProof(
   dutyId: string,
   input: { proof_image_url?: string; memo?: string },
   actor?: AuditActor,
+  userId?: string,
 ): Promise<PersistedMoaDuty | null> {
   if (!isUuid(dutyId)) {
     return null;
+  }
+  const rlsUserId = userId ?? actor?.by;
+  if (!isUuid(rlsUserId)) {
+    throw new UnauthorizedError('당번 증빙 제출을 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
   }
 
   return withTransaction(pool, async (client) => {
@@ -270,7 +283,7 @@ export async function submitDutyProof(
     );
 
     return mapDutyRow(updated.rows[0]);
-  });
+  }, rlsUserId.trim());
 }
 
 /**
@@ -285,6 +298,10 @@ export async function approveDuty(
 ): Promise<PersistedMoaDuty | null> {
   if (!isUuid(dutyId)) {
     return null;
+  }
+  const rlsUserId = approverUserId ?? actor?.by;
+  if (!isUuid(rlsUserId)) {
+    throw new UnauthorizedError('당번 승인을 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
   }
 
   return withTransaction(pool, async (client) => {
@@ -334,5 +351,5 @@ export async function approveDuty(
     );
 
     return mapDutyRow(updated.rows[0]);
-  });
+  }, rlsUserId.trim());
 }

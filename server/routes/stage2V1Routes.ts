@@ -105,9 +105,10 @@ export function registerStage2V1Routes(
   app.get('/api/v1/duties', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
+      const userId = resolveRequestUserId(req, res);
       const ledgerId =
         typeof req.query.ledger_id === 'string' ? req.query.ledger_id : undefined;
-      const items = await listDuties(pool, ledgerId);
+      const items = await listDuties(pool, ledgerId, userId);
       res.json(items);
     } catch (err) {
       handleRouteError(res, err);
@@ -191,10 +192,11 @@ export function registerStage2V1Routes(
   // -------------------------------------------------------------
   // 3. MoaAllowance (모아용돈)
   // -------------------------------------------------------------
-  app.get('/api/v1/allowance', requireAuth, requireDb, async (_req, res) => {
+  app.get('/api/v1/allowance', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
-      const items = await listAllowances(pool);
+      const userId = resolveRequestUserId(req, res);
+      const items = await listAllowances(pool, userId);
       res.json(items);
     } catch (err) {
       handleRouteError(res, err);
@@ -252,10 +254,11 @@ export function registerStage2V1Routes(
   // -------------------------------------------------------------
   // 4. MoaLoan (모아빌림)
   // -------------------------------------------------------------
-  app.get('/api/v1/loans', requireAuth, requireDb, async (_req, res) => {
+  app.get('/api/v1/loans', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
-      const items = await listLoans(pool);
+      const userId = resolveRequestUserId(req, res);
+      const items = await listLoans(pool, userId);
       res.json(items);
     } catch (err) {
       handleRouteError(res, err);

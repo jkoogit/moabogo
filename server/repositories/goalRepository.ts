@@ -10,6 +10,8 @@ import {
   buildUpdateAudit,
   isUuid,
   lockForUpdate,
+  runWithRls,
+  UnauthorizedError,
   withTransaction,
   type AuditActor,
   type QueryExecutor,
@@ -101,31 +103,25 @@ export async function listGoals(
   executor: QueryExecutor,
   ownerUserId?: string,
 ): Promise<GoalItem[]> {
-  const params: unknown[] = [];
-  let ownerClause = '';
-  if (isUuid(ownerUserId)) {
-    params.push(ownerUserId.trim());
-    ownerClause = 'AND owner_user_id = $1::uuid';
-  }
+  return runWithRls(executor, ownerUserId, async (exec) => {
+    const goalsRes = await exec.query<GoalDbRow>(
+      `SELECT goal_id::text, owner_user_id::text, goal_title, category_code,
+              status_code, start_date, end_date, target_value_qty, unit_name,
+              fixed_rule_text, input_rule_text, celebration_rule_text,
+              penalty_rule_text, cheer_count
+       FROM public.moa_goals
+       WHERE deleted_yn = FALSE
+         AND owner_user_id = $1::uuid
+       ORDER BY created_at DESC`,
+      [ownerUserId!.trim()],
+    );
 
-  const goalsRes = await executor.query<GoalDbRow>(
-    `SELECT goal_id::text, owner_user_id::text, goal_title, category_code,
-            status_code, start_date, end_date, target_value_qty, unit_name,
-            fixed_rule_text, input_rule_text, celebration_rule_text,
-            penalty_rule_text, cheer_count
-     FROM public.moa_goals
-     WHERE deleted_yn = FALSE
-       ${ownerClause}
-     ORDER BY created_at DESC`,
-    params,
-  );
+    if (goalsRes.rows.length === 0) {
+      return [];
+    }
 
-  if (goalsRes.rows.length === 0) {
-    return [];
-  }
-
-  const goalIds = goalsRes.rows.map((r) => r.goal_id);
-  const membersRes = await executor.query<GoalMemberDbRow>(
+    const goalIds = goalsRes.rows.map((r) => r.goal_id);
+    const membersRes = await exec.query<GoalMemberDbRow>(
     `SELECT goal_member_id::text, goal_id::text, user_id::text, member_name,
             goal_role_code, allowance_target_yn, current_value_qty,
             achievement_rate, status_code
@@ -185,6 +181,7 @@ export async function listGoals(
       recentRecords: [],
     };
   });
+  });
 }
 
 /**
@@ -206,6 +203,10 @@ export async function createGoal(
   },
   actor?: AuditActor,
 ): Promise<GoalItem> {
+  const rlsUserId = input.userId ?? actor?.by;
+  if (!isUuid(rlsUserId)) {
+    throw new UnauthorizedError('목표 생성을 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
+  }
   return withTransaction(pool, async (client) => {
     const ctx = await resolveUserAndGroupLedger(client, {
       userId: input.userId,
@@ -290,7 +291,7 @@ export async function createGoal(
       records: [],
       recentRecords: [],
     };
-  });
+  }, rlsUserId.trim());
 }
 
 /**
@@ -305,11 +306,16 @@ export async function logGoalExecution(
     recordedValue: number;
     executedDate?: string;
     memo?: string;
+    userId?: string;
   },
   actor?: AuditActor,
 ): Promise<{ log: PersistedGoalLog; achievement_rate: number } | null> {
   if (!isUuid(input.goalId)) {
     return null;
+  }
+  const rlsUserId = input.userId ?? actor?.by;
+  if (!isUuid(rlsUserId)) {
+    throw new UnauthorizedError('목표 실천 기록을 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
   }
 
   return withTransaction(pool, async (client) => {
@@ -424,5 +430,5 @@ export async function logGoalExecution(
       },
       achievement_rate: rate,
     };
-  });
+  }, rlsUserId.trim());
 }

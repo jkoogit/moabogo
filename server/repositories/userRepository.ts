@@ -3,9 +3,12 @@ import {
   assertOptimisticLock,
   buildCreateAudit,
   buildUpdateAudit,
+  runWithRls,
+  withTransaction,
   type AuditActor,
   type QueryExecutor,
 } from '../db/repository';
+import type { Pool } from 'pg';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -52,12 +55,14 @@ export async function getUserById(
   if (!UUID_REGEX.test(userId)) {
     return null;
   }
-  const res = await executor.query<UserDbRow>(
-    `SELECT user_id::text, email_text, nickname_name, provider_code, provider_id,
-            personal_ocr_key_masked, created_at, version
-       FROM public.users
-      WHERE user_id = $1 AND deleted_yn = FALSE`,
-    [userId],
+  const res = await runWithRls(executor, userId, (exec) =>
+    exec.query<UserDbRow>(
+      `SELECT user_id::text, email_text, nickname_name, provider_code, provider_id,
+              personal_ocr_key_masked, created_at, version
+         FROM public.users
+        WHERE user_id = $1 AND deleted_yn = FALSE`,
+      [userId],
+    ),
   );
   return res.rows[0] ? mapUserRow(res.rows[0]) : null;
 }
@@ -86,66 +91,78 @@ export async function findOrCreateSocialUser(
   },
   actor?: AuditActor,
 ): Promise<PersistedUser> {
-  const provider = (input.provider || 'KAKAO').toUpperCase();
-  const email = input.email?.trim() || null;
+  const runInAuthFlow = async (exec: QueryExecutor): Promise<PersistedUser> => {
+    await exec.query(`SELECT set_config('app.auth_flow', 'social_login', true)`);
+    const provider = (input.provider || 'KAKAO').toUpperCase();
+    const email = input.email?.trim() || null;
 
-  const existing = await executor.query<UserDbRow>(
-    email
-      ? `SELECT user_id::text, email_text, nickname_name, provider_code, provider_id,
-                personal_ocr_key_masked, created_at, version
-           FROM public.users
-          WHERE provider_code = $1 AND email_text = $2 AND deleted_yn = FALSE
-          LIMIT 1`
-      : `SELECT user_id::text, email_text, nickname_name, provider_code, provider_id,
-                personal_ocr_key_masked, created_at, version
-           FROM public.users
-          WHERE provider_code = $1 AND deleted_yn = FALSE
-          ORDER BY created_at DESC
-          LIMIT 1`,
-    email ? [provider, email] : [provider],
-  );
-
-  if (existing.rows[0]) {
-    const audit = buildUpdateAudit(actor ?? { by: existing.rows[0].user_id });
-    const updated = await executor.query<UserDbRow>(
-      `UPDATE public.users
-          SET last_login_at = CURRENT_TIMESTAMP,
-              updated_sys = $1,
-              updated_by = $2,
-              version = version + 1
-        WHERE user_id = $3 AND deleted_yn = FALSE
-      RETURNING user_id::text, email_text, nickname_name, provider_code, provider_id,
-                personal_ocr_key_masked, created_at, version`,
-      [audit.updated_sys, audit.updated_by, existing.rows[0].user_id],
+    const existing = await exec.query<UserDbRow>(
+      email
+        ? `SELECT user_id::text, email_text, nickname_name, provider_code, provider_id,
+                  personal_ocr_key_masked, created_at, version
+             FROM public.users
+            WHERE provider_code = $1 AND email_text = $2 AND deleted_yn = FALSE
+            LIMIT 1`
+        : `SELECT user_id::text, email_text, nickname_name, provider_code, provider_id,
+                  personal_ocr_key_masked, created_at, version
+             FROM public.users
+            WHERE provider_code = $1 AND deleted_yn = FALSE
+            ORDER BY created_at DESC
+            LIMIT 1`,
+      email ? [provider, email] : [provider],
     );
-    return mapUserRow(updated.rows[0]);
+
+    if (existing.rows[0]) {
+      const audit = buildUpdateAudit(actor ?? { by: existing.rows[0].user_id });
+      const updated = await exec.query<UserDbRow>(
+        `UPDATE public.users
+            SET last_login_at = CURRENT_TIMESTAMP,
+                updated_sys = $1,
+                updated_by = $2,
+                version = version + 1
+          WHERE user_id = $3 AND deleted_yn = FALSE
+        RETURNING user_id::text, email_text, nickname_name, provider_code, provider_id,
+                  personal_ocr_key_masked, created_at, version`,
+        [audit.updated_sys, audit.updated_by, existing.rows[0].user_id],
+      );
+      return mapUserRow(updated.rows[0]);
+    }
+
+    const audit = buildCreateAudit(actor ?? { by: 'AUTH_SOCIAL' });
+    const nickname = input.nickname?.trim() || `${provider} 사용자`;
+    const providerId = input.providerId?.trim() || `${provider.toLowerCase()}_${Date.now()}`;
+    const fallbackEmail = email ?? `${provider.toLowerCase()}_${Date.now()}@moabogo.local`;
+
+    const inserted = await exec.query<UserDbRow>(
+      `INSERT INTO public.users (
+         email_text, nickname_name, provider_code, provider_id,
+         last_login_at, created_sys, created_by, updated_sys, updated_by
+       ) VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, $5, $6, $7, $8)
+       RETURNING user_id::text, email_text, nickname_name, provider_code, provider_id,
+                 personal_ocr_key_masked, created_at, version`,
+      [
+        fallbackEmail,
+        nickname,
+        provider,
+        providerId,
+        audit.created_sys,
+        audit.created_by,
+        audit.updated_sys,
+        audit.updated_by,
+      ],
+    );
+
+    return mapUserRow(inserted.rows[0]);
+  };
+
+  if (
+    'connect' in executor &&
+    typeof (executor as Pool).connect === 'function' &&
+    !('release' in executor)
+  ) {
+    return withTransaction(executor as Pool, (client) => runInAuthFlow(client));
   }
-
-  const audit = buildCreateAudit(actor ?? { by: 'AUTH_SOCIAL' });
-  const nickname = input.nickname?.trim() || `${provider} 사용자`;
-  const providerId = input.providerId?.trim() || `${provider.toLowerCase()}_${Date.now()}`;
-  const fallbackEmail = email ?? `${provider.toLowerCase()}_${Date.now()}@moabogo.local`;
-
-  const inserted = await executor.query<UserDbRow>(
-    `INSERT INTO public.users (
-       email_text, nickname_name, provider_code, provider_id,
-       last_login_at, created_sys, created_by, updated_sys, updated_by
-     ) VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, $5, $6, $7, $8)
-     RETURNING user_id::text, email_text, nickname_name, provider_code, provider_id,
-               personal_ocr_key_masked, created_at, version`,
-    [
-      fallbackEmail,
-      nickname,
-      provider,
-      providerId,
-      audit.created_sys,
-      audit.created_by,
-      audit.updated_sys,
-      audit.updated_by,
-    ],
-  );
-
-  return mapUserRow(inserted.rows[0]);
+  return runInAuthFlow(executor);
 }
 
 /**
@@ -172,17 +189,19 @@ export async function updateUserOcrKey(
     versionClause = ` AND version = $${params.length}`;
   }
 
-  const res = await executor.query<UserDbRow>(
-    `UPDATE public.users
-        SET personal_ocr_key_enc = $1,
-            personal_ocr_key_masked = $2,
-            updated_sys = $3,
-            updated_by = $4,
-            version = version + 1
-      WHERE user_id = $5 AND deleted_yn = FALSE${versionClause}
-    RETURNING user_id::text, email_text, nickname_name, provider_code, provider_id,
-              personal_ocr_key_masked, created_at, version`,
-    params,
+  const res = await runWithRls(executor, userId, (exec) =>
+    exec.query<UserDbRow>(
+      `UPDATE public.users
+          SET personal_ocr_key_enc = $1,
+              personal_ocr_key_masked = $2,
+              updated_sys = $3,
+              updated_by = $4,
+              version = version + 1
+        WHERE user_id = $5 AND deleted_yn = FALSE${versionClause}
+      RETURNING user_id::text, email_text, nickname_name, provider_code, provider_id,
+                personal_ocr_key_masked, created_at, version`,
+      params,
+    ),
   );
 
   assertOptimisticLock(res.rowCount, 'users', expectedVersion);

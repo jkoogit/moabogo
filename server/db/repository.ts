@@ -69,6 +69,16 @@ export class OptimisticLockError extends Error {
   }
 }
 
+export class UnauthorizedError extends Error {
+  readonly code = 'UNAUTHORIZED';
+  readonly statusCode = 401;
+
+  constructor(message = '유효한 인증 사용자 ID(UUID)가 필요합니다.') {
+    super(message);
+    this.name = 'UnauthorizedError';
+  }
+}
+
 export class DomainConflictError extends Error {
   readonly code: string;
   readonly statusCode = 409;
@@ -128,14 +138,18 @@ export async function runWithRls<T>(
   userId: string | undefined | null,
   fn: (exec: QueryExecutor) => Promise<T>,
 ): Promise<T> {
-  if (
-    userId &&
-    UUID_REGEX.test(userId) &&
-    'connect' in executor &&
-    typeof (executor as Pool).connect === 'function'
-  ) {
-    return withTransaction(executor as Pool, (client) => fn(client), userId);
+  if (!isUuid(userId)) {
+    throw new UnauthorizedError('RLS 컨텍스트 설정을 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
   }
+  const trimmedUserId = userId.trim();
+  if (
+    'connect' in executor &&
+    typeof (executor as Pool).connect === 'function' &&
+    !('release' in executor)
+  ) {
+    return withTransaction(executor as Pool, (client) => fn(client), trimmedUserId);
+  }
+  await setRlsUserContext(executor, trimmedUserId);
   return fn(executor);
 }
 

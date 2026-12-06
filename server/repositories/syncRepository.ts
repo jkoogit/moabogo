@@ -166,6 +166,9 @@ export async function processSyncBatch(
   const conflictPolicy = input.conflict_policy ?? 'MANUAL_CONFIRM';
 
   const results = await withTransaction(pool, async (client) => {
+    if (isUuid(input.userId)) {
+      await setRlsUserContext(client, input.userId.trim());
+    }
     const { userId, ledgerId } = await resolveOwnerAndLedger(client, input.userId);
     await setRlsUserContext(client, userId);
     const audit = buildCreateAudit(actor ?? { by: userId });
@@ -187,9 +190,9 @@ export async function processSyncBatch(
                 sync_status_code, conflict_resolution_code,
                 synced_at, updated_at, version
            FROM public.offline_sync_queue
-          WHERE idempotency_hash = $1 AND deleted_yn = FALSE
+          WHERE idempotency_hash = $1 AND owner_user_id = $2::uuid AND deleted_yn = FALSE
           FOR UPDATE`,
-        [idempotencyKey],
+        [idempotencyKey, userId],
       );
 
       if (existingByKey.rows[0]?.sync_status_code === 'SYNCED' && !item.force_overwrite) {
@@ -217,11 +220,11 @@ export async function processSyncBatch(
         }>(
           `SELECT version, updated_at, summary_title
              FROM public.offline_sync_queue
-            WHERE entity_id = $1 AND deleted_yn = FALSE AND sync_status_code = 'SYNCED'
+            WHERE entity_id = $1 AND owner_user_id = $2::uuid AND deleted_yn = FALSE AND sync_status_code = 'SYNCED'
             ORDER BY version DESC, updated_at DESC
             LIMIT 1
             FOR UPDATE`,
-          [entityUuid],
+          [entityUuid, userId],
         );
         if (latestEntityRes.rows[0]) {
           serverVersion = latestEntityRes.rows[0].version;
@@ -449,6 +452,9 @@ export async function resolveSyncConflict(
 }> {
   return withTransaction(pool, async (client) => {
     const nowMs = Date.now();
+    if (isUuid(userId)) {
+      await setRlsUserContext(client, userId.trim());
+    }
     const { userId: resolvedUserId } = await resolveOwnerAndLedger(client, userId);
     await setRlsUserContext(client, resolvedUserId);
     const updateAudit = buildUpdateAudit(actor ?? { by: resolvedUserId });
@@ -463,9 +469,9 @@ export async function resolveSyncConflict(
                 sync_status_code, conflict_resolution_code,
                 synced_at, updated_at, version
            FROM public.offline_sync_queue
-          WHERE idempotency_hash = $1 AND deleted_yn = FALSE
+          WHERE idempotency_hash = $1 AND owner_user_id = $2::uuid AND deleted_yn = FALSE
           FOR UPDATE`,
-        [input.idempotency_key],
+        [input.idempotency_key, resolvedUserId],
       );
       existingRow = res.rows[0] ?? null;
     } else if (isUuid(input.id)) {

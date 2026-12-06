@@ -207,12 +207,13 @@ test('submitDutyProof auto-completes AUTO policy and approveDuty guards duplicat
     return { rows: [] };
   });
 
-  const duty = await submitDutyProof(pool, dutyId, {});
+  const testUserId = '11111111-1111-1111-1111-111111111111';
+  const duty = await submitDutyProof(pool, dutyId, {}, { by: testUserId }, testUserId);
   assert.equal(duty?.status, 'COMPLETED');
   assert.equal(duty?.completed_count, 2);
 
   await assert.rejects(
-    () => approveDuty(pool, dutyId),
+    () => approveDuty(pool, dutyId, testUserId, { by: testUserId }),
     (err: unknown) => err instanceof DomainConflictError && err.statusCode === 409,
   );
 });
@@ -305,16 +306,16 @@ test('payAllowance blocks double payout and repayLoan caps & blocks fully paid l
   });
 
   await assert.rejects(
-    () => payAllowance(pool, allowanceId, {}),
+    () => payAllowance(pool, allowanceId, { approver_user_id: userId }, { by: userId }),
     (err: unknown) => err instanceof DomainConflictError && err.code === 'ALLOWANCE_ALREADY_PAID',
   );
 
-  const repaid = await repayLoan(pool, loanId, { amount: 50000, note: '완납' });
+  const repaid = await repayLoan(pool, loanId, { amount: 50000, note: '완납' }, { by: userId }, userId);
   assert.equal(repaid?.remaining_amount, 0);
   assert.equal(repaid?.status, 'FULLY_PAID');
 
   await assert.rejects(
-    () => repayLoan(pool, loanId, { amount: 1000 }),
+    () => repayLoan(pool, loanId, { amount: 1000 }, { by: userId }, userId),
     (err: unknown) => err instanceof DomainConflictError && err.code === 'LOAN_ALREADY_FULLY_PAID',
   );
 });

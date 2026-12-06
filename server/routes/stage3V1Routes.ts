@@ -125,6 +125,7 @@ export function registerStage3V1Routes(
             if (!activePool) return;
             await completeOcrTask(activePool, {
               taskId: task.task_id,
+              userId,
               result: buildSimulatedOcrResult(String(image_name), usesUserKey),
               processingMs: ocrCompletionDelayMs,
             });
@@ -136,6 +137,8 @@ export function registerStage3V1Routes(
                 activePool,
                 task.task_id,
                 bgErr instanceof Error ? bgErr.message : 'OCR processing failed',
+                userId ? { by: userId } : undefined,
+                userId,
               ).catch(() => undefined);
             }
           }
@@ -157,7 +160,8 @@ export function registerStage3V1Routes(
   app.get('/api/v1/ocr/tasks/:taskId', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
-      const task = await getOcrTaskById(pool, String(req.params.taskId));
+      const userId = resolveRequestUserId(req, res);
+      const task = await getOcrTaskById(pool, String(req.params.taskId), userId);
       if (!task) {
         res.status(404).json({ error: 'OCR 작업을 찾을 수 없습니다.' });
         return;

@@ -6,6 +6,7 @@ import {
   DomainConflictError,
   isDbConnectionError,
   OptimisticLockError,
+  UnauthorizedError,
 } from '../db/repository';
 import { DuplicateTransactionError } from '../repositories/ledgerRepository';
 
@@ -17,6 +18,13 @@ export function handleRouteError(res: Response, err: unknown): void {
           ? err.message
           : '데이터베이스에 연결되어 있지 않습니다. 잠시 후 다시 시도해주세요.',
       code: 'DB_UNAVAILABLE',
+    });
+    return;
+  }
+  if (err instanceof UnauthorizedError) {
+    res.status(401).json({
+      error: err.message,
+      code: err.code,
     });
     return;
   }

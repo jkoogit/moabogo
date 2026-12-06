@@ -8,6 +8,7 @@ import type {
 } from '../../src/contracts/index';
 import {
   buildCreateAudit,
+  runWithRls,
   softDeleteById,
   withTransaction,
   type AuditActor,
@@ -100,19 +101,25 @@ export async function listLedgers(
   executor: QueryExecutor,
   ownerUserId?: string,
 ): Promise<PersistedLedger[]> {
-  const params: unknown[] = [];
-  let ownerClause = '';
-  if (ownerUserId && UUID_REGEX.test(ownerUserId)) {
-    params.push(ownerUserId);
-    ownerClause = ' AND owner_user_id = $1';
-  }
-  const res = await executor.query<LedgerDbRow>(
-    `SELECT ledger_id::text, owner_user_id::text, ledger_name,
-            ledger_type_code, sub_type_code, created_at, version
-       FROM public.ledgers
-      WHERE deleted_yn = FALSE${ownerClause}
-      ORDER BY created_at DESC`,
-    params,
+  const res = await runWithRls(executor, ownerUserId, (exec) =>
+    exec.query<LedgerDbRow>(
+      `SELECT ledger_id::text, owner_user_id::text, ledger_name,
+              ledger_type_code, sub_type_code, created_at, version
+         FROM public.ledgers
+        WHERE deleted_yn = FALSE
+          AND (
+            owner_user_id = $1::uuid
+            OR EXISTS (
+              SELECT 1
+                FROM public.ledger_members lm
+               WHERE lm.ledger_id = ledgers.ledger_id
+                 AND lm.user_id = $1::uuid
+                 AND lm.deleted_yn = FALSE
+            )
+          )
+        ORDER BY created_at DESC`,
+      [ownerUserId!.trim()],
+    ),
   );
   return res.rows.map((r) => mapLedgerRow(r));
 }
@@ -175,24 +182,27 @@ export async function createLedger(
     );
 
     return mapLedgerRow(created, 'OWNER');
-  });
+  }, input.owner_id);
 }
 
 export async function listTransactions(
   executor: QueryExecutor,
   ledgerId: string,
+  userId?: string,
 ): Promise<PersistedTransaction[]> {
   if (!UUID_REGEX.test(ledgerId)) {
     return [];
   }
-  const res = await executor.query<TransactionDbRow>(
-    `SELECT transaction_id::text, ledger_id::text, owner_user_id::text,
-            txn_type_code, txn_amount, merchant_name, category_code,
-            txn_occurred_at, asset_transfer_yn, note_text, created_at, version
-       FROM public.transactions
-      WHERE ledger_id = $1 AND deleted_yn = FALSE
-      ORDER BY txn_occurred_at DESC`,
-    [ledgerId],
+  const res = await runWithRls(executor, userId, (exec) =>
+    exec.query<TransactionDbRow>(
+      `SELECT transaction_id::text, ledger_id::text, owner_user_id::text,
+              txn_type_code, txn_amount, merchant_name, category_code,
+              txn_occurred_at, asset_transfer_yn, note_text, created_at, version
+         FROM public.transactions
+        WHERE ledger_id = $1 AND deleted_yn = FALSE
+        ORDER BY txn_occurred_at DESC`,
+      [ledgerId],
+    ),
   );
   return res.rows.map(mapTransactionRow);
 }
@@ -221,55 +231,57 @@ export async function createTransaction(
   const amountNum = Number(input.amount);
   const merchant = input.merchant_name.trim();
 
-  if (!input.force) {
-    const dupRes = await executor.query<{ transaction_id: string }>(
-      `SELECT transaction_id::text
-         FROM public.transactions
-        WHERE ledger_id = $1
-          AND deleted_yn = FALSE
-          AND txn_amount = $2
-          AND LOWER(TRIM(COALESCE(merchant_name, ''))) = LOWER($3)
-          AND TO_CHAR(txn_occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') = $4
-        LIMIT 1`,
-      [input.ledger_id, amountNum, merchant, dateStr],
-    );
-    if (dupRes.rows[0]) {
-      throw new DuplicateTransactionError(dupRes.rows[0].transaction_id);
-    }
-  }
-
   const ownerUserId =
     input.user_id && UUID_REGEX.test(input.user_id) ? input.user_id : null;
   const audit = buildCreateAudit(actor ?? { by: ownerUserId ?? 'SYSTEM' });
 
-  const inserted = await executor.query<TransactionDbRow>(
-    `INSERT INTO public.transactions (
-       ledger_id, owner_user_id, txn_type_code, txn_amount,
-       merchant_name, category_code, txn_occurred_at,
-       asset_transfer_yn, note_text,
-       created_sys, created_by, updated_sys, updated_by
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-     RETURNING transaction_id::text, ledger_id::text, owner_user_id::text,
-               txn_type_code, txn_amount, merchant_name, category_code,
-               txn_occurred_at, asset_transfer_yn, note_text, created_at, version`,
-    [
-      input.ledger_id,
-      ownerUserId,
-      input.transaction_type ?? 'EXPENSE',
-      amountNum,
-      merchant,
-      input.category_name?.trim() || '기타',
-      occurredAt.toISOString(),
-      Boolean(input.is_asset_transfer),
-      input.note ?? '',
-      audit.created_sys,
-      audit.created_by,
-      audit.updated_sys,
-      audit.updated_by,
-    ],
-  );
+  return runWithRls(executor, input.user_id, async (exec) => {
+    if (!input.force) {
+      const dupRes = await exec.query<{ transaction_id: string }>(
+        `SELECT transaction_id::text
+           FROM public.transactions
+          WHERE ledger_id = $1
+            AND deleted_yn = FALSE
+            AND txn_amount = $2
+            AND LOWER(TRIM(COALESCE(merchant_name, ''))) = LOWER($3)
+            AND TO_CHAR(txn_occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') = $4
+          LIMIT 1`,
+        [input.ledger_id, amountNum, merchant, dateStr],
+      );
+      if (dupRes.rows[0]) {
+        throw new DuplicateTransactionError(dupRes.rows[0].transaction_id);
+      }
+    }
 
-  return mapTransactionRow(inserted.rows[0]);
+    const inserted = await exec.query<TransactionDbRow>(
+      `INSERT INTO public.transactions (
+         ledger_id, owner_user_id, txn_type_code, txn_amount,
+         merchant_name, category_code, txn_occurred_at,
+         asset_transfer_yn, note_text,
+         created_sys, created_by, updated_sys, updated_by
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+       RETURNING transaction_id::text, ledger_id::text, owner_user_id::text,
+                 txn_type_code, txn_amount, merchant_name, category_code,
+                 txn_occurred_at, asset_transfer_yn, note_text, created_at, version`,
+      [
+        input.ledger_id,
+        ownerUserId,
+        input.transaction_type ?? 'EXPENSE',
+        amountNum,
+        merchant,
+        input.category_name?.trim() || '기타',
+        occurredAt.toISOString(),
+        Boolean(input.is_asset_transfer),
+        input.note ?? '',
+        audit.created_sys,
+        audit.created_by,
+        audit.updated_sys,
+        audit.updated_by,
+      ],
+    );
+
+    return mapTransactionRow(inserted.rows[0]);
+  });
 }
 
 /**
@@ -284,12 +296,14 @@ export async function softDeleteTransaction(
   if (!UUID_REGEX.test(transactionId)) {
     return false;
   }
-  return softDeleteById(
-    executor,
-    'public.transactions',
-    'transaction_id',
-    transactionId,
-    { by: actorId ?? 'SYSTEM' },
-    expectedVersion,
+  return runWithRls(executor, actorId, (exec) =>
+    softDeleteById(
+      exec,
+      'public.transactions',
+      'transaction_id',
+      transactionId,
+      { by: actorId ?? 'SYSTEM' },
+      expectedVersion,
+    ),
   );
 }
