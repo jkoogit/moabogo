@@ -69,7 +69,6 @@ async function startServer() {
   registerStage2V1Routes(app);
   registerStage3V1Routes(app);
   registerSysOpsV1Routes(app);
-  registerP05V1Routes(app);
 
   // BKL-FIX-04: 고정수입 자동 스케줄러 (1시간 주기 멱등 실행, .unref()로 종료 블로킹 방지)
   if (dbPool && process.env.DISABLE_RECURRING_CRON !== 'true') {
@@ -745,6 +744,9 @@ async function startServer() {
 
     res.json({ success: true, connectedClients: room.connectedTabs.size });
   });
+
+  // 실시간 게임방 라우트(/api/v1/games/rooms*) 우선 매칭 후 P05 보조 라우트 등록
+  registerP05V1Routes(app);
 
   // 10. Read-Only Isolated AI Honeypot / Decoy Sandbox Routes (프로덕션 비활성화)
   if (process.env.NODE_ENV !== 'production') {

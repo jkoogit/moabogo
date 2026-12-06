@@ -299,6 +299,7 @@ export function useLadderRoomSync(params: UseLadderRoomSyncParams) {
         {
           transformRequest: false,
           transformResponse: false,
+          skipAuth: true,
         }
       )
       .then((data) => {

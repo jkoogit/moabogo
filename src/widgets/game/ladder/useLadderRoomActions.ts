@@ -120,6 +120,7 @@ export function useLadderRoomActions(params: UseLadderRoomActionsParams) {
         }, {
           transformRequest: false,
           transformResponse: false,
+          skipAuth: true,
         })
         .then((data) => {
           if (data?.hostToken) {
@@ -159,6 +160,7 @@ export function useLadderRoomActions(params: UseLadderRoomActionsParams) {
         }, {
           transformRequest: false,
           transformResponse: false,
+          skipAuth: true,
         })
         .then((data) => {
           if (data?.hostToken) {
