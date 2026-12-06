@@ -21,6 +21,62 @@ function resolveAllowedOrigins(): Set<string> | null {
   );
 }
 
+function resolveAllowedHosts(env: NodeJS.ProcessEnv = process.env): Set<string> | null {
+  const raw = env.ALLOWED_HOSTS?.trim();
+  if (!raw || raw === 'true' || raw === '*') {
+    return null;
+  }
+  const hosts = raw
+    .split(',')
+    .map((h) => h.trim().toLowerCase().replace(/:\d+$/, ''))
+    .filter(Boolean);
+  return hosts.length > 0 ? new Set(hosts) : null;
+}
+
+function extractHostname(hostHeader: string | undefined): string {
+  if (!hostHeader) return '';
+  const trimmed = hostHeader.trim().toLowerCase();
+  if (trimmed.startsWith('[')) {
+    const endIdx = trimmed.indexOf(']');
+    return endIdx > 0 ? trimmed.slice(0, endIdx + 1) : trimmed;
+  }
+  return trimmed.replace(/:\d+$/, '');
+}
+
+/**
+ * ALLOWED_HOSTS 환경변수 기반 Host 헤더 검증 미들웨어.
+ * 컨테이너 내부 루프백 헬스체크(/api/v1/health)는 항상 허용합니다.
+ */
+export function createAllowedHostsMiddleware(env: NodeJS.ProcessEnv = process.env) {
+  const allowedHosts = resolveAllowedHosts(env);
+
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (allowedHosts === null) {
+      next();
+      return;
+    }
+
+    const hostname = extractHostname(req.header('host'));
+    if (
+      req.path === '/api/v1/health' &&
+      (hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]')
+    ) {
+      next();
+      return;
+    }
+
+    if (!hostname || !allowedHosts.has(hostname)) {
+      res.status(403).json({
+        error: '허용되지 않은 호스트(Host)입니다.',
+        code: 'HOST_FORBIDDEN',
+      });
+      return;
+    }
+
+    next();
+  };
+}
+
 /**
  * 보안 응답 헤더(nosniff, X-Frame-Options, Referrer-Policy 등) 및 CORS 허용 정책을 적용합니다.
  */

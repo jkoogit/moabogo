@@ -1,5 +1,4 @@
 import express from 'express';
-import { createServer as createViteServer } from 'vite';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -9,6 +8,7 @@ import {
 } from './server/decoy/decoyFixtures';
 import { requireAdminOrOpsRole, requireAuth } from './server/auth/authMiddleware';
 import {
+  createAllowedHostsMiddleware,
   createRateLimitMiddleware,
   createSecurityHeadersAndCorsMiddleware,
 } from './server/auth/securityMiddleware';
@@ -51,7 +51,8 @@ async function startServer() {
     jsonDefaultParser(req, res, next);
   });
 
-  // 보안 헤더, CORS 및 API Rate Limit 미들웨어
+  // 호스트 허용 검증, 보안 헤더, CORS 및 API Rate Limit 미들웨어
+  app.use(createAllowedHostsMiddleware());
   app.use(createSecurityHeadersAndCorsMiddleware());
   app.use(
     '/api/v1/',
@@ -770,6 +771,7 @@ async function startServer() {
   // Dev & Static Serving Setup
   // -------------------------------------------------------------
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       cacheDir: '/tmp/.vite', // 🔑 [핵심] EACCES 권한 에러 영구 해결
       server: {
@@ -799,9 +801,22 @@ async function startServer() {
 
   } else {
     const distPath = path.resolve('dist');
+    const indexHtmlPath = path.join(distPath, 'index.html');
     app.use(express.static(distPath));
     app.get('*', (req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+      if (req.path.startsWith('/api/')) {
+        return res.status(404).json({
+          error: '요청한 API 경로를 찾을 수 없습니다.',
+          code: 'API_NOT_FOUND',
+        });
+      }
+      if (!fs.existsSync(indexHtmlPath)) {
+        return res.status(503).json({
+          error: '프론트엔드 빌드 산출물(dist/index.html)이 없습니다. npm run build를 먼저 실행하세요.',
+          code: 'DIST_NOT_READY',
+        });
+      }
+      return res.sendFile(indexHtmlPath);
     });
   }
 

@@ -128,11 +128,10 @@ export function validateProductionEnvPreflight(
     );
   }
 
-  const hasAdminAllowList =
-    Boolean(env.ADMIN_USER_EMAILS?.trim()) || Boolean(env.ADMIN_USER_IDS?.trim());
-  if (isProduction && !hasAdminAllowList) {
-    warnings.push(
-      'ADMIN_USER_EMAILS 및 ADMIN_USER_IDS가 모두 비어 있습니다. /system 관리자 백오피스 접근이 차단됩니다.',
+  const hasAdminIds = Boolean(env.ADMIN_USER_IDS?.trim());
+  if (isProduction && !hasAdminIds) {
+    errors.push(
+      '프로덕션 환경에서는 ADMIN_USER_IDS 환경변수가 필수 설정되어야 합니다. (/system 관리자 접근 제어)',
     );
   }
 
