@@ -183,7 +183,8 @@ export function registerCoreV1Routes(
   app.get('/api/v1/ledgers/:ledgerId/transactions', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
-      const txs = await listTransactions(pool, String(req.params.ledgerId));
+      const userId = resolveRequestUserId(req, res);
+      const txs = await listTransactions(pool, String(req.params.ledgerId), userId);
       res.json(txs);
     } catch (err) {
       handleRouteError(res, err);

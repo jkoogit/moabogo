@@ -12,6 +12,8 @@ import {
   DomainConflictError,
   isUuid,
   lockForUpdate,
+  runWithRls,
+  UnauthorizedError,
   withTransaction,
   type AuditActor,
   type QueryExecutor,
@@ -94,58 +96,53 @@ export async function listStandaloneEvents(
   executor: QueryExecutor,
   ownerUserId?: string,
 ): Promise<StandaloneEvent[]> {
-  const params: unknown[] = [];
-  let ownerClause = '';
-  if (isUuid(ownerUserId)) {
-    params.push(ownerUserId.trim());
-    ownerClause = 'AND owner_user_id = $1::uuid';
-  }
+  return runWithRls(executor, ownerUserId, async (exec) => {
+    const eventsRes = await exec.query<EventDbRow>(
+      `SELECT event_id::text, owner_user_id::text, event_type_code, event_title,
+              total_amount, binding_option_code, created_at
+       FROM public.standalone_events
+       WHERE deleted_yn = FALSE
+         AND owner_user_id = $1::uuid
+       ORDER BY created_at DESC`,
+      [ownerUserId!.trim()],
+    );
 
-  const eventsRes = await executor.query<EventDbRow>(
-    `SELECT event_id::text, owner_user_id::text, event_type_code, event_title,
-            total_amount, binding_option_code, created_at
-     FROM public.standalone_events
-     WHERE deleted_yn = FALSE
-       ${ownerClause}
-     ORDER BY created_at DESC`,
-    params,
-  );
+    if (eventsRes.rows.length === 0) {
+      return [];
+    }
 
-  if (eventsRes.rows.length === 0) {
-    return [];
-  }
+    const eventIds = eventsRes.rows.map((r) => r.event_id);
+    const participantsRes = await exec.query<ParticipantDbRow>(
+      `SELECT participant_id::text, event_id::text, user_id::text,
+              guest_id, guest_name, due_amount, settled_yn, mapped_yn
+       FROM public.event_participants
+       WHERE event_id = ANY($1::uuid[])
+         AND deleted_yn = FALSE
+       ORDER BY created_at ASC`,
+      [eventIds],
+    );
 
-  const eventIds = eventsRes.rows.map((r) => r.event_id);
-  const participantsRes = await executor.query<ParticipantDbRow>(
-    `SELECT participant_id::text, event_id::text, user_id::text,
-            guest_id, guest_name, due_amount, settled_yn, mapped_yn
-     FROM public.event_participants
-     WHERE event_id = ANY($1::uuid[])
-       AND deleted_yn = FALSE
-     ORDER BY created_at ASC`,
-    [eventIds],
-  );
+    const byEvent = new Map<string, StandaloneEventParticipant[]>();
+    for (const row of participantsRes.rows) {
+      const list = byEvent.get(row.event_id) ?? [];
+      list.push(mapParticipantRow(row));
+      byEvent.set(row.event_id, list);
+    }
 
-  const byEvent = new Map<string, StandaloneEventParticipant[]>();
-  for (const row of participantsRes.rows) {
-    const list = byEvent.get(row.event_id) ?? [];
-    list.push(mapParticipantRow(row));
-    byEvent.set(row.event_id, list);
-  }
-
-  return eventsRes.rows.map((row) => {
-    const participants = byEvent.get(row.event_id) ?? [];
-    return {
-      event_id: row.event_id,
-      created_by: row.owner_user_id ?? '',
-      event_type: row.event_type_code as StandaloneEventType,
-      event_title: row.event_title,
-      total_amount: Number(row.total_amount),
-      binding_option: row.binding_option_code as LedgerBindingOption,
-      has_guests: participants.some((p) => p.is_guest),
-      created_at: toIsoString(row.created_at),
-      participants,
-    };
+    return eventsRes.rows.map((row) => {
+      const participants = byEvent.get(row.event_id) ?? [];
+      return {
+        event_id: row.event_id,
+        created_by: row.owner_user_id ?? '',
+        event_type: row.event_type_code as StandaloneEventType,
+        event_title: row.event_title,
+        total_amount: Number(row.total_amount),
+        binding_option: row.binding_option_code as LedgerBindingOption,
+        has_guests: participants.some((p) => p.is_guest),
+        created_at: toIsoString(row.created_at),
+        participants,
+      };
+    });
   });
 }
 
@@ -172,6 +169,10 @@ export async function createStandaloneEventSettlement(
   input: CreateStandaloneEventInput,
   actor?: AuditActor,
 ): Promise<StandaloneEvent> {
+  const rlsUserId = input.userId ?? actor?.by;
+  if (!isUuid(rlsUserId)) {
+    throw new UnauthorizedError('정산 이벤트 생성을 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
+  }
   return withTransaction(pool, async (client) => {
     const ctx = await resolveUserAndGroupLedger(client, {
       userId: input.userId,
@@ -275,7 +276,7 @@ export async function createStandaloneEventSettlement(
       created_at: toIsoString(eventRow.created_at),
       participants: insertedParticipants,
     };
-  });
+  }, rlsUserId.trim());
 }
 
 /**
@@ -287,9 +288,14 @@ export async function toggleParticipantSettlement(
   eventId: string,
   participantId: string,
   actor?: AuditActor,
+  userId?: string,
 ): Promise<StandaloneEventParticipant | null> {
   if (!isUuid(eventId) || !isUuid(participantId)) {
     return null;
+  }
+  const rlsUserId = userId ?? actor?.by;
+  if (!isUuid(rlsUserId)) {
+    throw new UnauthorizedError('참여자 정산 토글을 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
   }
 
   return withTransaction(pool, async (client) => {
@@ -324,7 +330,7 @@ export async function toggleParticipantSettlement(
     );
 
     return updated.rows[0] ? mapParticipantRow(updated.rows[0]) : null;
-  });
+  }, rlsUserId.trim());
 }
 
 /**
@@ -343,6 +349,10 @@ export async function linkEventToLedger(
 ): Promise<{ transaction: Transaction; linked_count: number } | null> {
   if (!isUuid(input.eventId)) {
     return null;
+  }
+  const rlsUserId = input.userId ?? actor?.by;
+  if (!isUuid(rlsUserId)) {
+    throw new UnauthorizedError('이벤트 가계부 연동을 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
   }
 
   return withTransaction(pool, async (client) => {
@@ -443,5 +453,5 @@ export async function linkEventToLedger(
       transaction: mapTransactionRow(txRes.rows[0]),
       linked_count: validParticipants.length,
     };
-  });
+  }, rlsUserId.trim());
 }

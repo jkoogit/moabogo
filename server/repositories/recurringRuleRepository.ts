@@ -4,7 +4,9 @@ import {
   buildUpdateAudit,
   isUuid,
   lockForUpdate,
+  runWithRls,
   softDeleteById,
+  UnauthorizedError,
   withTransaction,
   type AuditActor,
   type QueryExecutor,
@@ -85,20 +87,23 @@ function mapRuleRow(row: RecurringRuleDbRow): RecurringRuleRecord {
 export async function listRecurringRules(
   executor: QueryExecutor,
   ledgerId: string,
+  userId?: string,
 ): Promise<RecurringRuleRecord[]> {
   if (!isUuid(ledgerId)) {
     return [];
   }
-  const res = await executor.query<RecurringRuleDbRow>(
-    `SELECT recurring_rule_id::text, ledger_id::text, owner_user_id::text,
-            txn_type_code, rule_name, recurring_amount, day_of_month_count,
-            category_code, notify_enabled_yn, active_yn,
-            last_executed_ym, last_executed_at, version, created_at
-     FROM public.ledger_recurring_rules
-     WHERE ledger_id = $1::uuid
-       AND deleted_yn = FALSE
-     ORDER BY day_of_month_count ASC, created_at DESC`,
-    [ledgerId],
+  const res = await runWithRls(executor, userId, (exec) =>
+    exec.query<RecurringRuleDbRow>(
+      `SELECT recurring_rule_id::text, ledger_id::text, owner_user_id::text,
+              txn_type_code, rule_name, recurring_amount, day_of_month_count,
+              category_code, notify_enabled_yn, active_yn,
+              last_executed_ym, last_executed_at, version, created_at
+       FROM public.ledger_recurring_rules
+       WHERE ledger_id = $1::uuid
+         AND deleted_yn = FALSE
+       ORDER BY day_of_month_count ASC, created_at DESC`,
+      [ledgerId],
+    ),
   );
   return res.rows.map(mapRuleRow);
 }
@@ -121,6 +126,9 @@ export async function createRecurringRule(
   },
   actor?: AuditActor,
 ): Promise<RecurringRuleRecord> {
+  if (!isUuid(input.userId)) {
+    throw new UnauthorizedError('고정수입 규칙 생성을 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
+  }
   return withTransaction(pool, async (client) => {
     const ctx = await resolveUserAndGroupLedger(client, {
       userId: input.userId,
@@ -163,7 +171,7 @@ export async function createRecurringRule(
     );
 
     return mapRuleRow(res.rows[0]);
-  });
+  }, input.userId.trim());
 }
 
 /**
@@ -175,9 +183,13 @@ export async function updateRecurringRuleStatus(
   ruleId: string,
   patch: { notifyEnabled?: boolean; activeYn?: boolean },
   actor?: AuditActor,
+  userId?: string,
 ): Promise<RecurringRuleRecord | null> {
   if (!isUuid(ruleId)) {
     return null;
+  }
+  if (!isUuid(userId)) {
+    throw new UnauthorizedError('고정수입 규칙 수정을 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
   }
   return withTransaction(pool, async (client) => {
     const locked = await lockForUpdate(
@@ -214,20 +226,24 @@ export async function updateRecurringRuleStatus(
       ],
     );
     return res.rows[0] ? mapRuleRow(res.rows[0]) : null;
-  });
+  }, userId.trim());
 }
 
 export async function deleteRecurringRule(
   pool: Pool,
   ruleId: string,
   actor?: AuditActor,
+  userId?: string,
 ): Promise<boolean> {
   if (!isUuid(ruleId)) {
     return false;
   }
+  if (!isUuid(userId)) {
+    throw new UnauthorizedError('고정수입 규칙 삭제를 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
+  }
   return withTransaction(pool, async (client) => {
     return softDeleteById(client, 'public.ledger_recurring_rules', 'recurring_rule_id', ruleId, actor);
-  });
+  }, userId.trim());
 }
 
 /**
@@ -238,6 +254,7 @@ export async function runRecurringIncomeSchedule(
   pool: Pool,
   runAt: Date = new Date(),
   actor?: AuditActor,
+  userId?: string,
 ): Promise<RecurringCronRunResult> {
   const year = runAt.getUTCFullYear();
   const month = runAt.getUTCMonth() + 1;
@@ -327,5 +344,5 @@ export async function runRecurringIncomeSchedule(
       skippedCount,
       createdTransactionIds,
     };
-  });
+  }, isUuid(userId) ? userId.trim() : undefined);
 }

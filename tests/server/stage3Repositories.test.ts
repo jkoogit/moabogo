@@ -322,10 +322,10 @@ test('Event repository creates AUTO_LINK transaction and locks on settle/link', 
   assert.equal(evt.has_guests, false);
   assert.ok(queries.some((q) => q.sql.includes('INSERT INTO public.transactions')));
 
-  const toggled = await toggleParticipantSettlement(pool, eventId, participantId);
+  const toggled = await toggleParticipantSettlement(pool, eventId, participantId, { by: userId }, userId);
   assert.equal(toggled?.is_settled, false);
 
-  const linked = await linkEventToLedger(pool, { eventId, ledgerId });
+  const linked = await linkEventToLedger(pool, { eventId, ledgerId, userId }, { by: userId });
   assert.equal(linked?.linked_count, 1);
   assert.equal(linked?.transaction.amount, 40000);
 });
@@ -499,8 +499,10 @@ test('Routine & Goal repositories lock rows, handle idempotency, and compute ach
     return { rows: [] };
   });
 
+  const routineUserId = '11111111-1111-1111-1111-111111111111';
   const routineLog = await logRoutineExecution(pool, {
     routineId,
+    userId: routineUserId,
     slot_label: '아침',
     idempotency_hash: 'rou-1',
   });
@@ -512,6 +514,7 @@ test('Routine & Goal repositories lock rows, handle idempotency, and compute ach
     goalMemberId: memberId,
     recordedValue: 5,
     memo: '완주!',
+    userId: routineUserId,
   });
   assert.equal(goalLog?.achievement_rate, 100);
   assert.ok(queries.some((q) => q.sql.includes('UPDATE public.moa_goal_members')));

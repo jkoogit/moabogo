@@ -3,7 +3,9 @@ import type { Pool } from 'pg';
 import {
   buildCreateAudit,
   isUuid,
+  runWithRls,
   setRlsUserContext,
+  UnauthorizedError,
   withTransaction,
   type AuditActor,
   type QueryExecutor,
@@ -84,17 +86,19 @@ export async function listBankStatementImports(
     created_at: Date | string;
   }
 
-  const res = await executor.query<ImportRow>(
-    `SELECT import_id::text, bank_code, account_no_masked,
-            collected_start_date, collected_end_date,
-            unregistered_account_yn, imported_count,
-            COALESCE(duplicate_skipped_count, 0) AS duplicate_skipped_count,
-            created_at
-     FROM public.bank_statement_imports
-     WHERE deleted_yn = FALSE${userClause}
-     ORDER BY created_at DESC
-     LIMIT $1`,
-    params,
+  const res = await runWithRls(executor, userId, (exec) =>
+    exec.query<ImportRow>(
+      `SELECT import_id::text, bank_code, account_no_masked,
+              collected_start_date, collected_end_date,
+              unregistered_account_yn, imported_count,
+              COALESCE(duplicate_skipped_count, 0) AS duplicate_skipped_count,
+              created_at
+       FROM public.bank_statement_imports
+       WHERE deleted_yn = FALSE${userClause}
+       ORDER BY created_at DESC
+       LIMIT $1`,
+      params,
+    ),
   );
 
   const toStr = (d: Date | string) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10));
@@ -124,13 +128,17 @@ export async function processBankStatementBatch(
   },
   actor?: AuditActor,
 ): Promise<BankBatchProcessResult> {
+  const rlsUserId = input.userId ?? actor?.by;
+  if (!isUuid(rlsUserId)) {
+    throw new UnauthorizedError('통장 배치 적재를 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
+  }
   return withTransaction(pool, async (client) => {
+    await setRlsUserContext(client, rlsUserId.trim());
     const ctx = await resolveUserAndGroupLedger(client, {
-      userId: input.userId,
+      userId: rlsUserId.trim(),
       ledgerId: input.ledgerId,
       actor,
     });
-    await setRlsUserContext(client, ctx.userId);
     const audit = buildCreateAudit(actor ?? { by: ctx.userId, sys: 'BANK_BATCH' });
 
     const fileResults: BankBatchFileResult[] = [];

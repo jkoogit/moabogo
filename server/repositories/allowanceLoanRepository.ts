@@ -6,6 +6,8 @@ import {
   DomainConflictError,
   isUuid,
   lockForUpdate,
+  runWithRls,
+  UnauthorizedError,
   withTransaction,
   type AuditActor,
   type QueryExecutor,
@@ -118,20 +120,23 @@ async function resolveDefaultUserAndGroupLedger(
  */
 export async function listAllowances(
   executor: QueryExecutor,
+  userId?: string,
 ): Promise<PersistedMoaAllowance[]> {
-  const res = await executor.query<AllowanceDbRow>(
-    `SELECT a.allowance_id::text, a.requester_user_id::text,
-            req_u.nickname_name AS requester_name,
-            a.approver_user_id::text,
-            app_u.nickname_name AS approver_name,
-            a.payout_ledger_id::text, a.request_amount, a.reason_text,
-            a.status_code, a.linked_transaction_id::text,
-            a.created_at, a.updated_at, a.updated_sys, a.version
-       FROM public.moa_allowances a
-       LEFT JOIN public.users req_u ON req_u.user_id = a.requester_user_id
-       LEFT JOIN public.users app_u ON app_u.user_id = a.approver_user_id
-      WHERE a.deleted_yn = FALSE
-      ORDER BY a.created_at DESC`,
+  const res = await runWithRls(executor, userId, (exec) =>
+    exec.query<AllowanceDbRow>(
+      `SELECT a.allowance_id::text, a.requester_user_id::text,
+              req_u.nickname_name AS requester_name,
+              a.approver_user_id::text,
+              app_u.nickname_name AS approver_name,
+              a.payout_ledger_id::text, a.request_amount, a.reason_text,
+              a.status_code, a.linked_transaction_id::text,
+              a.created_at, a.updated_at, a.updated_sys, a.version
+         FROM public.moa_allowances a
+         LEFT JOIN public.users req_u ON req_u.user_id = a.requester_user_id
+         LEFT JOIN public.users app_u ON app_u.user_id = a.approver_user_id
+        WHERE a.deleted_yn = FALSE
+        ORDER BY a.created_at DESC`,
+    ),
   );
   return res.rows.map(mapAllowanceRow);
 }
@@ -151,14 +156,18 @@ export async function requestAllowance(
   },
   actor?: AuditActor,
 ): Promise<PersistedMoaAllowance> {
-  const ctx = await resolveDefaultUserAndGroupLedger(executor, input.approver_user_id);
+  const rlsUserId = isUuid(input.approver_user_id)
+    ? input.approver_user_id.trim()
+    : input.requester_user_id;
+  return runWithRls(executor, rlsUserId, async (exec) => {
+    const ctx = await resolveDefaultUserAndGroupLedger(exec, rlsUserId);
   let requesterId = isUuid(input.requester_user_id)
     ? input.requester_user_id.trim()
     : undefined;
   let requesterName = input.requester_name?.trim() || '가명_자녀03';
 
   if (!requesterId) {
-    const reqUser = await findOrCreateSocialUser(executor, {
+    const reqUser = await findOrCreateSocialUser(exec, {
       provider: 'GUEST',
       nickname: requesterName,
       email: `${requesterName}@guest.moabogo.local`,
@@ -168,7 +177,7 @@ export async function requestAllowance(
   }
 
   const audit = buildCreateAudit(actor ?? { by: requesterId });
-  const res = await executor.query<AllowanceDbRow>(
+  const res = await exec.query<AllowanceDbRow>(
     `INSERT INTO public.moa_allowances (
        requester_user_id, approver_user_id, payout_ledger_id,
        request_amount, reason_text, status_code,
@@ -196,6 +205,7 @@ export async function requestAllowance(
     ],
   );
   return mapAllowanceRow(res.rows[0]);
+  });
 }
 
 /**
@@ -210,6 +220,10 @@ export async function payAllowance(
 ): Promise<PersistedMoaAllowance | null> {
   if (!isUuid(allowanceId)) {
     return null;
+  }
+  const rlsUserId = input.approver_user_id ?? actor?.by;
+  if (!isUuid(rlsUserId)) {
+    throw new UnauthorizedError('용돈 지급 처리를 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
   }
 
   return withTransaction(pool, async (client) => {
@@ -294,27 +308,32 @@ export async function payAllowance(
     );
 
     return mapAllowanceRow(updated.rows[0]);
-  });
+  }, rlsUserId.trim());
 }
 
 /**
  * @concurrency IDEMPOTENT_APPEND (read-only)
  * 모아빌림 대여 내역 목록을 조회합니다.
  */
-export async function listLoans(executor: QueryExecutor): Promise<PersistedMoaLoan[]> {
-  const res = await executor.query<LoanDbRow>(
-    `SELECT l.loan_id::text, l.lender_user_id::text,
-            lu.nickname_name AS lender_name,
-            l.borrower_user_id::text,
-            bu.nickname_name AS borrower_name,
-            l.linked_ledger_id::text,
-            l.principal_amount, l.remaining_amount, l.due_date,
-            l.status_code, l.repay_history_json, l.created_at, l.version
-       FROM public.moa_loans l
-       LEFT JOIN public.users lu ON lu.user_id = l.lender_user_id
-       LEFT JOIN public.users bu ON bu.user_id = l.borrower_user_id
-      WHERE l.deleted_yn = FALSE
-      ORDER BY l.created_at DESC`,
+export async function listLoans(
+  executor: QueryExecutor,
+  userId?: string,
+): Promise<PersistedMoaLoan[]> {
+  const res = await runWithRls(executor, userId, (exec) =>
+    exec.query<LoanDbRow>(
+      `SELECT l.loan_id::text, l.lender_user_id::text,
+              lu.nickname_name AS lender_name,
+              l.borrower_user_id::text,
+              bu.nickname_name AS borrower_name,
+              l.linked_ledger_id::text,
+              l.principal_amount, l.remaining_amount, l.due_date,
+              l.status_code, l.repay_history_json, l.created_at, l.version
+         FROM public.moa_loans l
+         LEFT JOIN public.users lu ON lu.user_id = l.lender_user_id
+         LEFT JOIN public.users bu ON bu.user_id = l.borrower_user_id
+        WHERE l.deleted_yn = FALSE
+        ORDER BY l.created_at DESC`,
+    ),
   );
   return res.rows.map(mapLoanRow);
 }
@@ -335,6 +354,10 @@ export async function createLoan(
   },
   actor?: AuditActor,
 ): Promise<PersistedMoaLoan> {
+  const rlsUserId = input.lender_user_id ?? actor?.by;
+  if (!isUuid(rlsUserId)) {
+    throw new UnauthorizedError('사적 대여 등록을 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
+  }
   return withTransaction(pool, async (client) => {
     const ctx = await resolveDefaultUserAndGroupLedger(client, input.lender_user_id);
     const ledgerId = isUuid(input.ledger_id) ? input.ledger_id.trim() : ctx.ledgerId;
@@ -394,7 +417,7 @@ export async function createLoan(
     );
 
     return mapLoanRow(inserted.rows[0]);
-  });
+  }, rlsUserId.trim());
 }
 
 /**
@@ -406,9 +429,14 @@ export async function repayLoan(
   loanId: string,
   input: { amount: number; note?: string },
   actor?: AuditActor,
+  userId?: string,
 ): Promise<PersistedMoaLoan | null> {
   if (!isUuid(loanId)) {
     return null;
+  }
+  const rlsUserId = userId ?? actor?.by;
+  if (!isUuid(rlsUserId)) {
+    throw new UnauthorizedError('대여 상환 처리를 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
   }
 
   return withTransaction(pool, async (client) => {
@@ -516,5 +544,5 @@ export async function repayLoan(
     );
 
     return mapLoanRow(updated.rows[0]);
-  });
+  }, rlsUserId.trim());
 }

@@ -274,7 +274,7 @@ test('live moabogo_dev integration: system, user, ledger, transaction, and optim
     const deleted = await softDeleteTransaction(pool, tx.transaction_id, user.user_id, tx.version);
     assert.equal(deleted, true);
 
-    const remainingTxs = await listTransactions(pool, ledger.ledger_id);
+    const remainingTxs = await listTransactions(pool, ledger.ledger_id, user.user_id);
     assert.equal(remainingTxs.length, 0);
   } finally {
     if (createdTxId) {

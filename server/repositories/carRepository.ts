@@ -10,7 +10,9 @@ import {
   buildUpdateAudit,
   isUuid,
   lockForUpdate,
+  runWithRls,
   setRlsUserContext,
+  UnauthorizedError,
   withTransaction,
   type AuditActor,
   type QueryExecutor,
@@ -141,17 +143,19 @@ export async function listVehicleLogs(
     clauses.push(`vehicle_id = $${params.length}::uuid`);
   }
 
-  const res = await executor.query<VehicleLogDbRow>(
-    `SELECT vehicle_log_id::text, vehicle_id::text, owner_user_id::text,
-            log_type_code, occurred_at, odometer_km_count, txn_amount,
-            payment_method_code, vendor_name, summary_title, detail_memo_text,
-            meta_json, linked_expense_id::text, sync_to_day_yn,
-            linked_day_schedule_id::text, duplicate_suspected_yn,
-            linked_primary_log_id::text, created_at
-     FROM public.vehicle_logs
-     WHERE ${clauses.join(' AND ')}
-     ORDER BY occurred_at DESC, created_at DESC`,
-    params,
+  const res = await runWithRls(executor, options?.userId, (exec) =>
+    exec.query<VehicleLogDbRow>(
+      `SELECT vehicle_log_id::text, vehicle_id::text, owner_user_id::text,
+              log_type_code, occurred_at, odometer_km_count, txn_amount,
+              payment_method_code, vendor_name, summary_title, detail_memo_text,
+              meta_json, linked_expense_id::text, sync_to_day_yn,
+              linked_day_schedule_id::text, duplicate_suspected_yn,
+              linked_primary_log_id::text, created_at
+       FROM public.vehicle_logs
+       WHERE ${clauses.join(' AND ')}
+       ORDER BY occurred_at DESC, created_at DESC`,
+      params,
+    ),
   );
 
   return res.rows.map(mapVehicleLogRow);
@@ -176,12 +180,16 @@ export async function createVehicle(
   },
   actor?: AuditActor,
 ): Promise<PersistedVehicle> {
+  const rlsUserId = input.userId ?? actor?.by;
+  if (!isUuid(rlsUserId)) {
+    throw new UnauthorizedError('차량 등록을 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
+  }
   return withTransaction(pool, async (client) => {
+    await setRlsUserContext(client, rlsUserId.trim());
     const ctx = await resolveUserAndGroupLedger(client, {
-      userId: input.userId,
+      userId: rlsUserId.trim(),
       actor,
     });
-    await setRlsUserContext(client, ctx.userId);
     const audit = buildCreateAudit(actor ?? { by: ctx.userId });
     const masked = maskPlateNo(input.plate_no);
 
@@ -240,12 +248,16 @@ export async function createVehicleLog(
   },
   actor?: AuditActor,
 ): Promise<{ log: VehicleLog; deduplicated: boolean }> {
+  const rlsUserId = input.userId ?? actor?.by;
+  if (!isUuid(rlsUserId)) {
+    throw new UnauthorizedError('차량 이력 등록을 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
+  }
   return withTransaction(pool, async (client) => {
+    await setRlsUserContext(client, rlsUserId.trim());
     const ctx = await resolveUserAndGroupLedger(client, {
-      userId: input.userId,
+      userId: rlsUserId.trim(),
       actor,
     });
-    await setRlsUserContext(client, ctx.userId);
 
     if (input.idempotency_hash) {
       const existing = await client.query<VehicleLogDbRow>(

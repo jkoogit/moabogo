@@ -10,6 +10,7 @@ import {
   lockForUpdate,
   runWithRls,
   setRlsUserContext,
+  UnauthorizedError,
   withTransaction,
   type AuditActor,
   type QueryExecutor,
@@ -135,12 +136,16 @@ export async function createRoutine(
   },
   actor?: AuditActor,
 ): Promise<PersistedRoutine> {
+  const rlsUserId = input.userId ?? actor?.by;
+  if (!isUuid(rlsUserId)) {
+    throw new UnauthorizedError('루틴 생성을 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
+  }
   return withTransaction(pool, async (client) => {
+    await setRlsUserContext(client, rlsUserId.trim());
     const ctx = await resolveUserAndGroupLedger(client, {
-      userId: input.userId,
+      userId: rlsUserId.trim(),
       actor,
     });
-    await setRlsUserContext(client, ctx.userId);
     const audit = buildCreateAudit(actor ?? { by: ctx.userId });
 
     const res = await client.query<RoutineDbRow>(
@@ -191,8 +196,13 @@ export async function logRoutineExecution(
   if (!isUuid(input.routineId)) {
     return null;
   }
+  const rlsUserId = input.userId ?? actor?.by;
+  if (!isUuid(rlsUserId)) {
+    throw new UnauthorizedError('루틴 실천 기록을 위해 유효한 인증 사용자 ID(UUID)가 필요합니다.');
+  }
 
   return withTransaction(pool, async (client) => {
+    await setRlsUserContext(client, rlsUserId.trim());
     const locked = await lockForUpdate(
       client,
       'public.routines',
@@ -203,7 +213,6 @@ export async function logRoutineExecution(
     if (!locked) {
       return null;
     }
-    await setRlsUserContext(client, String(locked.owner_user_id));
 
     if (input.idempotency_hash) {
       const existing = await client.query<RoutineLogDbRow>(

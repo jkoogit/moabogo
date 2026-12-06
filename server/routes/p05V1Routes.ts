@@ -212,7 +212,8 @@ export function registerP05V1Routes(
   app.get('/api/v1/ledgers/:ledgerId/recurring-rules', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
-      const rules = await listRecurringRules(pool, String(req.params.ledgerId));
+      const userId = resolveRequestUserId(req, res);
+      const rules = await listRecurringRules(pool, String(req.params.ledgerId), userId);
       res.json({ items: rules });
     } catch (err) {
       handleRouteError(res, err);
@@ -260,14 +261,21 @@ export function registerP05V1Routes(
   app.patch('/api/v1/ledgers/recurring-rules/:ruleId', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
-      const updated = await updateRecurringRuleStatus(pool, String(req.params.ruleId), {
-        notifyEnabled:
-          typeof req.body?.notify_enabled === 'boolean'
-            ? req.body.notify_enabled
-            : undefined,
-        activeYn:
-          typeof req.body?.active_yn === 'boolean' ? req.body.active_yn : undefined,
-      });
+      const userId = resolveRequestUserId(req, res);
+      const updated = await updateRecurringRuleStatus(
+        pool,
+        String(req.params.ruleId),
+        {
+          notifyEnabled:
+            typeof req.body?.notify_enabled === 'boolean'
+              ? req.body.notify_enabled
+              : undefined,
+          activeYn:
+            typeof req.body?.active_yn === 'boolean' ? req.body.active_yn : undefined,
+        },
+        userId ? { by: userId } : undefined,
+        userId,
+      );
       if (!updated) {
         res.status(404).json({ error: '고정수입 규칙을 찾을 수 없습니다.' });
         return;
@@ -281,7 +289,13 @@ export function registerP05V1Routes(
   app.delete('/api/v1/ledgers/recurring-rules/:ruleId', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
-      const deleted = await deleteRecurringRule(pool, String(req.params.ruleId));
+      const userId = resolveRequestUserId(req, res);
+      const deleted = await deleteRecurringRule(
+        pool,
+        String(req.params.ruleId),
+        userId ? { by: userId } : undefined,
+        userId,
+      );
       if (!deleted) {
         res.status(404).json({ error: '고정수입 규칙을 찾을 수 없습니다.' });
         return;
@@ -307,6 +321,7 @@ export function registerP05V1Routes(
         pool,
         runAt,
         userId ? { by: userId, sys: 'CRON_MANUAL' } : undefined,
+        userId,
       );
       res.json(summary);
     } catch (err) {
