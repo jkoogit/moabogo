@@ -253,6 +253,8 @@ export function useRouletteRoomSync(params: UseRouletteRoomSyncParams) {
 
   useEffect(() => {
     if (!roomId) return;
+    // 방장이 방을 막 생성하는 직후(hostToken 발급 전)에는 POST 완료 전 GET 레이스 404를 방지
+    if (isRoomHost && !getHostToken(roomId)) return;
     apiClient
       .get<RouletteRoomFetchResponse>(
         `/api/v1/games/rooms/${roomId}`,

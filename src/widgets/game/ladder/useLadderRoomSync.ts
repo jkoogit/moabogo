@@ -293,6 +293,8 @@ export function useLadderRoomSync(params: UseLadderRoomSyncParams) {
   // 서버로부터 방 정보 패치 (폐기/종료된 방 접속 시 최종 결과 복원)
   useEffect(() => {
     if (!roomId) return;
+    // 방장이 방을 막 생성하는 직후(hostToken 발급 전)에는 POST 완료 전 GET 레이스 404를 방지
+    if (isRoomHost && !getHostToken()) return;
     apiClient
       .get<LadderRoomFetchResponse>(
         `/api/v1/games/rooms/${roomId}`,
