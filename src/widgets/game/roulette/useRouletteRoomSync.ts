@@ -259,6 +259,7 @@ export function useRouletteRoomSync(params: UseRouletteRoomSyncParams) {
         {
           transformRequest: false,
           transformResponse: false,
+          skipAuth: true,
         }
       )
       .then((data) => {

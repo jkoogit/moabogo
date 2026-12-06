@@ -95,6 +95,7 @@ export function useRouletteRoomActions(params: UseRouletteRoomActionsParams) {
         }, {
           transformRequest: false,
           transformResponse: false,
+          skipAuth: true,
         })
         .then((data) => {
           if (data?.hostToken) {
@@ -132,6 +133,7 @@ export function useRouletteRoomActions(params: UseRouletteRoomActionsParams) {
         }, {
           transformRequest: false,
           transformResponse: false,
+          skipAuth: true,
         })
         .then((data) => {
           if (data?.hostToken) {
