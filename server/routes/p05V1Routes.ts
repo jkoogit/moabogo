@@ -4,6 +4,11 @@ import type { Pool } from 'pg';
 import { requireAuth } from '../auth/authMiddleware';
 import { getDbPool } from '../db/pool';
 import {
+  CalendarValidationError,
+  createDaySchedule,
+  listUnifiedCalendarEvents,
+} from '../repositories/calendarRepository';
+import {
   getActiveGameRoom,
   hashHostToken,
   upsertGameRoom,
@@ -671,5 +676,68 @@ export function registerP05V1Routes(
       return;
     }
     res.redirect(302, record.targetPath);
+  });
+
+  // -------------------------------------------------------------
+  // 6. BKL-CAL-01: 모아캘린더 전역 일정 통합 조회 및 일정 등록
+  // -------------------------------------------------------------
+  app.get('/api/v1/calendar/events', requireAuth, requireDb, async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    try {
+      const userId = resolveRequestUserId(req, res);
+      const limit = Number(req.query.limit ?? 100);
+      const result = await listUnifiedCalendarEvents(pool, {
+        userId,
+        from: req.query.from ? String(req.query.from) : undefined,
+        to: req.query.to ? String(req.query.to) : undefined,
+        sourceType: req.query.source_type ? String(req.query.source_type) : undefined,
+        query: req.query.q ? String(req.query.q) : undefined,
+        limit: Number.isFinite(limit) ? limit : 100,
+      });
+      res.json(result);
+    } catch (err) {
+      if (err instanceof CalendarValidationError) {
+        res.status(err.statusCode).json({ error: err.message, code: err.code });
+        return;
+      }
+      handleRouteError(res, err);
+    }
+  });
+
+  app.post('/api/v1/calendar/schedules', requireAuth, requireDb, async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    const {
+      title,
+      start_date,
+      source_type,
+      start_time,
+      related_amount,
+      color_code,
+      important,
+    } = req.body ?? {};
+    try {
+      const userId = resolveRequestUserId(req, res);
+      const created = await createDaySchedule(
+        pool,
+        {
+          userId,
+          title: String(title ?? ''),
+          startDate: String(start_date ?? ''),
+          sourceType: source_type ? String(source_type) : undefined,
+          startTime: start_time ? String(start_time) : undefined,
+          relatedAmount: typeof related_amount === 'number' ? related_amount : null,
+          colorCode: color_code ? String(color_code) : undefined,
+          important: Boolean(important),
+        },
+        userId ? { by: userId } : undefined,
+      );
+      res.status(201).json(created);
+    } catch (err) {
+      if (err instanceof CalendarValidationError) {
+        res.status(err.statusCode).json({ error: err.message, code: err.code });
+        return;
+      }
+      handleRouteError(res, err);
+    }
   });
 }
