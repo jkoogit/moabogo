@@ -4,7 +4,13 @@ import { describe, it } from 'node:test';
 import express from 'express';
 import type { Pool } from 'pg';
 import { signAuthToken } from '../../server/auth/tokenService';
-import { registerP05V1Routes } from '../../server/routes/p05V1Routes';
+import { registerP05V1Routes, type P05RoutesOptions } from '../../server/routes/p05V1Routes';
+import { searchOcrResults } from '../../server/repositories/ocrRepository';
+import {
+  cleanOcrOutput,
+  createByoVisionQueue,
+  invokeByoVisionOcr,
+} from '../../server/services/byoVisionAdapter';
 
 const TEST_USER_TOKEN = signAuthToken({ userId: '01950000-0000-7000-8000-000000000001' });
 const AUTH_JSON_HEADERS = {
@@ -30,10 +36,11 @@ import {
 async function withServer(
   resolvePool: () => Pool | null,
   fn: (baseUrl: string) => Promise<void>,
+  extraOptions: Omit<P05RoutesOptions, 'resolvePool'> = {},
 ): Promise<void> {
   const app = express();
   app.use(express.json());
-  registerP05V1Routes(app, { resolvePool });
+  registerP05V1Routes(app, { resolvePool, ...extraOptions });
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const addr = server.address();
@@ -379,5 +386,155 @@ describe('5P-05 잔여 고도화 백로그 (BKL-OCR-03 / BKL-FIX-04 / BKL-EXP-06
       assert.equal(batchJson.totalImportedCount, 2);
       assert.equal(batchJson.totalDuplicateSkippedCount, 1);
     });
+  });
+
+  it('BKL-OCR-03 Phase 4: BYO Vision 보안 어댑터(redirect:error, PII 마스킹, 동시성 큐, Opt-in, 로컬 폴백) 및 초성 공백 검색 방어', async () => {
+    // 1. cleanOcrOutput 코드펜스 제거
+    assert.equal(
+      cleanOcrOutput('```markdown\n가맹점: 스타벅스\n합계: 5,500원\n```'),
+      '가맹점: 스타벅스\n합계: 5,500원',
+    );
+
+    // 2. 엔드포인트 origin별 동시성=1 직렬화 및 예외 후 슬롯 해제
+    const queue = createByoVisionQueue(1);
+    const events: string[] = [];
+    await Promise.allSettled([
+      queue.enqueue('https://api.openai.com/v1/chat/completions', async () => {
+        events.push('t1-start');
+        await new Promise((r) => setTimeout(r, 15));
+        events.push('t1-end');
+        throw new Error('boom');
+      }),
+      queue.enqueue('https://api.openai.com/v1/chat/completions', async () => {
+        events.push('t2-start');
+        events.push('t2-end');
+      }),
+    ]);
+    assert.deepEqual(events, ['t1-start', 't1-end', 't2-start', 't2-end']);
+
+    // 3. SSRF 차단 시 fetch 미호출
+    let fetchCalled = false;
+    const ssrfBlocked = await invokeByoVisionOcr(
+      { endpointUrl: 'https://127.0.0.1/v1/chat/completions', apiKey: 'sk-test' },
+      {
+        fetchImpl: (async () => {
+          fetchCalled = true;
+          return new Response('{}');
+        }) as typeof fetch,
+      },
+    );
+    assert.equal(ssrfBlocked.ok, false);
+    if (!ssrfBlocked.ok) assert.equal(ssrfBlocked.code, 'SSRF_BLOCKED');
+    assert.equal(fetchCalled, false);
+
+    // 4. redirect: 'error' 전달, PII 마스킹 전송, 정상 파싱 검증
+    let capturedRedirect: RequestInit['redirect'] | undefined;
+    let capturedBody = '';
+    const okRes = await invokeByoVisionOcr(
+      {
+        endpointUrl: 'https://api.openai.com/v1/chat/completions',
+        apiKey: 'sk-test',
+        extractedText: '주민 900101-1234567 카드 1234-5678-9012-3456',
+      },
+      {
+        lookup: async () => [{ address: '104.18.7.192', family: 4 }],
+        fetchImpl: (async (_url, init) => {
+          capturedRedirect = init?.redirect;
+          capturedBody = String(init?.body ?? '');
+          return new Response(
+            JSON.stringify({
+              choices: [{ message: { content: '```\n가맹점: 교보문고\n2026-12-06\n합계: 18,000원\n```' } }],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }) as typeof fetch,
+      },
+    );
+    assert.equal(capturedRedirect, 'error');
+    assert.ok(!capturedBody.includes('1234567'));
+    assert.ok(!capturedBody.includes('5678-9012'));
+    assert.equal(okRes.ok, true);
+    if (okRes.ok) {
+      assert.equal(okRes.structured.merchant_name, '교보문고');
+      assert.equal(okRes.structured.amount, 18000);
+      assert.equal(okRes.structured.extraction_source, 'BYO_VISION_API');
+    }
+
+    // 5. searchOcrResults 특수문자 질의 시 '%%' 전체 매칭 파라미터 미포함 검증
+    const { pool, queries } = createMockDbPool();
+    const fakeUserId = '01950000-0000-7000-8000-000000000001';
+    await searchOcrResults(pool, { query: '!@#', userId: fakeUserId, limit: 10 });
+    const searchQuery = queries.find((q) => q.sql.includes('FROM public.ocr_extraction_results'));
+    assert.ok(searchQuery);
+    assert.equal(searchQuery.params.length, 3); // [pattern, limit, userId] only — no '%%' choseong param
+    assert.ok(!searchQuery.params.includes('%%'));
+
+    // 6. HTTP E2E: Opt-in 미동의 400 차단, BYO Vision 성공 200, BYO 타임아웃 시 로컬 202 안전 폴백
+    await withServer(
+      () => pool,
+      async (baseUrl) => {
+        const noOptIn = await fetch(`${baseUrl}/api/v1/ocr/hybrid-extract`, {
+          method: 'POST',
+          headers: AUTH_JSON_HEADERS,
+          body: JSON.stringify({
+            text_layer_type: 'none',
+            user_ocr_key: 'sk-test',
+            byo_endpoint_url: 'https://api.openai.com/v1/chat/completions',
+          }),
+        });
+        assert.equal(noOptIn.status, 400);
+
+        const byoOk = await fetch(`${baseUrl}/api/v1/ocr/hybrid-extract`, {
+          method: 'POST',
+          headers: AUTH_JSON_HEADERS,
+          body: JSON.stringify({
+            text_layer_type: 'none',
+            user_ocr_key: 'sk-test',
+            byo_endpoint_url: 'https://api.openai.com/v1/chat/completions',
+            byo_opt_in: true,
+          }),
+        });
+        assert.equal(byoOk.status, 200);
+        const byoOkJson = (await byoOk.json()) as { byo_vision_used: boolean };
+        assert.equal(byoOkJson.byo_vision_used, true);
+      },
+      {
+        byoVisionLookup: async () => [{ address: '104.18.7.192', family: 4 }],
+        byoVisionFetch: (async () =>
+          new Response(
+            JSON.stringify({
+              choices: [{ message: { content: '가맹점: 올리브영\n2026-12-06\n합계: 24,500원' } }],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          )) as typeof fetch,
+      },
+    );
+
+    await withServer(
+      () => pool,
+      async (baseUrl) => {
+        const fallbackRes = await fetch(`${baseUrl}/api/v1/ocr/hybrid-extract`, {
+          method: 'POST',
+          headers: AUTH_JSON_HEADERS,
+          body: JSON.stringify({
+            text_layer_type: 'none',
+            user_ocr_key: 'sk-test',
+            byo_endpoint_url: 'https://api.openai.com/v1/chat/completions',
+            byo_opt_in: true,
+          }),
+        });
+        assert.equal(fallbackRes.status, 202);
+        const fallbackJson = (await fallbackRes.json()) as { fallback_to_local: boolean };
+        assert.equal(fallbackJson.fallback_to_local, true);
+      },
+      {
+        byoVisionLookup: async () => [{ address: '104.18.7.192', family: 4 }],
+        byoVisionFetch: (async () => {
+          const err = new Error('timeout');
+          err.name = 'TimeoutError';
+          throw err;
+        }) as typeof fetch,
+      },
+    );
   });
 });
