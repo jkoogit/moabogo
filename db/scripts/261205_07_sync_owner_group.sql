@@ -149,6 +149,7 @@ BEGIN
         EXECUTE 'REVOKE CREATE ON SCHEMA public FROM PUBLIC';
         EXECUTE 'GRANT USAGE ON SCHEMA public TO app_user_<ENV>';
         EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app_user_<ENV>';
+        EXECUTE 'REVOKE UPDATE, DELETE ON public.sys_audit_change_logs, public.sys_pii_access_logs FROM app_user_<ENV>';
         EXECUTE 'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app_user_<ENV>';
         EXECUTE 'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO app_user_<ENV>';
     END IF;
