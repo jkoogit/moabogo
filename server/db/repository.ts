@@ -224,6 +224,8 @@ export async function softDeleteById(
   actor?: AuditActor,
   expectedVersion?: number,
 ): Promise<boolean> {
+  const safeTable = assertSafeIdentifier(tableName, 'tableName');
+  const safeIdCol = assertSafeIdentifier(idColumn, 'idColumn');
   const audit = buildUpdateAudit(actor);
   const params: unknown[] = [audit.updated_sys, audit.updated_by, id];
   let versionClause = '';
@@ -233,15 +235,15 @@ export async function softDeleteById(
   }
 
   const updateRes = await executor.query(
-    `UPDATE ${tableName}
+    `UPDATE ${safeTable}
         SET deleted_yn = TRUE,
             deleted_at = CURRENT_TIMESTAMP,
             updated_sys = $1,
             updated_by = $2,
             version = version + 1
-      WHERE ${idColumn} = $3
+      WHERE ${safeIdCol} = $3
         AND deleted_yn = FALSE${versionClause}
-      RETURNING ${idColumn}, version`,
+      RETURNING ${safeIdCol}, version`,
     params,
   );
 
@@ -251,11 +253,11 @@ export async function softDeleteById(
 
   if (expectedVersion !== undefined) {
     const existsRes = await executor.query(
-      `SELECT version FROM ${tableName} WHERE ${idColumn} = $1 AND deleted_yn = FALSE`,
+      `SELECT version FROM ${safeTable} WHERE ${safeIdCol} = $1 AND deleted_yn = FALSE`,
       [id],
     );
     if ((existsRes.rowCount ?? 0) > 0) {
-      throw new OptimisticLockError(tableName, expectedVersion);
+      throw new OptimisticLockError(safeTable, expectedVersion);
     }
   }
 
