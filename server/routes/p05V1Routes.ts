@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { Express } from 'express';
 import type { Pool } from 'pg';
+import { requireAuth } from '../auth/authMiddleware';
 import { getDbPool } from '../db/pool';
 import {
   listBankStatementImports,
@@ -58,7 +59,7 @@ export function registerP05V1Routes(
   // -------------------------------------------------------------
   // 1. BKL-OCR-03: 하이브리드 PDF/이미지 OCR 및 통합 검색
   // -------------------------------------------------------------
-  app.post('/api/v1/ocr/validate-endpoint', (req, res) => {
+  app.post('/api/v1/ocr/validate-endpoint', requireAuth, (req, res) => {
     const endpointUrl = String(req.body?.endpoint_url ?? '');
     const result = validateByoVisionEndpoint(endpointUrl);
     if (!result.allowed) {
@@ -68,7 +69,7 @@ export function registerP05V1Routes(
     res.json({ allowed: true });
   });
 
-  app.post('/api/v1/ocr/hybrid-extract', requireDb, async (req, res) => {
+  app.post('/api/v1/ocr/hybrid-extract', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const {
       file_base64,
@@ -122,7 +123,7 @@ export function registerP05V1Routes(
     const hash = crypto.createHash('sha256').update(hashSeed).digest('hex');
 
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const priorityScore =
         priority_mode === 'BATCH' ? BATCH_TASK_PRIORITY : INTERACTIVE_TASK_PRIORITY;
 
@@ -184,7 +185,7 @@ export function registerP05V1Routes(
     }
   });
 
-  app.get('/api/v1/ocr/search', requireDb, async (req, res) => {
+  app.get('/api/v1/ocr/search', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const q = String(req.query.q ?? '').trim();
     const limit = Number(req.query.limit ?? 20);
@@ -193,7 +194,7 @@ export function registerP05V1Routes(
       return;
     }
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const items = await searchOcrResults(pool, {
         query: q,
         userId,
@@ -208,7 +209,7 @@ export function registerP05V1Routes(
   // -------------------------------------------------------------
   // 2. BKL-FIX-04: 고정수입 규칙/Cron & 6대 카드사 명세서 파서
   // -------------------------------------------------------------
-  app.get('/api/v1/ledgers/:ledgerId/recurring-rules', requireDb, async (req, res) => {
+  app.get('/api/v1/ledgers/:ledgerId/recurring-rules', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const rules = await listRecurringRules(pool, String(req.params.ledgerId));
@@ -218,7 +219,7 @@ export function registerP05V1Routes(
     }
   });
 
-  app.post('/api/v1/ledgers/:ledgerId/recurring-rules', requireDb, async (req, res) => {
+  app.post('/api/v1/ledgers/:ledgerId/recurring-rules', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const {
       rule_name,
@@ -235,7 +236,7 @@ export function registerP05V1Routes(
     }
 
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const created = await createRecurringRule(
         pool,
         {
@@ -256,7 +257,7 @@ export function registerP05V1Routes(
     }
   });
 
-  app.patch('/api/v1/ledgers/recurring-rules/:ruleId', requireDb, async (req, res) => {
+  app.patch('/api/v1/ledgers/recurring-rules/:ruleId', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const updated = await updateRecurringRuleStatus(pool, String(req.params.ruleId), {
@@ -277,7 +278,7 @@ export function registerP05V1Routes(
     }
   });
 
-  app.delete('/api/v1/ledgers/recurring-rules/:ruleId', requireDb, async (req, res) => {
+  app.delete('/api/v1/ledgers/recurring-rules/:ruleId', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const deleted = await deleteRecurringRule(pool, String(req.params.ruleId));
@@ -291,7 +292,7 @@ export function registerP05V1Routes(
     }
   });
 
-  app.post('/api/v1/cron/recurring-incomes/run', requireDb, async (req, res) => {
+  app.post('/api/v1/cron/recurring-incomes/run', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const runDateStr = req.body?.run_date ? String(req.body.run_date) : undefined;
     const runAt = runDateStr ? new Date(runDateStr) : new Date();
@@ -301,7 +302,7 @@ export function registerP05V1Routes(
     }
 
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const summary = await runRecurringIncomeSchedule(
         pool,
         runAt,
@@ -313,7 +314,7 @@ export function registerP05V1Routes(
     }
   });
 
-  app.post('/api/v1/ledgers/parsers/card-statement', (req, res) => {
+  app.post('/api/v1/ledgers/parsers/card-statement', requireAuth, (req, res) => {
     const csvText = String(req.body?.csv_text ?? '');
     const preferredIssuer = req.body?.issuer as CardIssuerCode | undefined;
     if (!csvText.trim()) {
@@ -327,10 +328,10 @@ export function registerP05V1Routes(
   // -------------------------------------------------------------
   // 3. BKL-EXP-06: 통장 다중 파일 배치 처리 및 중복 대사
   // -------------------------------------------------------------
-  app.get('/api/v1/bank-imports', requireDb, async (req, res) => {
+  app.get('/api/v1/bank-imports', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const limit = Number(req.query.limit ?? 20);
       const items = await listBankStatementImports(
         pool,
@@ -343,7 +344,7 @@ export function registerP05V1Routes(
     }
   });
 
-  app.post('/api/v1/bank-imports/batch', requireDb, async (req, res) => {
+  app.post('/api/v1/bank-imports/batch', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { ledger_id, files } = req.body ?? {};
     if (!Array.isArray(files) || files.length === 0) {
@@ -352,7 +353,7 @@ export function registerP05V1Routes(
     }
 
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const result = await processBankStatementBatch(
         pool,
         {

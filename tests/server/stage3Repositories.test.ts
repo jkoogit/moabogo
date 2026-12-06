@@ -19,7 +19,10 @@ import {
   createOrGetOcrTask,
 } from '../../server/repositories/ocrRepository';
 import { logRoutineExecution } from '../../server/repositories/routineRepository';
+import { signAuthToken } from '../../server/auth/tokenService';
 import { registerStage3V1Routes } from '../../server/routes/stage3V1Routes';
+
+const TEST_AUTH_TOKEN = signAuthToken({ userId: '01950000-0000-7000-8000-000000000001' });
 
 function createMockPool(
   handler: (
@@ -68,9 +71,15 @@ async function requestJson(
     throw new Error('Server address unavailable');
   }
   const url = `http://127.0.0.1:${addr.port}${path}`;
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${TEST_AUTH_TOKEN}`,
+  };
+  if (body) {
+    headers['Content-Type'] = 'application/json';
+  }
   const res = await fetch(url, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    headers,
     body: body ? JSON.stringify(body) : undefined,
   });
   const json = await res.json();
@@ -303,6 +312,7 @@ test('Event repository creates AUTO_LINK transaction and locks on settle/link', 
   });
 
   const evt = await createStandaloneEventSettlement(pool, {
+    userId,
     event_title: '팀 회식',
     total_amount: 40000,
     binding_option: 'AUTO_LINK',

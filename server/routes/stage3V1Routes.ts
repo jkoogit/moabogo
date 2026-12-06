@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import type { Express } from 'express';
 import type { Pool } from 'pg';
 import type { OcrResult, RoutineCategory } from '../../src/contracts/index';
+import { requireAuth } from '../auth/authMiddleware';
 import { getDbPool } from '../db/pool';
 import {
   createVehicle,
@@ -85,7 +86,7 @@ export function registerStage3V1Routes(
   // -------------------------------------------------------------
   // 1. OCR 2-Stage Engine & Tasks
   // -------------------------------------------------------------
-  app.post('/api/v1/ocr/upload', requireDb, async (req, res) => {
+  app.post('/api/v1/ocr/upload', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { image_base64, image_name = 'receipt.jpg', user_ocr_key } =
       req.body ?? {};
@@ -95,7 +96,7 @@ export function registerStage3V1Routes(
       .digest('hex');
 
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const usesUserKey = Boolean(user_ocr_key);
       const { task, deduplicated } = await createOrGetOcrTask(
         pool,
@@ -153,7 +154,7 @@ export function registerStage3V1Routes(
     }
   });
 
-  app.get('/api/v1/ocr/tasks/:taskId', requireDb, async (req, res) => {
+  app.get('/api/v1/ocr/tasks/:taskId', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const task = await getOcrTaskById(pool, String(req.params.taskId));
@@ -170,17 +171,17 @@ export function registerStage3V1Routes(
   // -------------------------------------------------------------
   // 2. Standalone Events (1/N Settlement & Ledger Link)
   // -------------------------------------------------------------
-  app.get('/api/v1/events', requireDb, async (req, res) => {
+  app.get('/api/v1/events', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
-      const events = await listStandaloneEvents(pool, resolveRequestUserId(req));
+      const events = await listStandaloneEvents(pool, resolveRequestUserId(req, res));
       res.json(events);
     } catch (err) {
       handleRouteError(res, err);
     }
   });
 
-  app.post('/api/v1/events/settle', requireDb, async (req, res) => {
+  app.post('/api/v1/events/settle', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const {
       event_type = 'SETTLEMENT_1_N',
@@ -204,7 +205,7 @@ export function registerStage3V1Routes(
     }
 
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const created = await createStandaloneEventSettlement(
         pool,
         {
@@ -226,11 +227,12 @@ export function registerStage3V1Routes(
 
   app.post(
     '/api/v1/events/:eventId/participants/:participantId/settle',
+    requireAuth,
     requireDb,
     async (req, res) => {
       const pool = res.locals.dbPool as Pool;
       try {
-        const userId = resolveRequestUserId(req);
+        const userId = resolveRequestUserId(req, res);
         const participant = await toggleParticipantSettlement(
           pool,
           String(req.params.eventId),
@@ -250,11 +252,11 @@ export function registerStage3V1Routes(
     },
   );
 
-  app.post('/api/v1/events/:eventId/link-to-ledger', requireDb, async (req, res) => {
+  app.post('/api/v1/events/:eventId/link-to-ledger', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { ledger_id, participant_ids } = req.body ?? {};
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const result = await linkEventToLedger(
         pool,
         {
@@ -284,7 +286,7 @@ export function registerStage3V1Routes(
   // -------------------------------------------------------------
   // 3. Life Domains: MoaCar / MoaRoutine / MoaGoal
   // -------------------------------------------------------------
-  app.get('/api/v1/cars/logs', requireDb, async (req, res) => {
+  app.get('/api/v1/cars/logs', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const vehicleId =
@@ -292,7 +294,7 @@ export function registerStage3V1Routes(
           ? req.query.vehicle_id
           : undefined;
       const logs = await listVehicleLogs(pool, {
-        userId: resolveRequestUserId(req),
+        userId: resolveRequestUserId(req, res),
         vehicleId,
       });
       res.json(logs);
@@ -301,7 +303,7 @@ export function registerStage3V1Routes(
     }
   });
 
-  app.post('/api/v1/cars/vehicles', requireDb, async (req, res) => {
+  app.post('/api/v1/cars/vehicles', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { nickname, plate_no, manufacturer, model_name, model_year, fuel_type, current_odometer_km, is_primary } =
       req.body ?? {};
@@ -312,7 +314,7 @@ export function registerStage3V1Routes(
       return;
     }
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const created = await createVehicle(
         pool,
         {
@@ -338,7 +340,7 @@ export function registerStage3V1Routes(
     }
   });
 
-  app.post('/api/v1/cars/logs', requireDb, async (req, res) => {
+  app.post('/api/v1/cars/logs', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const {
       vehicle_id,
@@ -358,7 +360,7 @@ export function registerStage3V1Routes(
       return;
     }
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const result = await createVehicleLog(
         pool,
         {
@@ -383,17 +385,17 @@ export function registerStage3V1Routes(
     }
   });
 
-  app.get('/api/v1/routines', requireDb, async (req, res) => {
+  app.get('/api/v1/routines', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
-      const routines = await listRoutines(pool, resolveRequestUserId(req));
+      const routines = await listRoutines(pool, resolveRequestUserId(req, res));
       res.json(routines);
     } catch (err) {
       handleRouteError(res, err);
     }
   });
 
-  app.post('/api/v1/routines', requireDb, async (req, res) => {
+  app.post('/api/v1/routines', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { category, title, subtitle, cycle_type, cycle_config, plugin_meta } =
       req.body ?? {};
@@ -402,7 +404,7 @@ export function registerStage3V1Routes(
       return;
     }
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const created = await createRoutine(
         pool,
         {
@@ -422,12 +424,12 @@ export function registerStage3V1Routes(
     }
   });
 
-  app.post('/api/v1/routines/:routineId/logs', requireDb, async (req, res) => {
+  app.post('/api/v1/routines/:routineId/logs', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { log_date, slot_label, status, idempotency_hash, payload } =
       req.body ?? {};
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const result = await logRoutineExecution(
         pool,
         {
@@ -451,17 +453,17 @@ export function registerStage3V1Routes(
     }
   });
 
-  app.get('/api/v1/goals', requireDb, async (req, res) => {
+  app.get('/api/v1/goals', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
-      const goals = await listGoals(pool, resolveRequestUserId(req));
+      const goals = await listGoals(pool, resolveRequestUserId(req, res));
       res.json(goals);
     } catch (err) {
       handleRouteError(res, err);
     }
   });
 
-  app.post('/api/v1/goals', requireDb, async (req, res) => {
+  app.post('/api/v1/goals', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const {
       title,
@@ -480,7 +482,7 @@ export function registerStage3V1Routes(
       return;
     }
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const created = await createGoal(
         pool,
         {
@@ -502,7 +504,7 @@ export function registerStage3V1Routes(
     }
   });
 
-  app.post('/api/v1/goals/:goalId/logs', requireDb, async (req, res) => {
+  app.post('/api/v1/goals/:goalId/logs', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { goal_member_id, recorded_value, executed_date, memo } =
       req.body ?? {};
@@ -513,7 +515,7 @@ export function registerStage3V1Routes(
       return;
     }
     try {
-      const userId = resolveRequestUserId(req);
+      const userId = resolveRequestUserId(req, res);
       const result = await logGoalExecution(
         pool,
         {

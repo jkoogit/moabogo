@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { Pool } from 'pg';
+import type { AuthenticatedUser } from '../auth/authMiddleware';
 import { DatabaseUnavailableError } from '../db/pool';
 import {
   DomainConflictError,
@@ -41,11 +42,14 @@ export function handleRouteError(res: Response, err: unknown): void {
   });
 }
 
-export function resolveRequestUserId(req: Request): string | undefined {
-  const headerId = req.header('x-user-id')?.trim();
-  if (headerId) return headerId;
-  const queryId = typeof req.query.user_id === 'string' ? req.query.user_id.trim() : '';
-  return queryId || undefined;
+/**
+ * 서명 검증을 통과한 인증 컨텍스트(res.locals.authUser)에서만 사용자 ID를 추출합니다.
+ * x-user-id 헤더나 query.user_id 등 클라이언트가 임의로 변조 가능한 값은 신뢰하지 않습니다.
+ */
+export function resolveRequestUserId(_req: Request, res?: Response): string | undefined {
+  const authUser = res?.locals?.authUser as AuthenticatedUser | undefined;
+  const userId = authUser?.userId?.trim();
+  return userId || undefined;
 }
 
 export function createRequireDbMiddleware(resolvePool: () => Pool | null) {

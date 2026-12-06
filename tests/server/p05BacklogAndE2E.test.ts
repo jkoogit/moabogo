@@ -3,7 +3,14 @@ import http from 'node:http';
 import { describe, it } from 'node:test';
 import express from 'express';
 import type { Pool } from 'pg';
+import { signAuthToken } from '../../server/auth/tokenService';
 import { registerP05V1Routes } from '../../server/routes/p05V1Routes';
+
+const TEST_USER_TOKEN = signAuthToken({ userId: '01950000-0000-7000-8000-000000000001' });
+const AUTH_JSON_HEADERS = {
+  'content-type': 'application/json',
+  Authorization: `Bearer ${TEST_USER_TOKEN}`,
+};
 import { parseCardStatementCsv } from '../../server/services/cardStatementParser';
 import {
   assessTextLayerQuality,
@@ -237,17 +244,19 @@ describe('5P-05 잔여 고도화 백로그 (BKL-OCR-03 / BKL-FIX-04 / BKL-EXP-06
     await withServer(() => null, async (baseUrl) => {
       const ssrfRes = await fetch(`${baseUrl}/api/v1/ocr/validate-endpoint`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: AUTH_JSON_HEADERS,
         body: JSON.stringify({ endpoint_url: 'http://127.0.0.1:5432' }),
       });
       assert.equal(ssrfRes.status, 403);
 
-      const dbDownRes = await fetch(`${baseUrl}/api/v1/bank-imports`);
+      const dbDownRes = await fetch(`${baseUrl}/api/v1/bank-imports`, {
+        headers: { Authorization: `Bearer ${TEST_USER_TOKEN}` },
+      });
       assert.equal(dbDownRes.status, 503);
 
       const parserRes = await fetch(`${baseUrl}/api/v1/ledgers/parsers/card-statement`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: AUTH_JSON_HEADERS,
         body: JSON.stringify({
           csv_text: '이용일,이용가맹점,이용금액,할부개월\n2026-12-05,스타벅스,6500,일시불',
         }),
@@ -262,7 +271,7 @@ describe('5P-05 잔여 고도화 백로그 (BKL-OCR-03 / BKL-FIX-04 / BKL-EXP-06
       // 1. 하이브리드 PDF 텍스트 추출
       const ocrRes = await fetch(`${baseUrl}/api/v1/ocr/hybrid-extract`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: AUTH_JSON_HEADERS,
         body: JSON.stringify({
           file_name: 'card_bill.pdf',
           claimed_mime: 'application/pdf',
@@ -277,7 +286,9 @@ describe('5P-05 잔여 고도화 백로그 (BKL-OCR-03 / BKL-FIX-04 / BKL-EXP-06
       assert.equal(ocrJson.task.ocr_result.amount, 12500);
 
       // 2. 초성 통합 검색
-      const searchRes = await fetch(`${baseUrl}/api/v1/ocr/search?q=${encodeURIComponent('ㅅㅌㅂㅅ')}`);
+      const searchRes = await fetch(`${baseUrl}/api/v1/ocr/search?q=${encodeURIComponent('ㅅㅌㅂㅅ')}`, {
+        headers: { Authorization: `Bearer ${TEST_USER_TOKEN}` },
+      });
       assert.equal(searchRes.status, 200);
       const searchJson = await searchRes.json() as { items: Array<{ merchant_name: string }> };
       assert.equal(searchJson.items.length, 1);
@@ -286,7 +297,7 @@ describe('5P-05 잔여 고도화 백로그 (BKL-OCR-03 / BKL-FIX-04 / BKL-EXP-06
       // 3. 고정수입 Cron 실행
       const cronRes = await fetch(`${baseUrl}/api/v1/cron/recurring-incomes/run`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: AUTH_JSON_HEADERS,
         body: JSON.stringify({ run_date: '2026-12-25T09:00:00.000Z' }),
       });
       assert.equal(cronRes.status, 200);
@@ -296,7 +307,7 @@ describe('5P-05 잔여 고도화 백로그 (BKL-OCR-03 / BKL-FIX-04 / BKL-EXP-06
       // 4. 통장 다중 파일 배치 및 배치 내 중복 자동 필터링
       const batchRes = await fetch(`${baseUrl}/api/v1/bank-imports/batch`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: AUTH_JSON_HEADERS,
         body: JSON.stringify({
           files: [
             {

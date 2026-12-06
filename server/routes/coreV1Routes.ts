@@ -1,5 +1,7 @@
 import type { Express } from 'express';
 import type { Pool } from 'pg';
+import { requireAuth } from '../auth/authMiddleware';
+import { resolveUserRoleFromEnv, signAuthToken } from '../auth/tokenService';
 import { checkDbHealth, getDbPool } from '../db/pool';
 import {
   createLedger,
@@ -15,7 +17,6 @@ import {
 } from '../repositories/systemRepository';
 import {
   findOrCreateSocialUser,
-  getLatestActiveUser,
   getUserById,
   updateUserOcrKey,
 } from '../repositories/userRepository';
@@ -84,10 +85,13 @@ export function registerCoreV1Routes(
         email,
         providerId: provider_id,
       });
+      const role = resolveUserRoleFromEnv(user.email, user.user_id);
+      const token = signAuthToken({ userId: user.user_id, role });
       res.json({
         success: true,
         user,
-        token: `jwt-pg-${user.user_id}`,
+        role,
+        token,
         message: '로그인 성공',
       });
     } catch (err) {
@@ -95,13 +99,11 @@ export function registerCoreV1Routes(
     }
   });
 
-  app.get('/api/v1/user/me', requireDb, async (req, res) => {
+  app.get('/api/v1/user/me', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
-      const userId = resolveRequestUserId(req);
-      const user = userId
-        ? await getUserById(pool, userId)
-        : await getLatestActiveUser(pool);
+      const userId = resolveRequestUserId(req, res);
+      const user = userId ? await getUserById(pool, userId) : null;
       if (!user) {
         res.status(401).json({ error: '로그인이 필요합니다.', code: 'UNAUTHORIZED' });
         return;
@@ -112,14 +114,12 @@ export function registerCoreV1Routes(
     }
   });
 
-  app.post('/api/v1/user/ocr-key', requireDb, async (req, res) => {
+  app.post('/api/v1/user/ocr-key', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const { personal_ocr_key = '', version } = req.body ?? {};
-      const userId = resolveRequestUserId(req);
-      const targetUser = userId
-        ? await getUserById(pool, userId)
-        : await getLatestActiveUser(pool);
+      const userId = resolveRequestUserId(req, res);
+      const targetUser = userId ? await getUserById(pool, userId) : null;
       if (!targetUser) {
         res.status(401).json({ error: '로그인이 필요합니다.', code: 'UNAUTHORIZED' });
         return;
@@ -141,10 +141,10 @@ export function registerCoreV1Routes(
   });
 
   // 2. Ledgers
-  app.get('/api/v1/ledgers', requireDb, async (req, res) => {
+  app.get('/api/v1/ledgers', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
-      const ownerId = resolveRequestUserId(req);
+      const ownerId = resolveRequestUserId(req, res);
       const ledgers = await listLedgers(pool, ownerId);
       res.json(ledgers);
     } catch (err) {
@@ -152,7 +152,7 @@ export function registerCoreV1Routes(
     }
   });
 
-  app.post('/api/v1/ledgers', requireDb, async (req, res) => {
+  app.post('/api/v1/ledgers', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const { ledger_name, ledger_type = 'GROUP', is_instance = false } = req.body ?? {};
@@ -160,10 +160,8 @@ export function registerCoreV1Routes(
         res.status(400).json({ error: '가계부 이름을 입력해주세요.' });
         return;
       }
-      const reqUserId = resolveRequestUserId(req);
-      const owner = reqUserId
-        ? await getUserById(pool, reqUserId)
-        : await getLatestActiveUser(pool);
+      const reqUserId = resolveRequestUserId(req, res);
+      const owner = reqUserId ? await getUserById(pool, reqUserId) : null;
       if (!owner) {
         res.status(401).json({ error: '가계부를 생성하려면 먼저 로그인해주세요.', code: 'UNAUTHORIZED' });
         return;
@@ -182,7 +180,7 @@ export function registerCoreV1Routes(
   });
 
   // 3. Transactions
-  app.get('/api/v1/ledgers/:ledgerId/transactions', requireDb, async (req, res) => {
+  app.get('/api/v1/ledgers/:ledgerId/transactions', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const txs = await listTransactions(pool, String(req.params.ledgerId));
@@ -192,7 +190,7 @@ export function registerCoreV1Routes(
     }
   });
 
-  app.post('/api/v1/ledgers/:ledgerId/transactions', requireDb, async (req, res) => {
+  app.post('/api/v1/ledgers/:ledgerId/transactions', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const { ledgerId } = req.params;
@@ -214,7 +212,7 @@ export function registerCoreV1Routes(
 
       const created = await createTransaction(pool, {
         ledger_id: String(ledgerId),
-        user_id: resolveRequestUserId(req),
+        user_id: resolveRequestUserId(req, res),
         transaction_type,
         amount: Number(amount),
         merchant_name: String(merchant_name),
@@ -230,7 +228,7 @@ export function registerCoreV1Routes(
     }
   });
 
-  app.delete('/api/v1/transactions/:id', requireDb, async (req, res) => {
+  app.delete('/api/v1/transactions/:id', requireAuth, requireDb, async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const rawVersion = req.query.version ?? req.body?.version;
@@ -239,7 +237,7 @@ export function registerCoreV1Routes(
       const deleted = await softDeleteTransaction(
         pool,
         String(req.params.id),
-        resolveRequestUserId(req),
+        resolveRequestUserId(req, res),
         Number.isInteger(expectedVersion) ? expectedVersion : undefined,
       );
       if (!deleted) {

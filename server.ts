@@ -7,6 +7,11 @@ import {
   createReadOnlyDecoySnapshot,
   getDecoyAuditLogs,
 } from './server/decoy/decoyFixtures';
+import { requireAdminOrOpsRole, requireAuth } from './server/auth/authMiddleware';
+import {
+  createRateLimitMiddleware,
+  createSecurityHeadersAndCorsMiddleware,
+} from './server/auth/securityMiddleware';
 import { getDbPool, initDbPool, initOpsDbPool } from './server/db/pool';
 import {
   getActiveGameRoom,
@@ -33,13 +38,26 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
-  app.use(express.json({ limit: '15mb' }));
-
-  // Logging & CORS middleware
+  const jsonDefaultParser = express.json({ limit: '2mb' });
+  const jsonOcrParser = express.json({ limit: '15mb' });
   app.use((req, res, next) => {
-    res.setHeader('X-Application-Name', 'MoaBogo');
-    next();
+    if (req.path.startsWith('/api/v1/ocr/')) {
+      jsonOcrParser(req, res, next);
+      return;
+    }
+    jsonDefaultParser(req, res, next);
   });
+
+  // 보안 헤더, CORS 및 API Rate Limit 미들웨어
+  app.use(createSecurityHeadersAndCorsMiddleware());
+  app.use(
+    '/api/v1/',
+    createRateLimitMiddleware({ windowMs: 60_000, maxRequests: 180, keyPrefix: 'api' }),
+  );
+  app.use(
+    '/api/v1/auth/',
+    createRateLimitMiddleware({ windowMs: 60_000, maxRequests: 30, keyPrefix: 'auth' }),
+  );
 
   // -------------------------------------------------------------
   // REST API Endpoints (Stage-1, Stage-2, Stage-3 PostgreSQL Persisted Routes)
@@ -86,14 +104,24 @@ async function startServer() {
   // 🔑 [안정화] 탭 단기 재연결/새로고침 시 1↔2 펄럭거림(Ping-pong) 방어용 Grace Period 타이머 (1.5초)
   const TAB_DISCONNECT_TIMERS = new Map<string, NodeJS.Timeout>();
 
+  function constantTimeEqualStr(a: string, b: string): boolean {
+    const bufA = Buffer.from(a, 'utf8');
+    const bufB = Buffer.from(b, 'utf8');
+    if (bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+  }
+
   function isHostTokenValid(room: GameRoomState, provided: unknown): boolean {
-    if (room.hostToken) {
-      return room.hostToken === provided;
-    }
-    if (!provided || !room.hostTokenHash) {
+    if (typeof provided !== 'string' || !provided) {
       return false;
     }
-    return hashHostToken(String(provided)) === room.hostTokenHash;
+    if (room.hostToken) {
+      return constantTimeEqualStr(room.hostToken, provided);
+    }
+    if (!room.hostTokenHash) {
+      return false;
+    }
+    return constantTimeEqualStr(hashHostToken(provided), room.hostTokenHash);
   }
 
   function persistRoomToDb(room: GameRoomState): void {
@@ -183,14 +211,16 @@ async function startServer() {
 
   // 9.1 Create or Update Game Room
   app.post('/api/v1/games/rooms', async (req, res) => {
-    const { roomId, gameType = 'LADDER', hostTabId, hostName = '호스트', data } = req.body;
+    const { roomId, gameType = 'LADDER', hostTabId, hostName = '호스트', hostToken, data } = req.body;
     if (!roomId) {
       return res.status(400).json({ error: '방 식별자(roomId)가 필요합니다.' });
     }
 
     let room = await getOrHydrateGameRoom(roomId);
+    let isNewRoom = false;
     if (!room) {
-      // 🔑 방장 고유 보안 인증 토큰 (64bit hex)
+      isNewRoom = true;
+      // 🔑 방장 고유 보안 인증 토큰 (128bit hex)
       const generatedHostToken = crypto.randomBytes(16).toString('hex');
       room = {
         roomId,
@@ -207,6 +237,13 @@ async function startServer() {
       };
       GAME_ROOMS.set(roomId, room);
     } else {
+      const providedToken = req.header('x-host-token') || hostToken;
+      if (!isHostTokenValid(room, providedToken)) {
+        return res.status(403).json({
+          error: '기존 게임방 수정 권한(hostToken)이 유효하지 않습니다.',
+          code: 'INVALID_HOST_TOKEN',
+        });
+      }
       room.lastActive = Date.now();
       if (hostTabId) room.hostTabId = hostTabId;
       if (hostName) room.hostName = hostName;
@@ -223,7 +260,8 @@ async function startServer() {
       isClosed: Boolean(room.isClosed),
       finalResult: room.finalResult,
       connectedClients: room.connectedTabs.size,
-      hostToken: room.hostToken, // 🔑 [핵심] 방장 등록/재등록 시 방장의 hostToken을 100% 보장 반환하여 Race Condition 차단
+      // 신규 방 생성 시에만 1회 반환하여 기존 방 탈취/재노출 차단
+      ...(isNewRoom ? { hostToken: room.hostToken } : {}),
       data: room.data,
     });
   });
@@ -705,21 +743,23 @@ async function startServer() {
     res.json({ success: true, connectedClients: room.connectedTabs.size });
   });
 
-  // 10. Read-Only Isolated AI Honeypot / Decoy Sandbox Routes (WP-03)
-  app.get('/api/v1/decoy/snapshot', (req, res) => {
-    const snapshot = createReadOnlyDecoySnapshot({
-      method: req.method,
-      path: req.originalUrl,
-      clientIp: req.ip || 'unknown',
-      userAgent: req.get('user-agent') || 'unknown',
-      reason: 'HONEYPOT_READONLY_SNAPSHOT',
+  // 10. Read-Only Isolated AI Honeypot / Decoy Sandbox Routes (프로덕션 비활성화)
+  if (process.env.NODE_ENV !== 'production') {
+    app.get('/api/v1/decoy/snapshot', (req, res) => {
+      const snapshot = createReadOnlyDecoySnapshot({
+        method: req.method,
+        path: req.originalUrl,
+        clientIp: req.ip || 'unknown',
+        userAgent: req.get('user-agent') || 'unknown',
+        reason: 'HONEYPOT_READONLY_SNAPSHOT',
+      });
+      res.json(snapshot);
     });
-    res.json(snapshot);
-  });
 
-  app.get('/api/v1/decoy/audit-logs', (_req, res) => {
-    res.json(getDecoyAuditLogs());
-  });
+    app.get('/api/v1/decoy/audit-logs', requireAuth, requireAdminOrOpsRole, (_req, res) => {
+      res.json(getDecoyAuditLogs());
+    });
+  }
 
   // -------------------------------------------------------------
   // Dev & Static Serving Setup
