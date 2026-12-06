@@ -25,8 +25,10 @@ import { registerStage2V1Routes } from './server/routes/stage2V1Routes';
 import { registerStage3V1Routes } from './server/routes/stage3V1Routes';
 import { registerSysOpsV1Routes } from './server/routes/sysOpsV1Routes';
 import { runRecurringIncomeSchedule } from './server/repositories/recurringRuleRepository';
+import { assertProductionEnvPreflight } from './server/config/envPreflight';
 
 async function startServer() {
+  const preflight = assertProductionEnvPreflight();
   const dbPool = initDbPool();
   initOpsDbPool();
   if (!dbPool) {
@@ -36,6 +38,7 @@ async function startServer() {
   }
 
   const app = express();
+  app.set('trust proxy', preflight.trustProxy);
   const PORT = Number(process.env.PORT) || 3000;
 
   const jsonDefaultParser = express.json({ limit: '2mb' });
