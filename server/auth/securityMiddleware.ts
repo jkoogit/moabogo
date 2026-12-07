@@ -1,4 +1,9 @@
+import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
+import {
+  appendDecoyAuditLog,
+  createDecoyTrapPayload,
+} from '../decoy/decoyFixtures';
 
 const DEFAULT_DEV_ORIGINS = new Set([
   'http://localhost:3000',
@@ -187,6 +192,395 @@ export function createRateLimitMiddleware(options: RateLimitOptions) {
       res.status(429).json({
         error: '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.',
         code: 'RATE_LIMIT_EXCEEDED',
+      });
+      return;
+    }
+
+    next();
+  };
+}
+
+// ============================================================================
+// 7차계획(050007) 7P-01: Honeypot Sinkhole + 실서비스 차단 이중 방어 미들웨어
+// ============================================================================
+
+export const DECOY_TRACE_COOKIE_NAME = 'mb_hv_trace';
+
+export const SCANNER_TRAP_PATHS = new Set<string>([
+  '/.env',
+  '/.env.local',
+  '/.git/config',
+  '/.git/head',
+  '/docker-compose.yml',
+  '/wp-admin',
+  '/wp-login.php',
+  '/xmlrpc.php',
+  '/phpmyadmin',
+  '/actuator/env',
+  '/api/v1/admin/dump',
+  '/api/v1/users/export',
+  '/api/v1/debug/vars',
+]);
+
+const AI_CRAWLER_AND_SCANNER_UA_RE =
+  /gptbot|chatgpt-user|oai-searchbot|claudebot|claude-web|anthropic-ai|ccbot|google-extended|bytespider|perplexitybot|applebot-extended|diffbot|omgili|sqlmap|nikto|nuclei|masscan|zgrab|dirbuster|gobuster|ffuf|wfuzz|acunetix|nessus|wpscan|nmap/i;
+
+export interface DecoyQuarantineEntry {
+  id: string;
+  clientIp: string;
+  fingerprint: string;
+  traceId: string;
+  reason: string;
+  quarantinedAt: string;
+  expiresAt: number;
+  hitCount: number;
+}
+
+export interface DecoyHoneypotOptions {
+  enabled?: boolean;
+  ttlMs?: number;
+  rateLimitMax?: number;
+  cookieSecret?: string;
+  maxEntries?: number;
+}
+
+const PROCESS_FALLBACK_COOKIE_SECRET = crypto.randomBytes(32).toString('hex');
+
+export function resolveDecoyHoneypotEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = env.ENABLE_DECOY_HONEYPOT?.trim().toLowerCase();
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  return env.NODE_ENV !== 'production';
+}
+
+function resolvePositiveInt(raw: string | undefined, fallback: number): number {
+  if (!raw) return fallback;
+  const parsed = Number(raw.trim());
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+}
+
+function resolveDecoyCookieSecret(
+  override?: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  return (
+    override?.trim() ||
+    env.DECOY_COOKIE_SECRET?.trim() ||
+    env.AUTH_JWT_SECRET?.trim() ||
+    PROCESS_FALLBACK_COOKIE_SECRET
+  );
+}
+
+export function normalizeSecurityPath(rawPath: string): string {
+  const clean = rawPath.split('?')[0].trim().toLowerCase().replace(/\/+$/, '');
+  return clean || '/';
+}
+
+export function computeClientFingerprint(req: Request): string {
+  const raw = [
+    req.header('user-agent') ?? '',
+    req.header('accept') ?? '',
+    req.header('accept-language') ?? '',
+    req.header('accept-encoding') ?? '',
+  ].join('|');
+  return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 32);
+}
+
+export function parseCookieHeader(cookieHeader: string | undefined): Record<string, string> {
+  if (!cookieHeader) return {};
+  const result: Record<string, string> = {};
+  for (const part of cookieHeader.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = part.slice(0, eqIdx).trim();
+    const val = part.slice(eqIdx + 1).trim();
+    if (key) {
+      result[key] = decodeURIComponent(val);
+    }
+  }
+  return result;
+}
+
+export function signDecoyTraceToken(traceId: string, secret: string): string {
+  const sig = crypto.createHmac('sha256', secret).update(traceId).digest('hex');
+  return `${traceId}.${sig}`;
+}
+
+export function verifyDecoyTraceToken(token: string | undefined, secret: string): string | null {
+  if (!token) return null;
+  const dotIdx = token.indexOf('.');
+  if (dotIdx <= 0) return null;
+  const traceId = token.slice(0, dotIdx);
+  const providedSig = token.slice(dotIdx + 1);
+  if (!traceId || !providedSig || !/^[a-f0-9]+$/i.test(providedSig)) {
+    return null;
+  }
+  const expectedSig = crypto.createHmac('sha256', secret).update(traceId).digest('hex');
+  const providedBuf = Buffer.from(providedSig, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (providedBuf.length !== expectedBuf.length) {
+    return null;
+  }
+  return crypto.timingSafeEqual(providedBuf, expectedBuf) ? traceId : null;
+}
+
+export function createDecoyQuarantineStore(maxEntries = 10_000) {
+  const entries = new Map<string, DecoyQuarantineEntry>();
+
+  function pruneExpired(now: number): void {
+    for (const [key, entry] of entries.entries()) {
+      if (entry.expiresAt <= now) {
+        entries.delete(key);
+      }
+    }
+  }
+
+  function evictIfNeeded(now: number): void {
+    if (entries.size < maxEntries) return;
+    pruneExpired(now);
+    while (entries.size >= maxEntries) {
+      const oldestKey = entries.keys().next().value;
+      if (oldestKey === undefined) break;
+      entries.delete(oldestKey);
+    }
+  }
+
+  function findMatch(signals: {
+    clientIp: string;
+    fingerprint: string;
+    traceId: string | null;
+  }): DecoyQuarantineEntry | null {
+    const now = Date.now();
+    pruneExpired(now);
+    for (const entry of entries.values()) {
+      if (
+        (signals.traceId && entry.traceId === signals.traceId) ||
+        (signals.clientIp !== 'unknown' && entry.clientIp === signals.clientIp) ||
+        entry.fingerprint === signals.fingerprint
+      ) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
+  function upsert(params: {
+    clientIp: string;
+    fingerprint: string;
+    traceId?: string | null;
+    reason: string;
+    ttlMs: number;
+  }): DecoyQuarantineEntry {
+    const now = Date.now();
+    const existing = findMatch({
+      clientIp: params.clientIp,
+      fingerprint: params.fingerprint,
+      traceId: params.traceId ?? null,
+    });
+    if (existing) {
+      entries.delete(existing.id);
+      existing.expiresAt = now + params.ttlMs;
+      existing.hitCount += 1;
+      existing.reason = params.reason;
+      entries.set(existing.id, existing);
+      return existing;
+    }
+
+    evictIfNeeded(now);
+    const traceId = params.traceId || `hv_${crypto.randomBytes(12).toString('hex')}`;
+    const entry: DecoyQuarantineEntry = {
+      id: traceId,
+      clientIp: params.clientIp,
+      fingerprint: params.fingerprint,
+      traceId,
+      reason: params.reason,
+      quarantinedAt: new Date(now).toISOString(),
+      expiresAt: now + params.ttlMs,
+      hitCount: 1,
+    };
+    entries.set(entry.id, entry);
+    return entry;
+  }
+
+  function list(): DecoyQuarantineEntry[] {
+    pruneExpired(Date.now());
+    return Array.from(entries.values()).map((e) => ({ ...e }));
+  }
+
+  function release(id: string): boolean {
+    return entries.delete(id);
+  }
+
+  function clear(): void {
+    entries.clear();
+  }
+
+  return { findMatch, upsert, list, release, clear };
+}
+
+export const defaultDecoyQuarantineStore = createDecoyQuarantineStore();
+
+export function createDecoyHoneypotMiddleware(
+  options: DecoyHoneypotOptions = {},
+  store = defaultDecoyQuarantineStore,
+) {
+  const enabled = options.enabled ?? resolveDecoyHoneypotEnabled();
+  const ttlMs = options.ttlMs ?? resolvePositiveInt(process.env.DECOY_BLOCK_TTL_MS, 900_000);
+  const rateLimitMax =
+    options.rateLimitMax ?? resolvePositiveInt(process.env.DECOY_RATE_LIMIT_MAX, 30);
+  const cookieSecret = resolveDecoyCookieSecret(options.cookieSecret);
+
+  const decoyRateLimiter = createRateLimitMiddleware({
+    windowMs: 60_000,
+    maxRequests: rateLimitMax,
+    keyPrefix: 'decoy',
+    maxEntries: options.maxEntries ?? 10_000,
+  });
+
+  const setTraceCookie = (res: Response, traceId: string) => {
+    const signed = signDecoyTraceToken(traceId, cookieSecret);
+    const secureFlag = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+    res.setHeader(
+      'Set-Cookie',
+      `${DECOY_TRACE_COOKIE_NAME}=${encodeURIComponent(signed)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.ceil(ttlMs / 1000)}${secureFlag}`,
+    );
+  };
+
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (!enabled) {
+      next();
+      return;
+    }
+
+    const normalizedPath = normalizeSecurityPath(req.path);
+    if (normalizedPath === '/api/v1/health') {
+      next();
+      return;
+    }
+
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const userAgent = req.header('user-agent') || 'unknown';
+    const fingerprint = computeClientFingerprint(req);
+    const cookies = parseCookieHeader(req.header('cookie'));
+    const verifiedTraceId = verifyDecoyTraceToken(cookies[DECOY_TRACE_COOKIE_NAME], cookieSecret);
+
+    const isDecoyControlApi =
+      normalizedPath === '/api/v1/decoy/audit-logs' ||
+      normalizedPath === '/api/v1/decoy/quarantines' ||
+      normalizedPath.startsWith('/api/v1/decoy/quarantines/');
+    if (isDecoyControlApi) {
+      next();
+      return;
+    }
+
+    const isTrapPath = SCANNER_TRAP_PATHS.has(normalizedPath);
+    const isHoneyviewPath =
+      normalizedPath === '/honeyview' ||
+      (typeof req.query?.route === 'string' && req.query.route.toLowerCase() === 'honeyview');
+    const isDecoySnapshotPath = normalizedPath === '/api/v1/decoy/snapshot';
+    const isBotSignature = AI_CRAWLER_AND_SCANNER_UA_RE.test(userAgent);
+
+    if (isTrapPath || isHoneyviewPath || isDecoySnapshotPath) {
+      const reason = isTrapPath
+        ? 'TRAP_ROUTE_HIT'
+        : isHoneyviewPath
+          ? 'HONEYVIEW_SINKHOLE'
+          : 'DECOY_SNAPSHOT_ACCESS';
+      const entry = store.upsert({
+        clientIp,
+        fingerprint,
+        traceId: verifiedTraceId,
+        reason,
+        ttlMs,
+      });
+      setTraceCookie(res, entry.traceId);
+
+      decoyRateLimiter(req, res, () => {
+        if (isTrapPath) {
+          const logEntry = appendDecoyAuditLog({
+            method: req.method,
+            path: req.originalUrl || req.path,
+            clientIp,
+            userAgent,
+            reason,
+            fingerprint,
+            traceId: entry.traceId,
+            quarantined: true,
+          });
+          const payload = createDecoyTrapPayload(normalizedPath, logEntry.audit_id);
+          res.status(200).setHeader('Content-Type', payload.contentType).send(payload.body);
+          return;
+        }
+
+        if (isHoneyviewPath) {
+          appendDecoyAuditLog({
+            method: req.method,
+            path: req.originalUrl || req.path,
+            clientIp,
+            userAgent,
+            reason,
+            fingerprint,
+            traceId: entry.traceId,
+            quarantined: true,
+          });
+        }
+        next();
+      });
+      return;
+    }
+
+    const matchedQuarantine = store.findMatch({
+      clientIp,
+      fingerprint,
+      traceId: verifiedTraceId,
+    });
+
+    if (isBotSignature && !matchedQuarantine) {
+      const entry = store.upsert({
+        clientIp,
+        fingerprint,
+        traceId: verifiedTraceId,
+        reason: 'BOT_SIGNATURE_DETECTED',
+        ttlMs,
+      });
+      setTraceCookie(res, entry.traceId);
+      appendDecoyAuditLog({
+        method: req.method,
+        path: req.originalUrl || req.path,
+        clientIp,
+        userAgent,
+        reason: 'BOT_SIGNATURE_DETECTED',
+        fingerprint,
+        traceId: entry.traceId,
+        quarantined: true,
+      });
+      if (normalizedPath.startsWith('/api/v1/')) {
+        res.status(403).json({
+          error: '비정상 자동화 접근이 감지되어 서비스 접근이 격리되었습니다.',
+          code: 'SECURITY_QUARANTINED',
+        });
+        return;
+      }
+      next();
+      return;
+    }
+
+    if (matchedQuarantine && normalizedPath.startsWith('/api/v1/')) {
+      decoyRateLimiter(req, res, () => {
+        appendDecoyAuditLog({
+          method: req.method,
+          path: req.originalUrl || req.path,
+          clientIp,
+          userAgent,
+          reason: 'QUARANTINED_REAL_API_BLOCKED',
+          fingerprint,
+          traceId: matchedQuarantine.traceId,
+          quarantined: true,
+        });
+        res.status(403).json({
+          error: '보안 정책에 의해 격리된 요청입니다.',
+          code: 'SECURITY_QUARANTINED',
+        });
       });
       return;
     }

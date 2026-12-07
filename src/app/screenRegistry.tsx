@@ -112,6 +112,11 @@ const SCR_SYS_01 = lazy(() =>
     default: m.SCR_SYS_01_시스템운영관리,
   }))
 );
+const SCR_HNY_01 = lazy(() =>
+  import('../sample/screen/honeyview/SCR_HNY_01_허니뷰샌드박스').then((m) => ({
+    default: m.SCR_HNY_01_허니뷰샌드박스,
+  }))
+);
 
 export interface ScreenMeta {
   id: string;
@@ -364,6 +369,8 @@ export function renderScreenById(args: ScreenRenderArgs): React.ReactNode {
       );
     case 'SCR-SYS-01':
       return <SCR_SYS_01 onBack={() => setCurrentScreen('SCR-DSH-01')} />;
+    case 'SCR-HNY-01':
+      return <SCR_HNY_01 />;
     case 'SCR-SMP-01':
       return <SCR_SMP_01 />;
     case 'SCR-GNT-01':

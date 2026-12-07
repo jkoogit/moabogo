@@ -16,6 +16,7 @@ import { MOBILE_NAV_ITEMS, renderScreenById, SCREEN_METAS } from './app/screenRe
 function resolveInitialScreen(): string {
   if (typeof window === 'undefined') return 'SCR-GNT-01';
   const { pathname, search } = window.location;
+  if (pathname.startsWith('/honeyview') || search.includes('route=honeyview')) return 'SCR-HNY-01';
   if (pathname.startsWith('/system') || search.includes('route=system')) return 'SCR-SYS-01';
   if (pathname.startsWith('/game') || search.includes('route=game')) return 'SCR-GAM-01';
   if (pathname.startsWith('/routine') || search.includes('route=routine')) return 'SCR-ROU-01';
@@ -107,7 +108,9 @@ export default function App() {
   };
 
   const currentScreenMeta =
-    SCREEN_METAS.find((s) => s.id === currentScreen) || SCREEN_METAS[0];
+    currentScreen === 'SCR-HNY-01'
+      ? { id: 'SCR-HNY-01', name: '허니뷰 격리 샌드박스', category: '보안 격리' }
+      : SCREEN_METAS.find((s) => s.id === currentScreen) || SCREEN_METAS[0];
   const isDawn = resolvedTheme === 'dawn';
   // dawn 은 라이트 오션블루 계열이므로 야간(dark) 전용 플래그와 분리한다.
   const isDark = resolvedTheme === 'dark';

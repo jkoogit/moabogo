@@ -2,15 +2,12 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import {
-  createReadOnlyDecoySnapshot,
-  getDecoyAuditLogs,
-} from './server/decoy/decoyFixtures';
-import { requireAdminOrOpsRole, requireAuth } from './server/auth/authMiddleware';
-import {
   createAllowedHostsMiddleware,
+  createDecoyHoneypotMiddleware,
   createRateLimitMiddleware,
   createSecurityHeadersAndCorsMiddleware,
 } from './server/auth/securityMiddleware';
+import { registerDecoyV1Routes } from './server/routes/decoyV1Routes';
 import { createAccessLoggerMiddleware } from './server/middleware/accessLogger';
 import { closeDbPool, closeOpsDbPool, getDbPool, initDbPool, initOpsDbPool } from './server/db/pool';
 import { handleRouteError } from './server/routes/routeHelpers';
@@ -47,10 +44,11 @@ async function startServer() {
     jsonDefaultParser(req, res, next);
   });
 
-  // 호스트 허용 검증, 구조화 액세스 로거, 보안 헤더, CORS 및 API Rate Limit 미들웨어
+  // 호스트 허용 검증, 구조화 액세스 로거, 보안 헤더, CORS, 디코이·격리 미들웨어 및 API Rate Limit
   app.use(createAllowedHostsMiddleware());
   app.use(createAccessLoggerMiddleware());
   app.use(createSecurityHeadersAndCorsMiddleware());
+  app.use(createDecoyHoneypotMiddleware());
   app.use(
     '/api/v1/',
     createRateLimitMiddleware({
@@ -100,23 +98,8 @@ async function startServer() {
   const gameRoomHandles = registerGameRoomV1Routes(app);
   registerP05V1Routes(app);
 
-  // 10. Read-Only Isolated AI Honeypot / Decoy Sandbox Routes (프로덕션 비활성화)
-  if (process.env.NODE_ENV !== 'production') {
-    app.get('/api/v1/decoy/snapshot', (req, res) => {
-      const snapshot = createReadOnlyDecoySnapshot({
-        method: req.method,
-        path: req.originalUrl,
-        clientIp: req.ip || 'unknown',
-        userAgent: req.get('user-agent') || 'unknown',
-        reason: 'HONEYPOT_READONLY_SNAPSHOT',
-      });
-      res.json(snapshot);
-    });
-
-    app.get('/api/v1/decoy/audit-logs', requireAuth, requireAdminOrOpsRole, (_req, res) => {
-      res.json(getDecoyAuditLogs());
-    });
-  }
+  // 10. Read-Only Isolated AI Honeypot / Decoy Sandbox & Control Routes (ENABLE_DECOY_HONEYPOT)
+  registerDecoyV1Routes(app);
 
   // -------------------------------------------------------------
   // Dev & Static Serving Setup

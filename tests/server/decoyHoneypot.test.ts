@@ -1,0 +1,242 @@
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import test from 'node:test';
+import express from 'express';
+import {
+  createDecoyHoneypotMiddleware,
+  createDecoyQuarantineStore,
+  DECOY_TRACE_COOKIE_NAME,
+  resolveDecoyHoneypotEnabled,
+  SCANNER_TRAP_PATHS,
+  signDecoyTraceToken,
+  verifyDecoyTraceToken,
+} from '../../server/auth/securityMiddleware';
+import { signAuthToken } from '../../server/auth/tokenService';
+import { clearDecoyAuditLogs } from '../../server/decoy/decoyFixtures';
+import { registerDecoyV1Routes } from '../../server/routes/decoyV1Routes';
+
+async function withTestServer(
+  configure: (app: express.Express) => void,
+  fn: (baseUrl: string) => Promise<void>,
+): Promise<void> {
+  const app = express();
+  app.use(express.json());
+  configure(app);
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const { port } = server.address() as AddressInfo;
+  try {
+    await fn(`http://127.0.0.1:${port}`);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve())),
+    );
+  }
+}
+
+function extractTraceCookie(setCookieHeader: string | null): string | null {
+  if (!setCookieHeader) return null;
+  const match = new RegExp(`${DECOY_TRACE_COOKIE_NAME}=([^;]+)`).exec(setCookieHeader);
+  return match ? `${DECOY_TRACE_COOKIE_NAME}=${match[1]}` : null;
+}
+
+test('7P-01 환경변수 및 HMAC 서명 추적 쿠키(mb_hv_trace) 검증', () => {
+  assert.equal(resolveDecoyHoneypotEnabled({ NODE_ENV: 'production' }), false);
+  assert.equal(
+    resolveDecoyHoneypotEnabled({ NODE_ENV: 'production', ENABLE_DECOY_HONEYPOT: 'true' }),
+    true,
+  );
+  assert.equal(
+    resolveDecoyHoneypotEnabled({ NODE_ENV: 'development', ENABLE_DECOY_HONEYPOT: 'false' }),
+    false,
+  );
+
+  const secret = 'test_decoy_cookie_secret_0123456789abcdef';
+  const signed = signDecoyTraceToken('hv_trace_001', secret);
+  assert.equal(verifyDecoyTraceToken(signed, secret), 'hv_trace_001');
+
+  // 변조 및 잘못된 시크릿 거부
+  assert.equal(verifyDecoyTraceToken(`${signed}00`, secret), null);
+  assert.equal(verifyDecoyTraceToken('hv_trace_001.deadbeef', secret), null);
+  assert.equal(verifyDecoyTraceToken(signed, 'wrong_secret'), null);
+  assert.equal(verifyDecoyTraceToken(undefined, secret), null);
+});
+
+test('7P-01 트랩 라우트 Sinkhole 유인 격리, 정상 API 차단, /health 예외 및 관제 API 해제 통합 검증', async () => {
+  clearDecoyAuditLogs();
+  const store = createDecoyQuarantineStore();
+  let realLedgerHitCount = 0;
+
+  await withTestServer(
+    (app) => {
+      app.use(
+        createDecoyHoneypotMiddleware(
+          {
+            enabled: true,
+            ttlMs: 60_000,
+            rateLimitMax: 30,
+            cookieSecret: 'integration_secret_0123456789abcdef',
+          },
+          store,
+        ),
+      );
+      registerDecoyV1Routes(app, { enabled: true, quarantineStore: store });
+
+      app.get('/api/v1/health', (_req, res) => {
+        res.json({ ok: true });
+      });
+      app.get('/api/v1/ledgers', (_req, res) => {
+        realLedgerHitCount += 1;
+        res.json({ items: ['real-ledger'] });
+      });
+      app.post('/api/v1/auth/login', (_req, res) => {
+        realLedgerHitCount += 1;
+        res.json({ ok: true });
+      });
+      app.get('/honeyview', (_req, res) => {
+        res.status(200).send('<html>honeyview-spa-shell</html>');
+      });
+    },
+    async (baseUrl) => {
+      // 1) 격리 전 정상 API 호출 성공
+      const beforeRes = await fetch(`${baseUrl}/api/v1/ledgers`);
+      assert.equal(beforeRes.status, 200);
+      assert.equal(realLedgerHitCount, 1);
+
+      // 2) 스캐너 트랩 13종 중 /.env, /WP-ADMIN/ 호출 -> 200 가명 응답 + mb_hv_trace 발급
+      assert.ok(SCANNER_TRAP_PATHS.size >= 12);
+      const trapRes = await fetch(`${baseUrl}/.env`);
+      assert.equal(trapRes.status, 200);
+      const trapText = await trapRes.text();
+      assert.match(trapText, /sandbox-decoy/);
+      const traceCookie = extractTraceCookie(trapRes.headers.get('set-cookie'));
+      assert.ok(traceCookie);
+
+      const wpRes = await fetch(`${baseUrl}/WP-ADMIN/`, {
+        headers: { cookie: traceCookie },
+      });
+      assert.equal(wpRes.status, 200);
+      const wpJson = (await wpRes.json()) as { sandbox: boolean; read_only: boolean };
+      assert.equal(wpJson.sandbox, true);
+      assert.equal(wpJson.read_only, true);
+
+      // 3) 격리 상태에서 정상 서비스 API(/api/v1/ledgers, /api/v1/auth/login) 접근 시 403 차단 (실 핸들러 미도달)
+      const blockedLedger = await fetch(`${baseUrl}/api/v1/ledgers`, {
+        headers: { cookie: traceCookie },
+      });
+      assert.equal(blockedLedger.status, 403);
+      const blockedBody = (await blockedLedger.json()) as { code: string };
+      assert.equal(blockedBody.code, 'SECURITY_QUARANTINED');
+
+      const blockedAuth = await fetch(`${baseUrl}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { cookie: traceCookie },
+      });
+      assert.equal(blockedAuth.status, 403);
+      assert.equal(realLedgerHitCount, 1);
+
+      // 4) /api/v1/health는 격리 상태에서도 항상 200 허용
+      const healthRes = await fetch(`${baseUrl}/api/v1/health`, {
+        headers: { cookie: traceCookie },
+      });
+      assert.equal(healthRes.status, 200);
+
+      // 5) /honeyview 요청은 SPA 서빙(next)으로 정상 위임
+      const hvRes = await fetch(`${baseUrl}/honeyview`, {
+        headers: { cookie: traceCookie },
+      });
+      assert.equal(hvRes.status, 200);
+      assert.match(await hvRes.text(), /honeyview-spa-shell/);
+
+      // 6) 관제 API 권한 검증 (미인증 401, USER 403, ADMIN 200)
+      const unauthAudit = await fetch(`${baseUrl}/api/v1/decoy/audit-logs`);
+      assert.equal(unauthAudit.status, 401);
+
+      const userToken = signAuthToken({
+        userId: '01950000-0000-7000-8000-000000000001',
+        role: 'USER',
+      });
+      const userAudit = await fetch(`${baseUrl}/api/v1/decoy/audit-logs`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      });
+      assert.equal(userAudit.status, 403);
+
+      const adminToken = signAuthToken({
+        userId: '01950000-0000-7000-8000-000000000002',
+        role: 'ADMIN',
+      });
+      const adminAudit = await fetch(`${baseUrl}/api/v1/decoy/audit-logs`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(adminAudit.status, 200);
+      const auditPayload = (await adminAudit.json()) as { items: unknown[]; total: number };
+      assert.ok(auditPayload.total >= 4);
+
+      const qRes = await fetch(`${baseUrl}/api/v1/decoy/quarantines`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(qRes.status, 200);
+      const qPayload = (await qRes.json()) as { items: Array<{ id: string }>; total: number };
+      assert.equal(qPayload.total, 1);
+
+      // 7) 운영자 수동 격리 해제 후 정상 API 복구 확인
+      const targetId = qPayload.items[0].id;
+      const delRes = await fetch(`${baseUrl}/api/v1/decoy/quarantines/${targetId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(delRes.status, 200);
+
+      const afterRelease = await fetch(`${baseUrl}/api/v1/ledgers`);
+      assert.equal(afterRelease.status, 200);
+      assert.equal(realLedgerHitCount, 2);
+    },
+  );
+});
+
+test('7P-01 AI 크롤러 시그니처 즉시 차단 및 격리 TTL 만료·Rate Limit 검증', async () => {
+  clearDecoyAuditLogs();
+  const store = createDecoyQuarantineStore();
+
+  await withTestServer(
+    (app) => {
+      app.use(
+        createDecoyHoneypotMiddleware(
+          {
+            enabled: true,
+            ttlMs: 80,
+            rateLimitMax: 2,
+            cookieSecret: 'bot_test_secret_0123456789abcdef',
+          },
+          store,
+        ),
+      );
+      app.get('/api/v1/ledgers', (_req, res) => {
+        res.json({ ok: true });
+      });
+    },
+    async (baseUrl) => {
+      // 1) GPTBot 시그니처로 /api/v1/ledgers 접근 시 즉시 403 차단
+      const botRes = await fetch(`${baseUrl}/api/v1/ledgers`, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; GPTBot/1.0)' },
+      });
+      assert.equal(botRes.status, 403);
+
+      // 2) 일반 UA로 바꿔도 동일 IP 격리 유지 + rateLimitMax(2) 초과 시 429 반환
+      const r1 = await fetch(`${baseUrl}/api/v1/ledgers`);
+      assert.equal(r1.status, 403);
+      const r2 = await fetch(`${baseUrl}/api/v1/ledgers`);
+      assert.equal(r2.status, 403);
+      const r3 = await fetch(`${baseUrl}/api/v1/ledgers`);
+      assert.equal(r3.status, 429);
+
+      // 3) TTL(80ms) 만료 후 정상 요청 복구
+      await new Promise((resolve) => setTimeout(resolve, 110));
+      const recovered = await fetch(`${baseUrl}/api/v1/ledgers`, {
+        headers: { 'User-Agent': 'Mozilla/5.0 NormalBrowser' },
+      });
+      assert.equal(recovered.status, 200);
+    },
+  );
+});
