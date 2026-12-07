@@ -1,4 +1,4 @@
-import type { NextFunction, Request, Response } from 'express';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { Pool } from 'pg';
 import type { AuthenticatedUser } from '../auth/authMiddleware';
 import { DatabaseUnavailableError } from '../db/pool';
@@ -87,5 +87,17 @@ export function createRequireDbMiddleware(resolvePool: () => Pool | null) {
     }
     res.locals.dbPool = pool;
     next();
+  };
+}
+
+/**
+ * Express 4 비동기 라우트 핸들러 래퍼.
+ * 미처리 Promise 거부를 next(err)로 전달해 전역 에러 미들웨어가 일관되게 처리하도록 보장합니다.
+ */
+export function asyncHandler(
+  fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown> | unknown,
+): RequestHandler {
+  return (req, res, next) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
   };
 }

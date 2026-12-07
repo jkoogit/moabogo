@@ -10,7 +10,7 @@ import {
   listMigrationHistory,
   listRestoreDrills,
 } from '../repositories/dbOpsRepository';
-import { handleRouteError } from './routeHelpers';
+import { asyncHandler, handleRouteError } from './routeHelpers';
 
 function createRequireOpsDbMiddleware(resolveOpsPool: () => Pool | null) {
   return (_req: Request, res: Response, next: NextFunction) => {
@@ -43,7 +43,7 @@ export function registerSysOpsV1Routes(
 ): void {
   const requireOpsDb = createRequireOpsDbMiddleware(resolveOpsPool);
 
-  app.get('/api/v1/system/db-ops/overview', requireAuth, requireAdminOrOpsRole, requireOpsDb, async (_req, res) => {
+  app.get('/api/v1/system/db-ops/overview', requireAuth, requireAdminOrOpsRole, requireOpsDb, asyncHandler(async (_req, res) => {
     const pool = res.locals.opsDbPool as Pool;
     try {
       const overview = await getDbOpsOverview(pool);
@@ -51,9 +51,9 @@ export function registerSysOpsV1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.get('/api/v1/system/db-ops/backups', requireAuth, requireAdminOrOpsRole, requireOpsDb, async (req, res) => {
+  app.get('/api/v1/system/db-ops/backups', requireAuth, requireAdminOrOpsRole, requireOpsDb, asyncHandler(async (req, res) => {
     const pool = res.locals.opsDbPool as Pool;
     try {
       const envName = typeof req.query.env === 'string' ? req.query.env : undefined;
@@ -65,9 +65,9 @@ export function registerSysOpsV1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.get('/api/v1/system/db-ops/restore-drills', requireAuth, requireAdminOrOpsRole, requireOpsDb, async (req, res) => {
+  app.get('/api/v1/system/db-ops/restore-drills', requireAuth, requireAdminOrOpsRole, requireOpsDb, asyncHandler(async (req, res) => {
     const pool = res.locals.opsDbPool as Pool;
     try {
       const targetEnv = typeof req.query.env === 'string' ? req.query.env : undefined;
@@ -79,9 +79,9 @@ export function registerSysOpsV1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.get('/api/v1/system/db-ops/migrations', requireAuth, requireAdminOrOpsRole, requireOpsDb, async (req, res) => {
+  app.get('/api/v1/system/db-ops/migrations', requireAuth, requireAdminOrOpsRole, requireOpsDb, asyncHandler(async (req, res) => {
     const pool = res.locals.opsDbPool as Pool;
     try {
       const items = await listMigrationHistory(pool, parseLimit(req.query.limit));
@@ -89,9 +89,9 @@ export function registerSysOpsV1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.get('/api/v1/system/db-ops/ddl-audits', requireAuth, requireAdminOrOpsRole, requireOpsDb, async (req, res) => {
+  app.get('/api/v1/system/db-ops/ddl-audits', requireAuth, requireAdminOrOpsRole, requireOpsDb, asyncHandler(async (req, res) => {
     const pool = res.locals.opsDbPool as Pool;
     try {
       const items = await listDdlAuditLogs(pool, parseLimit(req.query.limit));
@@ -99,9 +99,9 @@ export function registerSysOpsV1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.get('/api/v1/system/db-ops/checkpoints', requireAuth, requireAdminOrOpsRole, requireOpsDb, async (req, res) => {
+  app.get('/api/v1/system/db-ops/checkpoints', requireAuth, requireAdminOrOpsRole, requireOpsDb, asyncHandler(async (req, res) => {
     const pool = res.locals.opsDbPool as Pool;
     try {
       const items = await listCheckpointSnapshots(pool, parseLimit(req.query.limit));
@@ -109,5 +109,5 @@ export function registerSysOpsV1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 }

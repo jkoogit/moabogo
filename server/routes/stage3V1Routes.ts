@@ -33,7 +33,7 @@ import {
 } from '../repositories/routineRepository';
 import {
   createRequireDbMiddleware,
-  handleRouteError,
+  asyncHandler, handleRouteError,
   parsePositiveAmount,
   resolveRequestUserId,
 } from './routeHelpers';
@@ -88,7 +88,7 @@ export function registerStage3V1Routes(
   // -------------------------------------------------------------
   // 1. OCR 2-Stage Engine & Tasks
   // -------------------------------------------------------------
-  app.post('/api/v1/ocr/upload', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/ocr/upload', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { image_base64, image_name = 'receipt.jpg', claimed_mime, user_ocr_key } =
       req.body ?? {};
@@ -167,9 +167,9 @@ export function registerStage3V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.get('/api/v1/ocr/tasks/:taskId', requireAuth, requireDb, async (req, res) => {
+  app.get('/api/v1/ocr/tasks/:taskId', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const userId = resolveRequestUserId(req, res);
@@ -182,12 +182,12 @@ export function registerStage3V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
   // -------------------------------------------------------------
   // 2. Standalone Events (1/N Settlement & Ledger Link)
   // -------------------------------------------------------------
-  app.get('/api/v1/events', requireAuth, requireDb, async (req, res) => {
+  app.get('/api/v1/events', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const events = await listStandaloneEvents(pool, resolveRequestUserId(req, res));
@@ -195,9 +195,9 @@ export function registerStage3V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.post('/api/v1/events/settle', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/events/settle', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const {
       event_type = 'SETTLEMENT_1_N',
@@ -241,13 +241,13 @@ export function registerStage3V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
   app.post(
     '/api/v1/events/:eventId/participants/:participantId/settle',
     requireAuth,
     requireDb,
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const pool = res.locals.dbPool as Pool;
       try {
         const userId = resolveRequestUserId(req, res);
@@ -267,10 +267,10 @@ export function registerStage3V1Routes(
       } catch (err) {
         handleRouteError(res, err);
       }
-    },
+    }),
   );
 
-  app.post('/api/v1/events/:eventId/link-to-ledger', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/events/:eventId/link-to-ledger', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { ledger_id, participant_ids } = req.body ?? {};
     try {
@@ -299,12 +299,12 @@ export function registerStage3V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
   // -------------------------------------------------------------
   // 3. Life Domains: MoaCar / MoaRoutine / MoaGoal
   // -------------------------------------------------------------
-  app.get('/api/v1/cars/logs', requireAuth, requireDb, async (req, res) => {
+  app.get('/api/v1/cars/logs', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const vehicleId =
@@ -319,9 +319,9 @@ export function registerStage3V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.post('/api/v1/cars/vehicles', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/cars/vehicles', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { nickname, plate_no, manufacturer, model_name, model_year, fuel_type, current_odometer_km, is_primary } =
       req.body ?? {};
@@ -356,9 +356,9 @@ export function registerStage3V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.post('/api/v1/cars/logs', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/cars/logs', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const {
       vehicle_id,
@@ -401,9 +401,9 @@ export function registerStage3V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.get('/api/v1/routines', requireAuth, requireDb, async (req, res) => {
+  app.get('/api/v1/routines', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const routines = await listRoutines(pool, resolveRequestUserId(req, res));
@@ -411,9 +411,9 @@ export function registerStage3V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.post('/api/v1/routines', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/routines', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { category, title, subtitle, cycle_type, cycle_config, plugin_meta } =
       req.body ?? {};
@@ -440,9 +440,9 @@ export function registerStage3V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.post('/api/v1/routines/:routineId/logs', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/routines/:routineId/logs', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { log_date, slot_label, status, idempotency_hash, payload } =
       req.body ?? {};
@@ -469,9 +469,9 @@ export function registerStage3V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.get('/api/v1/goals', requireAuth, requireDb, async (req, res) => {
+  app.get('/api/v1/goals', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const goals = await listGoals(pool, resolveRequestUserId(req, res));
@@ -479,9 +479,9 @@ export function registerStage3V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.post('/api/v1/goals', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/goals', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const {
       title,
@@ -520,9 +520,9 @@ export function registerStage3V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.post('/api/v1/goals/:goalId/logs', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/goals/:goalId/logs', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { goal_member_id, recorded_value, executed_date, memo } =
       req.body ?? {};
@@ -555,5 +555,5 @@ export function registerStage3V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 }

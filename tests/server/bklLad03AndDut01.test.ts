@@ -5,7 +5,9 @@ import express from 'express';
 import type { Pool } from 'pg';
 import { signAuthToken } from '../../server/auth/tokenService';
 import { hashHostToken } from '../../server/repositories/gameRoomRepository';
+import { registerGameRoomV1Routes } from '../../server/routes/gameRoomV1Routes';
 import { registerP05V1Routes } from '../../server/routes/p05V1Routes';
+import { asyncHandler, handleRouteError } from '../../server/routes/routeHelpers';
 import {
   claimSeatAtomically,
   computeAuthoritativeLadder,
@@ -96,7 +98,18 @@ async function withServer(
 ): Promise<void> {
   const app = express();
   app.use(express.json());
+  const gameHandles = registerGameRoomV1Routes(app, { resolvePool });
   registerP05V1Routes(app, { resolvePool });
+  app.get(
+    '/api/v1/test-async-error',
+    asyncHandler(async () => {
+      throw new Error('simulated async failure');
+    }),
+  );
+  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (res.headersSent) return;
+    handleRouteError(res, err);
+  });
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const addr = server.address();
@@ -104,6 +117,8 @@ async function withServer(
   try {
     await fn(`http://127.0.0.1:${port}`);
   } finally {
+    gameHandles.closeAllStreams();
+    gameHandles.stopCleanupTimer();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 }
@@ -254,6 +269,53 @@ describe('BKL-LAD-03 (게임공유 보안강화) & BKL-DUT-01 (단축 URL · QR)
 
       const notFoundRes = await fetch(`${baseUrl}/i/UNKNOWN99`, { redirect: 'manual' });
       assert.equal(notFoundRes.status, 404);
+    });
+  });
+
+  it('6P-01: 통합 게임방 라우트 게스트(roomId) 200 OK 및 BKL-LAD-03(room_code) 비인증 401 차단을 검증한다', async () => {
+    const { pool } = createGameMockPool();
+    await withServer(() => pool, async (baseUrl) => {
+      const guestCreateRes = await fetch(`${baseUrl}/api/v1/games/rooms`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          roomId: 'LAD-GUEST01',
+          gameType: 'LADDER',
+          hostTabId: 'tab-guest',
+          hostName: '게스트방장',
+        }),
+      });
+      assert.equal(guestCreateRes.status, 200);
+      const guestRoom = (await guestCreateRes.json()) as {
+        success: boolean;
+        roomId: string;
+        hostToken?: string;
+      };
+      assert.equal(guestRoom.success, true);
+      assert.equal(guestRoom.roomId, 'LAD-GUEST01');
+      assert.ok(typeof guestRoom.hostToken === 'string' && guestRoom.hostToken.length >= 16);
+
+      const guestGetRes = await fetch(`${baseUrl}/api/v1/games/rooms/LAD-GUEST01`);
+      assert.equal(guestGetRes.status, 200);
+      const fetched = (await guestGetRes.json()) as { roomId: string; room_code: string };
+      assert.equal(fetched.roomId, 'LAD-GUEST01');
+      assert.equal(fetched.room_code, 'LAD-GUEST01');
+
+      const unauthSecureRes = await fetch(`${baseUrl}/api/v1/games/rooms`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room_code: 'LAD-UNAUTH1', game_type: 'LADDER' }),
+      });
+      assert.equal(unauthSecureRes.status, 401);
+    });
+  });
+
+  it('6P-01: asyncHandler가 비동기 라우트 예외를 Express 4 전역 에러 핸들러(500)로 전달한다', async () => {
+    await withServer(() => null, async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/v1/test-async-error`);
+      assert.equal(res.status, 500);
+      const body = (await res.json()) as { code: string };
+      assert.equal(body.code, 'INTERNAL_SERVER_ERROR');
     });
   });
 });

@@ -22,7 +22,7 @@ import {
 } from '../repositories/userRepository';
 import {
   createRequireDbMiddleware,
-  handleRouteError,
+  asyncHandler, handleRouteError,
   resolveRequestUserId,
 } from './routeHelpers';
 
@@ -45,13 +45,13 @@ export function registerCoreV1Routes(
     });
   });
 
-  app.get('/api/v1/health/db', async (_req, res) => {
+  app.get('/api/v1/health/db', asyncHandler(async (_req, res) => {
     const health = await checkDbHealth(resolvePool());
     res.status(health.connected ? 200 : 503).json(health);
-  });
+  }));
 
   // System Common Codes & Governance
-  app.get('/api/v1/system/codes', requireDb, async (req, res) => {
+  app.get('/api/v1/system/codes', requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const groupCode =
@@ -68,9 +68,9 @@ export function registerCoreV1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.get('/api/v1/system/governance', requireDb, async (req, res) => {
+  app.get('/api/v1/system/governance', requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const categoryCode =
@@ -80,10 +80,10 @@ export function registerCoreV1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
   // 1. Auth & User
-  app.post('/api/v1/auth/social-login', requireDb, async (req, res) => {
+  app.post('/api/v1/auth/social-login', requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const { provider = 'KAKAO', nickname, email, provider_id } = req.body ?? {};
@@ -105,9 +105,9 @@ export function registerCoreV1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.get('/api/v1/user/me', requireAuth, requireDb, async (req, res) => {
+  app.get('/api/v1/user/me', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const userId = resolveRequestUserId(req, res);
@@ -120,9 +120,9 @@ export function registerCoreV1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.post('/api/v1/user/ocr-key', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/user/ocr-key', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const { personal_ocr_key = '', version } = req.body ?? {};
@@ -146,10 +146,10 @@ export function registerCoreV1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
   // 2. Ledgers
-  app.get('/api/v1/ledgers', requireAuth, requireDb, async (req, res) => {
+  app.get('/api/v1/ledgers', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const ownerId = resolveRequestUserId(req, res);
@@ -158,9 +158,9 @@ export function registerCoreV1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.post('/api/v1/ledgers', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/ledgers', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const { ledger_name, ledger_type = 'GROUP', is_instance = false } = req.body ?? {};
@@ -185,10 +185,10 @@ export function registerCoreV1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
   // 3. Transactions
-  app.get('/api/v1/ledgers/:ledgerId/transactions', requireAuth, requireDb, async (req, res) => {
+  app.get('/api/v1/ledgers/:ledgerId/transactions', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const userId = resolveRequestUserId(req, res);
@@ -197,9 +197,9 @@ export function registerCoreV1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.post('/api/v1/ledgers/:ledgerId/transactions', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/ledgers/:ledgerId/transactions', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const { ledgerId } = req.params;
@@ -235,9 +235,9 @@ export function registerCoreV1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.delete('/api/v1/transactions/:id', requireAuth, requireDb, async (req, res) => {
+  app.delete('/api/v1/transactions/:id', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const rawVersion = req.query.version ?? req.body?.version;
@@ -257,5 +257,5 @@ export function registerCoreV1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 }
