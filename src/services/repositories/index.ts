@@ -1,4 +1,5 @@
 export * from './repositoryContract';
+export * from './authRepository';
 export * from './ledgerRepository';
 export * from './financeRepository';
 export * from './preferencesRepository';

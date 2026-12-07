@@ -16,7 +16,8 @@ import {
   WifiOff,
 } from 'lucide-react';
 import type { OfflineAuthProvider, OfflineAuthSession } from '../../contracts';
-import { offlineRepository } from '../../services/repositories';
+import { authRepository, offlineRepository } from '../../services/repositories';
+import { ApiError } from '../../services/apiClient';
 import {
   AuthFeedbackAlert,
   AuthFeedbackState,
@@ -51,6 +52,7 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
   const [is2FAEnabled, setIs2FAEnabled] = useState(false);
   const [is2FAStep, setIs2FAStep] = useState(false);
   const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
 
   const [internalOffline, setInternalOffline] = useState(
     typeof navigator !== 'undefined' ? !navigator.onLine : false
@@ -109,11 +111,16 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
     }
   };
 
-  const persistSessionIfEnabled = (provider: OfflineAuthProvider, targetEmail: string) => {
+  const persistSessionIfEnabled = (
+    provider: OfflineAuthProvider,
+    targetEmail: string,
+    _userId?: string,
+    nickname?: string,
+  ) => {
     if (keepOfflineSession) {
       const issued = offlineRepository.issueSession({
         email: targetEmail,
-        nickname: IS_DEV_MODE ? '가명_호스트01' : targetEmail.split('@')[0] || '사용자',
+        nickname: nickname || (IS_DEV_MODE ? '가명_호스트01' : targetEmail.split('@')[0] || '사용자'),
         provider,
       });
       setCachedSession(issued);
@@ -123,7 +130,7 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
     }
   };
 
-  const handleSocialLogin = (provider: '카카오' | '네이버' | '구글') => {
+  const handleSocialLogin = async (provider: '카카오' | '네이버' | '구글') => {
     if (isOffline) {
       setFeedback({
         type: 'error',
@@ -136,20 +143,32 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
 
     setFeedback({
       type: 'info',
-      message: `[${provider}] 간편 로그인 진행 중... IndexedDB 세션 토큰을 동기화합니다.`,
+      message: `[${provider}] 간편 로그인 진행 중... 서버 세션을 동기화합니다.`,
     });
-    window.setTimeout(() => {
-      persistSessionIfEnabled(providerCode, `${providerCode.toLowerCase()}@moabogo.app`);
+    try {
+      const res = await authRepository.socialLogin({
+        provider: providerCode,
+        nickname: `${provider} 사용자`,
+        email: `${providerCode.toLowerCase()}@moabogo.app`,
+        keepOfflineSession,
+      });
+      if (res.user) {
+        persistSessionIfEnabled(providerCode, res.user.email, res.user.userId, res.user.nickname);
+      }
       setFeedback({
         type: 'success',
         message: `[${provider}] 로그인 완료! ${
-          keepOfflineSession ? 'IndexedDB 오프라인 세션이 안전하게 캐시되었습니다.' : ''
+          keepOfflineSession ? '오프라인 세션이 안전하게 캐시되었습니다.' : ''
         }`,
       });
       window.setTimeout(() => {
         onSuccessLogin?.();
-      }, 650);
-    }, 450);
+      }, 450);
+    } catch (err) {
+      const message =
+        err instanceof ApiError ? err.message : '소셜 로그인 처리 중 오류가 발생했습니다.';
+      setFeedback({ type: 'error', message });
+    }
   };
 
   const handleOfflineCachedLogin = () => {
@@ -169,7 +188,7 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
     }, 500);
   };
 
-  const handlePrimarySubmit = (e: React.FormEvent) => {
+  const handlePrimarySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email || !password) {
       setFeedback({
@@ -191,45 +210,63 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
       return;
     }
 
-    if (is2FAEnabled && !is2FAStep) {
-      setIs2FAStep(true);
-      setFeedback({
-        type: 'info',
-        message: '2단계 인증(2FA)이 활성화된 계정입니다. OTP 보안 코드를 입력해주세요. (테스트용: 654321)',
-      });
-      return;
-    }
-
-    if (is2FAStep) {
-      if (twoFactorCode.trim() === '654321' || twoFactorCode.trim().length === 6) {
-        persistSessionIfEnabled('EMAIL', email.trim());
+    try {
+      if (is2FAStep && challengeToken) {
+        const res = await authRepository.verify2fa({
+          challengeToken,
+          code: twoFactorCode.trim(),
+          keepOfflineSession,
+        });
+        if (res.user) {
+          persistSessionIfEnabled('EMAIL', res.user.email, res.user.userId, res.user.nickname);
+        }
         setFeedback({
           type: 'success',
-          message: '2FA 인증 성공! IndexedDB 오프라인 세션 토큰이 발급되었습니다.',
+          message: '2FA 인증 성공! 로그인 세션이 발급되었습니다.',
         });
         window.setTimeout(() => {
           onSuccessLogin?.();
-        }, 650);
-      } else {
-        setFeedback({
-          type: 'error',
-          message: '2FA OTP 인증코드가 일치하지 않습니다. (테스트용: 654321)',
-        });
+        }, 450);
+        return;
       }
-      return;
+
+      const res = await authRepository.loginEmail({
+        email: email.trim(),
+        password,
+        keepOfflineSession,
+      });
+
+      if (res.requires2fa && res.challengeToken) {
+        setChallengeToken(res.challengeToken);
+        setIs2FAEnabled(true);
+        setIs2FAStep(true);
+        setFeedback({
+          type: 'info',
+          message: '2단계 인증(2FA)이 활성화된 계정입니다. OTP 보안 코드 6자리를 입력해주세요.',
+        });
+        return;
+      }
+
+      if (res.user) {
+        persistSessionIfEnabled('EMAIL', res.user.email, res.user.userId, res.user.nickname);
+      }
+      setFeedback({
+        type: 'success',
+        message: keepOfflineSession
+          ? '로그인 성공! 오프라인 세션 토큰이 안전하게 저장되었습니다.'
+          : '온라인 로그인 성공!',
+      });
+
+      window.setTimeout(() => {
+        onSuccessLogin?.();
+      }, 450);
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? err.message
+          : '로그인 처리 중 오류가 발생했습니다.';
+      setFeedback({ type: 'error', message });
     }
-
-    persistSessionIfEnabled('EMAIL', email.trim());
-    setFeedback({
-      type: 'success',
-      message: keepOfflineSession
-        ? '로그인 성공! IndexedDB에 오프라인 세션 토큰이 안전하게 저장되었습니다.'
-        : '온라인 로그인 성공!',
-    });
-
-    window.setTimeout(() => {
-      onSuccessLogin?.();
-    }, 650);
   };
 
   return (

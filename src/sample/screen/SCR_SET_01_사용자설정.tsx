@@ -4,6 +4,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { ElmTyp01, ElmSld03 } from '../../shared/ui';
 import { DuplicateExpenseReconcileModal } from './car/DuplicateExpenseReconcileModal';
 import { useRepositories } from '../../app/RepositoryContext';
+import { authRepository } from '../../services/repositories';
 import type {
   CarPreferencesState,
   CommonServicePreferences,
@@ -80,22 +81,74 @@ export const SCR_SET_01_사용자설정: React.FC = () => {
     return preferences.subscribePreferencesUpdated('DAY', syncDay);
   }, [preferences]);
 
+  useEffect(() => {
+    if (dataSourceMode === 'LOCAL_ONLY' || !authRepository.getAccessToken()) return;
+    let cancelled = false;
+    void preferences
+      .fetchServicePreferences(undefined, { mode: dataSourceMode })
+      .then((items) => {
+        if (cancelled) return;
+        for (const item of items) {
+          if (item.serviceCode === 'CAR') {
+            const nextCar = item.preferenceJson as unknown as CarPreferencesState;
+            setCarPrefs(nextCar);
+            preferences.saveCarPreferences(nextCar);
+          } else if (item.serviceCode === 'DAY') {
+            const nextDay = item.preferenceJson as unknown as DisplaySettings;
+            setDaySettings(nextDay);
+            preferences.saveDayDisplaySettings(nextDay);
+          } else if (item.serviceCode === 'OFFLINE') {
+            const nextOff = item.preferenceJson as unknown as OfflineSyncPreferences;
+            setOfflinePrefs(nextOff);
+            preferences.saveOfflineSyncPreferences(nextOff);
+          } else if (item.serviceCode === 'COMMON') {
+            const nextCommon = item.preferenceJson as unknown as CommonServicePreferences;
+            setCommonPrefs(nextCommon);
+            preferences.saveCommonServicePreferences(nextCommon);
+          }
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          showQuickToast(
+            err instanceof Error ? `설정 조회 오류: ${err.message}` : '설정을 불러오지 못했습니다.',
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dataSourceMode, preferences]);
+
   const showQuickToast = (msg?: string) => {
     setToastMessage(
-      msg || '✓ 사용자 맞춤 설정이 브라우저 로컬 스토리지에 안전하게 저장되었습니다.'
+      msg || '✓ 사용자 맞춤 설정이 안전하게 저장되었습니다.'
     );
     setTimeout(() => setToastMessage(null), 2400);
+  };
+
+  const syncServicePrefToApi = (serviceCode: string, payload: unknown) => {
+    if (dataSourceMode === 'LOCAL_ONLY' || !authRepository.getAccessToken()) return;
+    void preferences
+      .saveServicePreference(serviceCode, payload as Record<string, unknown>, undefined, {
+        mode: dataSourceMode,
+      })
+      .catch((err) => {
+        showQuickToast(err instanceof Error ? `서버 저장 실패: ${err.message}` : '서버 저장 실패');
+      });
   };
 
   const handleUpdateCarPrefs = (next: CarPreferencesState) => {
     setCarPrefs(next);
     preferences.saveCarPreferences(next);
+    syncServicePrefToApi('CAR', next);
   };
 
   const handleUpdateDaySettings = (patch: Partial<DisplaySettings>) => {
     setDaySettings((prev) => {
       const updated = { ...prev, ...patch };
       preferences.saveDayDisplaySettings(updated);
+      syncServicePrefToApi('DAY', updated);
       return updated;
     });
     showQuickToast();
@@ -104,11 +157,13 @@ export const SCR_SET_01_사용자설정: React.FC = () => {
   const handleUpdateOfflinePrefs = (next: OfflineSyncPreferences) => {
     setOfflinePrefs(next);
     preferences.saveOfflineSyncPreferences(next);
+    syncServicePrefToApi('OFFLINE', next);
   };
 
   const handleUpdateCommonPrefs = (next: CommonServicePreferences) => {
     setCommonPrefs(next);
     preferences.saveCommonServicePreferences(next);
+    syncServicePrefToApi('COMMON', next);
   };
 
   return (

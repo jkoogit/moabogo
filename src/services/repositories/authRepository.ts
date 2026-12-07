@@ -1,0 +1,226 @@
+// ============================================================================
+// src/services/repositories/authRepository.ts
+// Wave 1 인증·사용자 프로필·오프라인 세션 원장 실 DB API Repository
+// - API_ONLY 모드 및 400/401/403/409 오류 시 로컬 폴백 마스킹 원천 차단
+// ============================================================================
+
+import { apiClient, registerSessionTokenProvider } from '../apiClient';
+import type { RepositoryContext } from './repositoryContract';
+
+export interface AuthUserDto {
+  userId: string;
+  email: string;
+  nickname: string;
+  provider: string;
+  providerId?: string;
+  personalOcrKey?: string;
+  createdAt: string;
+  version: number;
+  roleCode?: string;
+  twoFactorEnabled?: boolean;
+}
+
+export interface OfflineSessionDto {
+  sessionId: string;
+  userId: string;
+  provider: string;
+  maskedToken: string;
+  issuedAt: string;
+  expiresAt: string;
+  isActive: boolean;
+  rawToken?: string;
+}
+
+export interface AuthSuccessDto {
+  success: boolean;
+  requires2fa?: boolean;
+  challengeToken?: string;
+  user?: AuthUserDto;
+  role?: string;
+  token?: string;
+  offlineSession?: OfflineSessionDto;
+  message?: string;
+}
+
+export interface TermAgreementRequest {
+  termTypeCode: 'SERVICE' | 'PRIVACY' | 'MARKETING';
+  termVersionCode: string;
+  agreed: boolean;
+}
+
+const TOKEN_STORAGE_KEY = 'moabogo_access_token_v1';
+let memoryAccessToken: string | null = null;
+
+function readPersistedToken(): string | null {
+  if (memoryAccessToken) return memoryAccessToken;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const saved = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+      if (saved) {
+        memoryAccessToken = saved;
+        return saved;
+      }
+    }
+  } catch {
+    // ignore storage access error
+  }
+  return null;
+}
+
+export function setAuthAccessToken(token: string | null): void {
+  memoryAccessToken = token;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      if (token) {
+        sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+      } else {
+        sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+      }
+    }
+  } catch {
+    // ignore storage access error
+  }
+}
+
+export function getAuthAccessToken(): string | null {
+  return readPersistedToken();
+}
+
+// apiClient 에 전역 JWT 세션 토큰 공급자 등록
+registerSessionTokenProvider({
+  getAccessToken: () => readPersistedToken(),
+  getActiveSession: () => {
+    const token = readPersistedToken();
+    return token ? { sessionId: token, userId: '', isActive: true } : null;
+  },
+});
+
+export const authRepository = {
+  getAccessToken: getAuthAccessToken,
+  setAccessToken: setAuthAccessToken,
+  clearAccessToken(): void {
+    setAuthAccessToken(null);
+  },
+
+  async signupEmail(
+    input: {
+      email: string;
+      password: string;
+      nickname: string;
+      agreements: TermAgreementRequest[];
+      keepOfflineSession?: boolean;
+      deviceHash?: string;
+    },
+    ctx?: RepositoryContext,
+  ): Promise<AuthSuccessDto> {
+    const res = await apiClient.post<AuthSuccessDto>('/api/v1/auth/signup', input, {
+      skipAuth: true,
+      signal: ctx?.signal,
+    });
+    if (res.token) setAuthAccessToken(res.token);
+    return res;
+  },
+
+  async loginEmail(
+    input: {
+      email: string;
+      password: string;
+      keepOfflineSession?: boolean;
+      deviceHash?: string;
+    },
+    ctx?: RepositoryContext,
+  ): Promise<AuthSuccessDto> {
+    const res = await apiClient.post<AuthSuccessDto>('/api/v1/auth/login', input, {
+      skipAuth: true,
+      signal: ctx?.signal,
+    });
+    if (res.token && !res.requires2fa) {
+      setAuthAccessToken(res.token);
+    }
+    return res;
+  },
+
+  async verify2fa(
+    input: {
+      challengeToken: string;
+      code: string;
+      keepOfflineSession?: boolean;
+      deviceHash?: string;
+    },
+    ctx?: RepositoryContext,
+  ): Promise<AuthSuccessDto> {
+    const res = await apiClient.post<AuthSuccessDto>('/api/v1/auth/verify-2fa', input, {
+      skipAuth: true,
+      signal: ctx?.signal,
+    });
+    if (res.token) setAuthAccessToken(res.token);
+    return res;
+  },
+
+  async socialLogin(
+    input: {
+      provider: string;
+      nickname?: string;
+      email?: string;
+      providerId?: string;
+      keepOfflineSession?: boolean;
+      deviceHash?: string;
+    },
+    ctx?: RepositoryContext,
+  ): Promise<AuthSuccessDto> {
+    const res = await apiClient.post<AuthSuccessDto>('/api/v1/auth/social-login', input, {
+      skipAuth: true,
+      signal: ctx?.signal,
+    });
+    if (res.token) setAuthAccessToken(res.token);
+    return res;
+  },
+
+  async listOfflineSessions(ctx?: RepositoryContext): Promise<OfflineSessionDto[]> {
+    const res = await apiClient.get<{ items: OfflineSessionDto[] }>(
+      '/api/v1/auth/offline-sessions',
+      { signal: ctx?.signal },
+    );
+    return res.items ?? [];
+  },
+
+  async verifyOfflineSession(
+    input: { userId: string; sessionId: string; token: string },
+    ctx?: RepositoryContext,
+  ): Promise<{ valid: boolean; reason?: string; session?: OfflineSessionDto }> {
+    return apiClient.post<{ valid: boolean; reason?: string; session?: OfflineSessionDto }>(
+      '/api/v1/auth/offline-sessions/verify',
+      input,
+      { signal: ctx?.signal },
+    );
+  },
+
+  async revokeOfflineSession(sessionId: string, ctx?: RepositoryContext): Promise<{ revoked: boolean }> {
+    return apiClient.delete<{ revoked: boolean }>(
+      `/api/v1/auth/offline-sessions/${encodeURIComponent(sessionId)}`,
+      { signal: ctx?.signal },
+    );
+  },
+
+  async getMe(ctx?: RepositoryContext): Promise<AuthUserDto> {
+    return apiClient.get<AuthUserDto>('/api/v1/user/me', { signal: ctx?.signal });
+  },
+
+  async updateMe(
+    input: { nickname: string; avatarUrl?: string | null; version?: number },
+    ctx?: RepositoryContext,
+  ): Promise<AuthUserDto> {
+    return apiClient.patch<AuthUserDto>('/api/v1/user/me', input, { signal: ctx?.signal });
+  },
+
+  async updateOcrKey(
+    input: { personalOcrKey: string; version?: number },
+    ctx?: RepositoryContext,
+  ): Promise<{ success: boolean; personalOcrKey: string; version: number }> {
+    return apiClient.post<{ success: boolean; personalOcrKey: string; version: number }>(
+      '/api/v1/user/ocr-key',
+      input,
+      { signal: ctx?.signal },
+    );
+  },
+};

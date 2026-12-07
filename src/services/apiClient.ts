@@ -127,10 +127,15 @@ function resolveRequestHeaders(options: ApiRequestOptions, isFormData: boolean):
   }
   if (!options.skipAuth && !headers.has('Authorization')) {
     try {
-      const session = runtimeConfig.sessionTokenProvider?.getActiveSession() ?? null;
-      if (session?.isActive && session.sessionId) {
-        headers.set('Authorization', `Bearer ${session.sessionId}`);
-        headers.set('X-User-Id', session.userId);
+      const accessToken = runtimeConfig.sessionTokenProvider?.getAccessToken?.() ?? null;
+      if (accessToken) {
+        headers.set('Authorization', `Bearer ${accessToken}`);
+      } else {
+        const session = runtimeConfig.sessionTokenProvider?.getActiveSession() ?? null;
+        if (session?.isActive && session.sessionId) {
+          headers.set('Authorization', `Bearer ${session.sessionId}`);
+          headers.set('X-User-Id', session.userId);
+        }
       }
     } catch {
       // 인증 세션 미존재 시 비로그인 게스트 요청으로 통과

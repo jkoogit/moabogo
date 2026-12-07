@@ -20,6 +20,7 @@ export interface SignAuthTokenOptions {
 
 const JWT_ISSUER = 'moabogo-api';
 const JWT_AUDIENCE = 'moabogo-web';
+const TWO_FA_AUDIENCE = 'moabogo-2fa';
 const DEFAULT_TTL_SECONDS = 12 * 60 * 60; // 12시간
 const MAX_TTL_SECONDS = 12 * 60 * 60;
 const MIN_SECRET_BYTES = 32;
@@ -162,6 +163,48 @@ export function signAuthToken(options: SignAuthTokenOptions): string {
  * 검증 실패 시 null을 반환합니다.
  */
 export function verifyAuthToken(token: string): AuthTokenClaims | null {
+  return verifyTokenWithAudience(token, JWT_AUDIENCE);
+}
+
+/**
+ * 2FA 2단계 검증 전용 단기 challengeToken(aud: moabogo-2fa, 기본 300초)을 발급합니다.
+ */
+export function sign2faChallengeToken(options: SignAuthTokenOptions): string {
+  const userId = options.userId?.trim();
+  if (!userId || !UUID_REGEX.test(userId)) {
+    throw new Error('유효한 UUID 형식의 userId가 필요합니다.');
+  }
+  const role: AuthRole = options.role && VALID_ROLES.has(options.role) ? options.role : 'USER';
+  const ttlSeconds = Math.max(60, Math.min(600, Math.floor(options.ttlSeconds ?? 300)));
+  const nowSec = Math.floor(Date.now() / 1000);
+  const header = { alg: 'HS256', typ: 'JWT' };
+  const payload: AuthTokenClaims = {
+    sub: userId,
+    role,
+    iss: JWT_ISSUER,
+    aud: TWO_FA_AUDIENCE,
+    iat: nowSec,
+    exp: nowSec + ttlSeconds,
+    jti: crypto.randomUUID(),
+  };
+  const headerB64 = toBase64Url(JSON.stringify(header));
+  const payloadB64 = toBase64Url(JSON.stringify(payload));
+  const signingInput = `${headerB64}.${payloadB64}`;
+  const signature = crypto
+    .createHmac('sha256', resolveJwtSecret())
+    .update(signingInput)
+    .digest();
+  return `${signingInput}.${toBase64Url(signature)}`;
+}
+
+/**
+ * 2FA challengeToken 을 검증합니다. 일반 액세스 토큰(moabogo-web)은 거부합니다.
+ */
+export function verify2faChallengeToken(token: string): AuthTokenClaims | null {
+  return verifyTokenWithAudience(token, TWO_FA_AUDIENCE);
+}
+
+function verifyTokenWithAudience(token: string, expectedAudience: string): AuthTokenClaims | null {
   if (typeof token !== 'string') return null;
   const trimmed = token.trim();
   if (!trimmed || trimmed.length > MAX_TOKEN_LENGTH || !JWT_FORMAT_REGEX.test(trimmed)) {
@@ -203,7 +246,7 @@ export function verifyAuthToken(token: string): AuthTokenClaims | null {
   if (!payload) return null;
 
   const { sub, role, iss, aud, iat, exp, jti } = payload;
-  if (iss !== JWT_ISSUER || aud !== JWT_AUDIENCE) {
+  if (iss !== JWT_ISSUER || aud !== expectedAudience) {
     return null;
   }
   if (typeof sub !== 'string' || !UUID_REGEX.test(sub)) {

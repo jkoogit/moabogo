@@ -13,7 +13,8 @@ import {
   WifiOff,
 } from 'lucide-react';
 import type { OfflineAuthProvider } from '../../contracts';
-import { offlineRepository } from '../../services/repositories';
+import { authRepository, offlineRepository } from '../../services/repositories';
+import { ApiError } from '../../services/apiClient';
 import {
   AuthFeedbackAlert,
   AuthFeedbackState,
@@ -150,7 +151,7 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
     }
   };
 
-  const handleSocialSignup = (provider: '카카오' | '네이버' | '구글') => {
+  const handleSocialSignup = async (provider: '카카오' | '네이버' | '구글') => {
     if (isOffline) {
       setFeedback({
         type: 'error',
@@ -165,23 +166,37 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
       type: 'info',
       message: `[${provider}] 소셜 계정 연동 가입이 진행됩니다. 잠시만 기다려주세요...`,
     });
-    window.setTimeout(() => {
-      offlineRepository.issueSession({
-        email: `${providerCode.toLowerCase()}_user@moabogo.app`,
-        nickname: `${provider} 회원`,
+    try {
+      const res = await authRepository.socialLogin({
         provider: providerCode,
+        nickname: `${provider} 회원`,
+        email: `${providerCode.toLowerCase()}_user@moabogo.app`,
+        keepOfflineSession: true,
       });
+      if (res.user) {
+        offlineRepository.issueSession({
+          email: res.user.email,
+          nickname: res.user.nickname,
+          provider: providerCode,
+        });
+      }
       setFeedback({
         type: 'success',
-        message: `[${provider}] 간편 회원가입 완료! [내 개인 가계부]와 IndexedDB 오프라인 세션이 생성되었습니다.`,
+        message: `[${provider}] 간편 회원가입 완료! [내 개인 가계부]와 오프라인 세션이 생성되었습니다.`,
       });
       window.setTimeout(() => {
         onSuccessSignup?.();
-      }, 700);
-    }, 500);
+      }, 450);
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? err.message
+          : '소셜 회원가입 처리 중 오류가 발생했습니다.';
+      setFeedback({ type: 'error', message });
+    }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isOffline) {
       setFeedback({
@@ -211,19 +226,43 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
       return;
     }
 
-    offlineRepository.issueSession({
-      email: email.trim(),
-      nickname: nickname.trim(),
-      provider: 'EMAIL',
-    });
+    try {
+      const res = await authRepository.signupEmail({
+        email: email.trim(),
+        password,
+        nickname: nickname.trim(),
+        agreements: [
+          { termTypeCode: 'SERVICE', termVersionCode: 'v1.0', agreed: agreeTerms },
+          { termTypeCode: 'PRIVACY', termVersionCode: 'v1.0', agreed: agreePrivacy },
+          { termTypeCode: 'MARKETING', termVersionCode: 'v1.0', agreed: agreeMarketing },
+        ],
+        keepOfflineSession: true,
+      });
 
-    setFeedback({
-      type: 'success',
-      message: '회원가입이 완료되었습니다! [내 개인 가계부]와 오프라인 세션 토큰이 생성되었습니다.',
-    });
-    window.setTimeout(() => {
-      onSuccessSignup?.();
-    }, 700);
+      if (res.user) {
+        offlineRepository.issueSession({
+          email: res.user.email,
+          nickname: res.user.nickname,
+          provider: 'EMAIL',
+        });
+      }
+
+      setFeedback({
+        type: 'success',
+        message: '회원가입이 완료되었습니다! [내 개인 가계부]와 오프라인 세션 토큰이 생성되었습니다.',
+      });
+      window.setTimeout(() => {
+        onSuccessSignup?.();
+      }, 450);
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? err.status === 409
+            ? '이미 가입된 이메일 주소입니다. 로그인 화면으로 이동해주세요.'
+            : err.message
+          : '회원가입 처리 중 오류가 발생했습니다.';
+      setFeedback({ type: 'error', message });
+    }
   };
 
   return (
