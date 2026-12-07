@@ -33,6 +33,38 @@ import {
   ROUTINE_EXTENDED_UPDATED_EVENT,
 } from '../../shared/lib/preferencesDefaults';
 import type { IPreferencesPort, IPreferencesRepository, PreferenceUpdateChannel } from '../ports';
+import { apiClient } from '../apiClient';
+import { RepositoryContext, shouldUseOfflineFallback } from './repositoryContract';
+
+export interface UserSettingsDto {
+  settingId: string;
+  themeModeCode: string;
+  quickPriorityCode: string;
+  dashboardPresetCode: string;
+  dashboardLayoutJson: DashboardModuleConfig[];
+  notifyPreferencesJson: Record<string, unknown>;
+  favoriteStoresJson: unknown[];
+  version: number;
+}
+
+export interface ServicePreferenceDto {
+  preferenceId: string;
+  serviceCode: string;
+  preferenceJson: Record<string, unknown>;
+  version: number;
+}
+
+export interface PersistedUserAccountDto {
+  accountId: string;
+  bankCode: string;
+  bankName: string;
+  accountNoMasked: string;
+  accountHolderName: string;
+  aliasName?: string;
+  isDefault: boolean;
+  assignedPurposes: string[];
+  version: number;
+}
 
 const CHANNEL_EVENT_MAP: Record<PreferenceUpdateChannel, string> = {
   CAR: CAR_PREFS_UPDATED_EVENT,
@@ -271,4 +303,208 @@ export const preferencesRepository: IPreferencesRepository = {
   getNotificationMatrix: (): SystemNotificationMatrix =>
     activePreferencesPort.getNotificationMatrix(),
   getRetentionPolicy: (): SystemRetentionPolicy => activePreferencesPort.getRetentionPolicy(),
+
+  // --------------------------------------------------------------------------
+  // Wave 1 실 DB API 연동 메서드 (API_ONLY 시 localRepositoryAdapter 폴백 차단)
+  // --------------------------------------------------------------------------
+  async fetchUserSettings(ctx?: RepositoryContext): Promise<UserSettingsDto | null> {
+    if (ctx?.mode === 'LOCAL_ONLY') {
+      return {
+        settingId: 'local',
+        themeModeCode: 'SYSTEM',
+        quickPriorityCode: 'TOP_ONE',
+        dashboardPresetCode: activePreferencesPort.getDashboardPreset(),
+        dashboardLayoutJson: activePreferencesPort.getDashboardModules(),
+        notifyPreferencesJson: {},
+        favoriteStoresJson: [],
+        version: 1,
+      };
+    }
+    try {
+      return await apiClient.get<UserSettingsDto>('/api/v1/user/settings', { signal: ctx?.signal });
+    } catch (err) {
+      if (shouldUseOfflineFallback(err, ctx)) {
+        return {
+          settingId: 'local-fallback',
+          themeModeCode: 'SYSTEM',
+          quickPriorityCode: 'TOP_ONE',
+          dashboardPresetCode: activePreferencesPort.getDashboardPreset(),
+          dashboardLayoutJson: activePreferencesPort.getDashboardModules(),
+          notifyPreferencesJson: {},
+          favoriteStoresJson: [],
+          version: 1,
+        };
+      }
+      throw err;
+    }
+  },
+
+  async updateUserSettings(
+    patch: Partial<Omit<UserSettingsDto, 'settingId'>>,
+    ctx?: RepositoryContext,
+  ): Promise<UserSettingsDto> {
+    if (ctx?.mode === 'LOCAL_ONLY') {
+      if (patch.dashboardPresetCode) {
+        activePreferencesPort.saveDashboardPreset(patch.dashboardPresetCode as DashboardPreset);
+      }
+      if (patch.dashboardLayoutJson) {
+        activePreferencesPort.saveDashboardModules(patch.dashboardLayoutJson);
+      }
+      return {
+        settingId: 'local',
+        themeModeCode: patch.themeModeCode ?? 'SYSTEM',
+        quickPriorityCode: patch.quickPriorityCode ?? 'TOP_ONE',
+        dashboardPresetCode: patch.dashboardPresetCode ?? activePreferencesPort.getDashboardPreset(),
+        dashboardLayoutJson: patch.dashboardLayoutJson ?? activePreferencesPort.getDashboardModules(),
+        notifyPreferencesJson: patch.notifyPreferencesJson ?? {},
+        favoriteStoresJson: patch.favoriteStoresJson ?? [],
+        version: (patch.version ?? 1) + 1,
+      };
+    }
+    try {
+      const updated = await apiClient.put<UserSettingsDto>('/api/v1/user/settings', patch, {
+        signal: ctx?.signal,
+      });
+      if (updated.dashboardPresetCode) {
+        activePreferencesPort.saveDashboardPreset(updated.dashboardPresetCode as DashboardPreset);
+      }
+      if (Array.isArray(updated.dashboardLayoutJson) && updated.dashboardLayoutJson.length > 0) {
+        activePreferencesPort.saveDashboardModules(updated.dashboardLayoutJson);
+      }
+      return updated;
+    } catch (err) {
+      if (shouldUseOfflineFallback(err, ctx)) {
+        if (patch.dashboardPresetCode) {
+          activePreferencesPort.saveDashboardPreset(patch.dashboardPresetCode as DashboardPreset);
+        }
+        if (patch.dashboardLayoutJson) {
+          activePreferencesPort.saveDashboardModules(patch.dashboardLayoutJson);
+        }
+        return {
+          settingId: 'local-fallback',
+          themeModeCode: patch.themeModeCode ?? 'SYSTEM',
+          quickPriorityCode: patch.quickPriorityCode ?? 'TOP_ONE',
+          dashboardPresetCode: patch.dashboardPresetCode ?? activePreferencesPort.getDashboardPreset(),
+          dashboardLayoutJson: patch.dashboardLayoutJson ?? activePreferencesPort.getDashboardModules(),
+          notifyPreferencesJson: patch.notifyPreferencesJson ?? {},
+          favoriteStoresJson: patch.favoriteStoresJson ?? [],
+          version: patch.version ?? 1,
+        };
+      }
+      throw err;
+    }
+  },
+
+  async fetchServicePreferences(
+    serviceCode?: string,
+    ctx?: RepositoryContext,
+  ): Promise<ServicePreferenceDto[]> {
+    if (ctx?.mode === 'LOCAL_ONLY') return [];
+    try {
+      const res = await apiClient.get<{ items: ServicePreferenceDto[] }>(
+        '/api/v1/user/service-preferences',
+        { params: serviceCode ? { serviceCode } : undefined, signal: ctx?.signal },
+      );
+      return res.items ?? [];
+    } catch (err) {
+      if (shouldUseOfflineFallback(err, ctx)) return [];
+      throw err;
+    }
+  },
+
+  async saveServicePreference(
+    serviceCode: string,
+    preferenceJson: Record<string, unknown>,
+    version?: number,
+    ctx?: RepositoryContext,
+  ): Promise<ServicePreferenceDto | null> {
+    if (ctx?.mode === 'LOCAL_ONLY') return null;
+    try {
+      return await apiClient.put<ServicePreferenceDto>(
+        `/api/v1/user/service-preferences/${encodeURIComponent(serviceCode)}`,
+        { preferenceJson, version },
+        { signal: ctx?.signal },
+      );
+    } catch (err) {
+      if (shouldUseOfflineFallback(err, ctx)) return null;
+      throw err;
+    }
+  },
+
+  async fetchUserAccounts(ctx?: RepositoryContext): Promise<PersistedUserAccountDto[]> {
+    if (ctx?.mode === 'LOCAL_ONLY') {
+      return activePreferencesPort.getUserBankAccounts().map((a) => ({
+        accountId: a.id,
+        bankCode: a.bankName,
+        bankName: a.bankName,
+        accountNoMasked: a.accountNo,
+        accountHolderName: a.accountHolder,
+        aliasName: a.alias,
+        isDefault: a.isDefault,
+        assignedPurposes: [],
+        version: 1,
+      }));
+    }
+    try {
+      const res = await apiClient.get<{ items: PersistedUserAccountDto[] }>('/api/v1/user/accounts', {
+        signal: ctx?.signal,
+      });
+      return res.items ?? [];
+    } catch (err) {
+      if (shouldUseOfflineFallback(err, ctx)) {
+        return activePreferencesPort.getUserBankAccounts().map((a) => ({
+          accountId: a.id,
+          bankCode: a.bankName,
+          bankName: a.bankName,
+          accountNoMasked: a.accountNo,
+          accountHolderName: a.accountHolder,
+          aliasName: a.alias,
+          isDefault: a.isDefault,
+          assignedPurposes: [],
+          version: 1,
+        }));
+      }
+      throw err;
+    }
+  },
+
+  async createUserAccount(
+    input: {
+      bankCode: string;
+      bankName: string;
+      accountNo: string;
+      accountHolderName: string;
+      aliasName?: string;
+      isDefault?: boolean;
+      assignedPurposes?: string[];
+    },
+    ctx?: RepositoryContext,
+  ): Promise<PersistedUserAccountDto> {
+    return apiClient.post<PersistedUserAccountDto>('/api/v1/user/accounts', input, {
+      signal: ctx?.signal,
+    });
+  },
+
+  async setDefaultUserAccount(accountId: string, ctx?: RepositoryContext): Promise<void> {
+    await apiClient.patch(`/api/v1/user/accounts/${encodeURIComponent(accountId)}/default`, {}, {
+      signal: ctx?.signal,
+    });
+  },
+
+  async revealUserAccount(
+    accountId: string,
+    ctx?: RepositoryContext,
+  ): Promise<{ accountId: string; accountNo: string; expiresInSec: number }> {
+    return apiClient.post<{ accountId: string; accountNo: string; expiresInSec: number }>(
+      `/api/v1/user/accounts/${encodeURIComponent(accountId)}/reveal`,
+      {},
+      { signal: ctx?.signal },
+    );
+  },
+
+  async deleteUserAccount(accountId: string, ctx?: RepositoryContext): Promise<void> {
+    await apiClient.delete(`/api/v1/user/accounts/${encodeURIComponent(accountId)}`, {
+      signal: ctx?.signal,
+    });
+  },
 };

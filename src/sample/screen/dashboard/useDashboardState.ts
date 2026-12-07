@@ -65,6 +65,7 @@ import type {
   UserRoulettePreset,
 } from '../../../contracts';
 import { useRepositories } from '../../../app/RepositoryContext';
+import { authRepository } from '../../../services/repositories';
 import {
   applyDashboardPreset,
   DASHBOARD_DEFAULT_MODULES,
@@ -106,7 +107,7 @@ export function useDashboardState({
   ledgers = [],
 }: UseDashboardStateProps) {
   const { resolvedTheme } = useTheme();
-  const { repositories: { preferences, gamePreset, governance } } = useRepositories();
+  const { dataSourceMode, repositories: { preferences, gamePreset, governance } } = useRepositories();
   const isDark = resolvedTheme === 'dark' || resolvedTheme === 'dawn';
 
   // 1. 대시보드 개인화 모듈 및 프리셋 상태 (SSOT: preferencesRepository 실시간 동기화)
@@ -116,9 +117,35 @@ export function useDashboardState({
   const [modules, setModules] = useState<ModuleConfig[]>(() =>
     preferences.getDashboardModules()
   );
+  const [settingsVersion, setSettingsVersion] = useState<number | undefined>(undefined);
 
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
   const [floatingToast, setFloatingToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (dataSourceMode === 'LOCAL_ONLY' || !authRepository.getAccessToken()) return;
+    let cancelled = false;
+    void preferences
+      .fetchUserSettings({ mode: dataSourceMode })
+      .then((remote) => {
+        if (cancelled || !remote) return;
+        setSettingsVersion(remote.version);
+        if (remote.dashboardPresetCode) {
+          setCurrentPreset(remote.dashboardPresetCode as DashboardPreset);
+          preferences.saveDashboardPreset(remote.dashboardPresetCode as DashboardPreset);
+        }
+        if (Array.isArray(remote.dashboardLayoutJson) && remote.dashboardLayoutJson.length > 0) {
+          setModules(remote.dashboardLayoutJson);
+          preferences.saveDashboardModules(remote.dashboardLayoutJson);
+        }
+      })
+      .catch(() => {
+        // API_ONLY 에서는 필요 시 토스트 안내
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dataSourceMode, preferences]);
 
   useEffect(() => {
     const syncDashboardModules = () => {
@@ -897,6 +924,27 @@ export function useDashboardState({
     }, 1400);
   };
 
+  const syncDashboardToServer = (nextPreset: DashboardPreset, nextModules: ModuleConfig[]) => {
+    if (dataSourceMode === 'LOCAL_ONLY' || !authRepository.getAccessToken()) return;
+    void preferences
+      .updateUserSettings(
+        {
+          dashboardPresetCode: nextPreset,
+          dashboardLayoutJson: nextModules,
+          version: settingsVersion,
+        },
+        { mode: dataSourceMode },
+      )
+      .then((updated) => {
+        setSettingsVersion(updated.version);
+      })
+      .catch((err) => {
+        showToast(
+          err instanceof Error ? `대시보드 설정 저장 오류: ${err.message}` : '설정 저장 실패',
+        );
+      });
+  };
+
   // 프리셋 적용 (SSOT 동기화)
   const applyPreset = (preset: DashboardPreset) => {
     setCurrentPreset(preset);
@@ -904,6 +952,7 @@ export function useDashboardState({
     setModules((prev) => {
       const updated = applyDashboardPreset(preset, prev);
       preferences.saveDashboardModules(updated);
+      syncDashboardToServer(preset, updated);
       return updated;
     });
     showToast(`✓ [${preset}] 대시보드 배치 프리셋이 적용되었습니다.`);
@@ -914,6 +963,7 @@ export function useDashboardState({
     setModules((prev) => {
       const updated = prev.map((m) => (m.id === id ? { ...m, enabled: !m.enabled } : m));
       preferences.saveDashboardModules(updated);
+      syncDashboardToServer(currentPreset, updated);
       return updated;
     });
   };
@@ -928,6 +978,7 @@ export function useDashboardState({
       copy[idx] = copy[targetIdx];
       copy[targetIdx] = temp;
       preferences.saveDashboardModules(copy);
+      syncDashboardToServer(currentPreset, copy);
       return copy;
     });
   };

@@ -39,6 +39,7 @@ import {
 import { ElmTyp01, ElmToast01, ElmInp01, ElmSel01 } from '../../shared/ui';
 import type { UserBankAccount } from '../../contracts';
 import { useRepositories } from '../../app/RepositoryContext';
+import { authRepository } from '../../services/repositories';
 import { maskAccountNumber } from '../../shared/lib/securityGuards';
 
 export interface SCR_MYP_01_Props {
@@ -58,25 +59,78 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
   onNavigateToDuty,
   onNavigateToGoal,
 }) => {
-  const { repositories: { preferences } } = useRepositories();
-  // 1. 계좌 상태 (SSOT: accountStorePool)
+  const { dataSourceMode, repositories: { preferences } } = useRepositories();
+  // 1. 계좌 상태 (실 DB user_accounts 우선, LOCAL_ONLY 시 로컬 어댑터)
   const [bankAccounts, setBankAccounts] = useState<UserBankAccount[]>(() =>
-    preferences.getUserBankAccounts('u-1001-koo')
+    dataSourceMode === 'LOCAL_ONLY' ? preferences.getUserBankAccounts('u-1001-koo') : []
   );
+  const [revealedAccounts, setRevealedAccounts] = useState<Record<string, string>>({});
   const [showMaskedAccount, setShowMaskedAccount] = useState<Record<string, boolean>>({});
+  const [profileVersion, setProfileVersion] = useState<number | undefined>(undefined);
 
   // 2. 프로필 정보 상태
   const [userProfile, setUserProfile] = useState({
-    name: '구본영',
-    nickname: '본영(가장)',
-    email: 'koo.by@moabogo.app',
-    joinedDate: '2026.01.01 (가입 328일째)',
-    role: 'FAMILY OWNER (가족 대표관리자)',
-    securityLevel: '우수 (2FA OTP 활성)',
-    socialKakao: true,
-    socialNaver: true,
+    name: '사용자',
+    nickname: '사용자',
+    email: '-',
+    joinedDate: '-',
+    role: 'ROLE_MEMBER',
+    securityLevel: '표준',
+    socialKakao: false,
+    socialNaver: false,
     socialGoogle: false,
   });
+
+  useEffect(() => {
+    if (dataSourceMode === 'LOCAL_ONLY' || !authRepository.getAccessToken()) return;
+    let cancelled = false;
+    void authRepository
+      .getMe()
+      .then((me) => {
+        if (cancelled) return;
+        setProfileVersion(me.version);
+        setUserProfile({
+          name: me.nickname,
+          nickname: me.nickname,
+          email: me.email || '-',
+          joinedDate: me.createdAt ? me.createdAt.slice(0, 10) : '-',
+          role: me.roleCode || 'ROLE_MEMBER',
+          securityLevel: me.twoFactorEnabled ? '우수 (2FA OTP 활성)' : '표준 (이메일/소셜 인증)',
+          socialKakao: me.provider === 'KAKAO',
+          socialNaver: me.provider === 'NAVER',
+          socialGoogle: me.provider === 'GOOGLE',
+        });
+      })
+      .catch(() => {
+        // API_ONLY 에서는 데모 프로필 노출 금지
+      });
+
+    void preferences
+      .fetchUserAccounts({ mode: dataSourceMode })
+      .then((items) => {
+        if (cancelled) return;
+        setBankAccounts(
+          items.map((item) => ({
+            id: item.accountId,
+            userId: 'me',
+            bankName: item.bankName,
+            accountNo: item.accountNoMasked,
+            accountHolder: item.accountHolderName,
+            alias: item.aliasName || item.bankName,
+            isDefault: item.isDefault,
+            assignedPurposes: item.assignedPurposes as UserBankAccount['assignedPurposes'],
+            createdAt: new Date().toISOString().slice(0, 10),
+          })),
+        );
+      })
+      .catch(() => {
+        // API_ONLY 에서는 빈 목록 유지
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [dataSourceMode, preferences]);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -109,13 +163,37 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
     }
   };
 
-  const handleSetDefaultAccount = (accountId: string) => {
+  const resolveAccountForAction = async (acc: UserBankAccount): Promise<string> => {
+    if (revealedAccounts[acc.id]) return revealedAccounts[acc.id];
+    if (dataSourceMode !== 'LOCAL_ONLY' && authRepository.getAccessToken()) {
+      try {
+        const revealed = await preferences.revealUserAccount(acc.id, { mode: dataSourceMode });
+        setRevealedAccounts((prev) => ({ ...prev, [acc.id]: revealed.accountNo }));
+        return revealed.accountNo;
+      } catch {
+        // 마스킹된 값 폴백 방지
+      }
+    }
+    return acc.accountNo;
+  };
+
+  const handleSetDefaultAccount = async (accountId: string) => {
+    if (dataSourceMode !== 'LOCAL_ONLY' && authRepository.getAccessToken()) {
+      try {
+        await preferences.setDefaultUserAccount(accountId, { mode: dataSourceMode });
+      } catch (err) {
+        showToast(err instanceof Error ? `대표계좌 변경 실패: ${err.message}` : '대표계좌 변경 실패');
+        return;
+      }
+    }
     const updated = bankAccounts.map((acc) => ({
       ...acc,
       isDefault: acc.id === accountId,
     }));
     setBankAccounts(updated);
-    preferences.saveUserBankAccounts(updated, 'u-1001-koo');
+    if (dataSourceMode === 'LOCAL_ONLY') {
+      preferences.saveUserBankAccounts(updated, 'u-1001-koo');
+    }
     showToast('대표 송금계좌가 변경되었습니다.');
   };
 
@@ -226,8 +304,8 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {bankAccounts.map((acc) => {
             const isMasked = !showMaskedAccount[acc.id];
-            const displayAccount = isMasked ? maskAccountNumber(acc.accountNo) : acc.accountNo;
-            const tossDeepLink = `supertoss://send?bank=${encodeURIComponent(acc.bankName)}&accountNo=${acc.accountNo.replace(/[^0-9]/g, '')}`;
+            const rawOrMasked = revealedAccounts[acc.id] ?? acc.accountNo;
+            const displayAccount = isMasked ? maskAccountNumber(rawOrMasked) : rawOrMasked;
 
             return (
               <div
@@ -267,12 +345,16 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
                     </span>
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        const nextVisible = !showMaskedAccount[acc.id];
+                        if (nextVisible) {
+                          void resolveAccountForAction(acc);
+                        }
                         setShowMaskedAccount((prev) => ({
                           ...prev,
-                          [acc.id]: !prev[acc.id],
-                        }))
-                      }
+                          [acc.id]: nextVisible,
+                        }));
+                      }}
                       className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200"
                       title={isMasked ? '계좌번호 전체보기' : '마스킹 감추기'}
                     >
@@ -288,7 +370,10 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
                 <div className="flex items-center gap-1.5 pt-2 border-t border-slate-200/60 dark:border-zinc-800 text-xs">
                   <button
                     type="button"
-                    onClick={() => handleCopyText(acc.accountNo, '계좌번호가')}
+                    onClick={async () => {
+                      const accountNo = await resolveAccountForAction(acc);
+                      await handleCopyText(accountNo, '계좌번호가');
+                    }}
                     className="flex-1 min-h-[32px] px-2 py-1 rounded bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 text-[11px] font-semibold hover:bg-slate-50 inline-flex items-center justify-center gap-1"
                   >
                     <Copy className="w-3 h-3" />
@@ -296,7 +381,16 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleCopyText(tossDeepLink, '토스 송금 링크가')}
+                    onClick={async () => {
+                      const accountNo = await resolveAccountForAction(acc);
+                      const digits = accountNo.replace(/[^0-9]/g, '');
+                      const tossDeepLink = `supertoss://send?bank=${encodeURIComponent(acc.bankName)}&accountNo=${digits}`;
+                      const isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent);
+                      if (isMobile && typeof window !== 'undefined') {
+                        window.location.href = tossDeepLink;
+                      }
+                      await handleCopyText(accountNo, '송금용 계좌번호가');
+                    }}
                     className="flex-1 min-h-[32px] px-2 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1"
                   >
                     <ArrowUpRight className="w-3 h-3" />

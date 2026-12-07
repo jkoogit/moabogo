@@ -79,6 +79,15 @@ export class UnauthorizedError extends Error {
   }
 }
 
+export class RepositoryValidationError extends Error {
+  public readonly status = 400;
+  public readonly code = 'VALIDATION_ERROR';
+  constructor(message: string) {
+    super(message);
+    this.name = 'RepositoryValidationError';
+  }
+}
+
 export class DomainConflictError extends Error {
   readonly code: string;
   readonly statusCode = 409;

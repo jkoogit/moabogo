@@ -1,13 +1,19 @@
+import crypto from 'node:crypto';
 import type { AuthProvider, User } from '../../src/contracts/index';
 import {
   assertOptimisticLock,
   buildCreateAudit,
   buildUpdateAudit,
+  DomainConflictError,
+  RepositoryValidationError,
   runWithRls,
+  setRlsUserContext,
+  UnauthorizedError,
   withTransaction,
   type AuditActor,
   type QueryExecutor,
 } from '../db/repository';
+import { hashOpaqueToken, hashPassword, verifyPassword } from '../auth/cryptoUtils';
 import type { Pool } from 'pg';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -15,9 +21,13 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 interface UserDbRow {
   user_id: string;
   email_text: string | null;
+  password_hash?: string | null;
   nickname_name: string;
   provider_code: string;
   provider_id: string | null;
+  role_code?: string | null;
+  status_code?: string | null;
+  two_factor_enabled_yn?: boolean | null;
   personal_ocr_key_masked: string | null;
   created_at: Date | string;
   version: number;
@@ -25,6 +35,8 @@ interface UserDbRow {
 
 export interface PersistedUser extends User {
   version: number;
+  role_code?: string;
+  two_factor_enabled?: boolean;
 }
 
 function mapUserRow(row: UserDbRow): PersistedUser {
@@ -38,6 +50,8 @@ function mapUserRow(row: UserDbRow): PersistedUser {
     created_at:
       row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
     version: row.version,
+    role_code: row.role_code ?? 'ROLE_MEMBER',
+    two_factor_enabled: Boolean(row.two_factor_enabled_yn),
   };
 }
 
@@ -58,6 +72,7 @@ export async function getUserById(
   const res = await runWithRls(executor, userId, (exec) =>
     exec.query<UserDbRow>(
       `SELECT user_id::text, email_text, nickname_name, provider_code, provider_id,
+              role_code, status_code, two_factor_enabled_yn,
               personal_ocr_key_masked, created_at, version
          FROM public.users
         WHERE user_id = $1 AND deleted_yn = FALSE`,
@@ -206,4 +221,349 @@ export async function updateUserOcrKey(
 
   assertOptimisticLock(res.rowCount, 'users', expectedVersion);
   return mapUserRow(res.rows[0]);
+}
+
+export interface TermAgreementInput {
+  termTypeCode: 'SERVICE' | 'PRIVACY' | 'MARKETING';
+  termVersionCode: string;
+  agreed: boolean;
+}
+
+export async function signupEmailUser(
+  pool: Pool,
+  input: {
+    email: string;
+    password: string;
+    nickname: string;
+    agreements: TermAgreementInput[];
+  },
+  actor?: AuditActor,
+): Promise<PersistedUser> {
+  const email = input.email.trim().toLowerCase();
+  const nickname = input.nickname.trim();
+  if (!email || !email.includes('@')) {
+    throw new RepositoryValidationError('유효한 이메일 주소를 입력해주세요.');
+  }
+  if (!input.password || input.password.length < 8) {
+    throw new RepositoryValidationError('비밀번호는 8자 이상이어야 합니다.');
+  }
+  if (!nickname) {
+    throw new RepositoryValidationError('사용자 닉네임을 입력해주세요.');
+  }
+  const hasService = input.agreements.some((a) => a.termTypeCode === 'SERVICE' && a.agreed);
+  const hasPrivacy = input.agreements.some((a) => a.termTypeCode === 'PRIVACY' && a.agreed);
+  if (!hasService || !hasPrivacy) {
+    throw new RepositoryValidationError('필수 이용약관(SERVICE, PRIVACY)에 동의해야 합니다.');
+  }
+
+  return withTransaction(pool, async (client) => {
+    await client.query(`SELECT set_config('app.auth_flow', 'social_login', true)`);
+    const existing = await client.query<{ user_id: string }>(
+      `SELECT user_id::text FROM public.users WHERE lower(email_text) = $1 AND deleted_yn = FALSE LIMIT 1`,
+      [email],
+    );
+    if (existing.rows[0]) {
+      throw new DomainConflictError('users', '이미 가입된 이메일 주소입니다.');
+    }
+
+    const audit = buildCreateAudit(actor ?? { by: 'AUTH_EMAIL_SIGNUP' });
+    const pwHash = hashPassword(input.password);
+    const inserted = await client.query<UserDbRow>(
+      `INSERT INTO public.users (
+         email_text, password_hash, nickname_name, provider_code,
+         email_verified_yn, last_login_at,
+         created_sys, created_by, updated_sys, updated_by
+       ) VALUES ($1, $2, $3, 'EMAIL', TRUE, CURRENT_TIMESTAMP, $4, $5, $6, $7)
+       RETURNING user_id::text, email_text, nickname_name, provider_code, provider_id,
+                 role_code, status_code, two_factor_enabled_yn,
+                 personal_ocr_key_masked, created_at, version`,
+      [email, pwHash, nickname, audit.created_sys, audit.created_by, audit.updated_sys, audit.updated_by],
+    );
+    const createdUser = mapUserRow(inserted.rows[0]);
+
+    // user_id 확정 즉시 RLS 컨텍스트로 전환해 약관 동의 및 초기 설정 생성
+    await setRlsUserContext(client, createdUser.user_id);
+
+    for (const ag of input.agreements) {
+      await client.query(
+        `INSERT INTO public.user_term_agreements (
+           owner_user_id, term_type_code, term_version_code, agreed_yn,
+           agreed_at, revoked_at,
+           created_sys, created_by, updated_sys, updated_by
+         ) VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, $5, $6, $7, $8, $9)`,
+        [
+          createdUser.user_id,
+          ag.termTypeCode,
+          ag.termVersionCode || 'v1.0',
+          ag.agreed,
+          ag.agreed ? null : new Date(),
+          audit.created_sys,
+          createdUser.user_id,
+          audit.updated_sys,
+          createdUser.user_id,
+        ],
+      );
+    }
+
+    await client.query(
+      `INSERT INTO public.user_settings (
+         owner_user_id, created_sys, created_by, updated_sys, updated_by
+       ) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (owner_user_id) DO NOTHING`,
+      [createdUser.user_id, audit.created_sys, createdUser.user_id, audit.updated_sys, createdUser.user_id],
+    );
+
+    return createdUser;
+  });
+}
+
+export async function loginEmailUser(
+  pool: Pool,
+  input: { email: string; password: string },
+  actor?: AuditActor,
+): Promise<{ user: PersistedUser; requires2fa: boolean }> {
+  const email = input.email.trim().toLowerCase();
+  if (!email || !input.password) {
+    throw new RepositoryValidationError('이메일과 비밀번호를 모두 입력해주세요.');
+  }
+
+  return withTransaction(pool, async (client) => {
+    await client.query(`SELECT set_config('app.auth_flow', 'social_login', true)`);
+    const found = await client.query<UserDbRow>(
+      `SELECT user_id::text, email_text, password_hash, nickname_name, provider_code, provider_id,
+              role_code, status_code, two_factor_enabled_yn,
+              personal_ocr_key_masked, created_at, version
+         FROM public.users
+        WHERE lower(email_text) = $1 AND deleted_yn = FALSE
+        LIMIT 1`,
+      [email],
+    );
+    const row = found.rows[0];
+    if (!row || !verifyPassword(input.password, row.password_hash)) {
+      throw new UnauthorizedError('이메일 또는 비밀번호가 올바르지 않습니다.');
+    }
+    if (row.status_code && row.status_code !== 'ACTIVE') {
+      throw new UnauthorizedError('비활성화된 계정입니다. 관리자에게 문의해주세요.');
+    }
+
+    const requires2fa = Boolean(row.two_factor_enabled_yn);
+    if (!requires2fa) {
+      const audit = buildUpdateAudit(actor ?? { by: row.user_id });
+      const updated = await client.query<UserDbRow>(
+        `UPDATE public.users
+            SET last_login_at = CURRENT_TIMESTAMP,
+                updated_sys = $1,
+                updated_by = $2,
+                version = version + 1
+          WHERE user_id = $3 AND deleted_yn = FALSE
+        RETURNING user_id::text, email_text, nickname_name, provider_code, provider_id,
+                  role_code, status_code, two_factor_enabled_yn,
+                  personal_ocr_key_masked, created_at, version`,
+        [audit.updated_sys, audit.updated_by, row.user_id],
+      );
+      return { user: mapUserRow(updated.rows[0]), requires2fa: false };
+    }
+
+    return { user: mapUserRow(row), requires2fa: true };
+  });
+}
+
+/**
+ * @concurrency OPTIMISTIC_LOCK (table: users)
+ */
+export async function updateUserProfile(
+  executor: QueryExecutor,
+  userId: string,
+  input: { nickname: string; avatarUrl?: string | null },
+  expectedVersion?: number,
+  actor?: AuditActor,
+): Promise<PersistedUser> {
+  if (!UUID_REGEX.test(userId)) {
+    throw new RepositoryValidationError('유효한 사용자 ID가 아닙니다.');
+  }
+  const nickname = input.nickname.trim();
+  if (!nickname || nickname.length > 120) {
+    throw new RepositoryValidationError('닉네임은 1~120자 이내로 입력해주세요.');
+  }
+  const audit = buildUpdateAudit(actor ?? { by: userId });
+  const params: unknown[] = [
+    nickname,
+    input.avatarUrl ?? null,
+    audit.updated_sys,
+    audit.updated_by,
+    userId,
+  ];
+  let versionClause = '';
+  if (expectedVersion !== undefined) {
+    params.push(expectedVersion);
+    versionClause = ` AND version = $${params.length}`;
+  }
+
+  const res = await runWithRls(executor, userId, (exec) =>
+    exec.query<UserDbRow>(
+      `UPDATE public.users
+          SET nickname_name = $1,
+              avatar_url = COALESCE($2, avatar_url),
+              updated_sys = $3,
+              updated_by = $4,
+              version = version + 1
+        WHERE user_id = $5 AND deleted_yn = FALSE${versionClause}
+      RETURNING user_id::text, email_text, nickname_name, provider_code, provider_id,
+                role_code, status_code, two_factor_enabled_yn,
+                personal_ocr_key_masked, created_at, version`,
+      params,
+    ),
+  );
+  assertOptimisticLock(res.rowCount, 'users', expectedVersion);
+  return mapUserRow(res.rows[0]);
+}
+
+export interface PersistedOfflineSession {
+  sessionId: string;
+  userId: string;
+  provider: AuthProvider;
+  maskedToken: string;
+  issuedAt: string;
+  expiresAt: string;
+  isActive: boolean;
+  rawToken?: string;
+}
+
+interface OfflineSessionRow {
+  session_id: string;
+  owner_user_id: string;
+  provider_code: string;
+  token_hash: string;
+  token_masked: string;
+  issued_at: Date | string;
+  expires_at: Date | string;
+  revoked_at: Date | string | null;
+  active_yn: boolean;
+}
+
+function mapOfflineSessionRow(row: OfflineSessionRow, rawToken?: string): PersistedOfflineSession {
+  return {
+    sessionId: row.session_id,
+    userId: row.owner_user_id,
+    provider: row.provider_code as AuthProvider,
+    maskedToken: row.token_masked,
+    issuedAt: row.issued_at instanceof Date ? row.issued_at.toISOString() : String(row.issued_at),
+    expiresAt: row.expires_at instanceof Date ? row.expires_at.toISOString() : String(row.expires_at),
+    isActive: row.active_yn && !row.revoked_at,
+    ...(rawToken ? { rawToken } : {}),
+  };
+}
+
+export async function issueOfflineSessionRecord(
+  executor: QueryExecutor,
+  userId: string,
+  provider: string,
+  deviceHash?: string | null,
+  actor?: AuditActor,
+): Promise<PersistedOfflineSession> {
+  const rawToken = `moa_idb_${crypto.randomBytes(24).toString('hex')}`;
+  const tokenHash = hashOpaqueToken(rawToken);
+  const maskedToken = `${rawToken.slice(0, 12)}****${rawToken.slice(-4)}`;
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  const audit = buildCreateAudit(actor ?? { by: userId });
+
+  const res = await runWithRls(executor, userId, (exec) =>
+    exec.query<OfflineSessionRow>(
+      `INSERT INTO public.offline_auth_sessions (
+         owner_user_id, provider_code, token_hash, token_masked, device_hash,
+         expires_at, active_yn, created_sys, created_by, updated_sys, updated_by
+       ) VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7, $8, $9, $10)
+       RETURNING session_id::text, owner_user_id::text, provider_code, token_hash,
+                 token_masked, issued_at, expires_at, revoked_at, active_yn`,
+      [
+        userId,
+        provider.toUpperCase(),
+        tokenHash,
+        maskedToken,
+        deviceHash ?? null,
+        expiresAt,
+        audit.created_sys,
+        audit.created_by,
+        audit.updated_sys,
+        audit.updated_by,
+      ],
+    ),
+  );
+  return mapOfflineSessionRow(res.rows[0], rawToken);
+}
+
+export async function listOfflineSessions(
+  executor: QueryExecutor,
+  userId: string,
+): Promise<PersistedOfflineSession[]> {
+  const res = await runWithRls(executor, userId, (exec) =>
+    exec.query<OfflineSessionRow>(
+      `SELECT session_id::text, owner_user_id::text, provider_code, token_hash,
+              token_masked, issued_at, expires_at, revoked_at, active_yn
+         FROM public.offline_auth_sessions
+        WHERE owner_user_id = $1 AND deleted_yn = FALSE
+        ORDER BY issued_at DESC
+        LIMIT 20`,
+      [userId],
+    ),
+  );
+  return res.rows.map((r) => mapOfflineSessionRow(r));
+}
+
+export async function verifyOfflineSessionToken(
+  executor: QueryExecutor,
+  userId: string,
+  sessionId: string,
+  rawToken: string,
+): Promise<{ valid: boolean; reason?: string; session?: PersistedOfflineSession }> {
+  if (!UUID_REGEX.test(userId) || !UUID_REGEX.test(sessionId) || !rawToken.trim()) {
+    return { valid: false, reason: 'INVALID_PARAMS' };
+  }
+  const tokenHash = hashOpaqueToken(rawToken.trim());
+  const res = await runWithRls(executor, userId, (exec) =>
+    exec.query<OfflineSessionRow>(
+      `SELECT session_id::text, owner_user_id::text, provider_code, token_hash,
+              token_masked, issued_at, expires_at, revoked_at, active_yn
+         FROM public.offline_auth_sessions
+        WHERE session_id = $1 AND owner_user_id = $2 AND deleted_yn = FALSE
+        LIMIT 1`,
+      [sessionId, userId],
+    ),
+  );
+  const row = res.rows[0];
+  if (!row) return { valid: false, reason: 'NOT_FOUND' };
+  if (!row.active_yn || row.revoked_at) return { valid: false, reason: 'REVOKED' };
+  if (new Date(row.expires_at).getTime() <= Date.now()) return { valid: false, reason: 'EXPIRED' };
+
+  const expected = Buffer.from(row.token_hash, 'utf8');
+  const actual = Buffer.from(tokenHash, 'utf8');
+  if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) {
+    return { valid: false, reason: 'TOKEN_MISMATCH' };
+  }
+  return { valid: true, session: mapOfflineSessionRow(row) };
+}
+
+export async function revokeOfflineSessionRecord(
+  executor: QueryExecutor,
+  userId: string,
+  sessionId: string,
+  actor?: AuditActor,
+): Promise<boolean> {
+  if (!UUID_REGEX.test(userId) || !UUID_REGEX.test(sessionId)) {
+    return false;
+  }
+  const audit = buildUpdateAudit(actor ?? { by: userId });
+  const res = await runWithRls(executor, userId, (exec) =>
+    exec.query(
+      `UPDATE public.offline_auth_sessions
+          SET active_yn = FALSE,
+              revoked_at = CURRENT_TIMESTAMP,
+              updated_sys = $1,
+              updated_by = $2,
+              version = version + 1
+        WHERE session_id = $3 AND owner_user_id = $4 AND deleted_yn = FALSE`,
+      [audit.updated_sys, audit.updated_by, sessionId, userId],
+    ),
+  );
+  return (res.rowCount ?? 0) > 0;
 }

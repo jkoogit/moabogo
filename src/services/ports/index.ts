@@ -190,6 +190,8 @@ export interface OcrTaskDto {
 export interface ISessionTokenProvider {
   /** 현재 활성 오프라인/로컬 세션 토큰 요약 반환 */
   getActiveSession(): Pick<OfflineAuthSession, 'sessionId' | 'userId' | 'isActive'> | null;
+  /** 실 DB JWT 액세스 토큰 반환 (존재 시 Bearer 우선 사용) */
+  getAccessToken?(): string | null;
 }
 
 /** [오프라인 큐 저장소 포트] IndexedDB/LocalStorage 기반 대기열 어댑터 계약 */
@@ -393,7 +395,98 @@ export interface IOfflineRepository {
 }
 
 /** [사용자 설정 Repository 포트] 차량·루틴·오프라인·공통 설정 및 계좌·대시보드 CRUD 추상 계약 (FND-03-02) */
-export type IPreferencesRepository = IPreferencesPort;
+export interface IPreferencesRepository extends IPreferencesPort {
+  fetchUserSettings(ctx?: RepositoryContext): Promise<{
+    settingId: string;
+    themeModeCode: string;
+    quickPriorityCode: string;
+    dashboardPresetCode: string;
+    dashboardLayoutJson: DashboardModuleConfig[];
+    notifyPreferencesJson: Record<string, unknown>;
+    favoriteStoresJson: unknown[];
+    version: number;
+  } | null>;
+  updateUserSettings(
+    patch: Partial<{
+      themeModeCode: string;
+      quickPriorityCode: string;
+      dashboardPresetCode: string;
+      dashboardLayoutJson: DashboardModuleConfig[];
+      notifyPreferencesJson: Record<string, unknown>;
+      favoriteStoresJson: unknown[];
+      version: number;
+    }>,
+    ctx?: RepositoryContext,
+  ): Promise<{
+    settingId: string;
+    themeModeCode: string;
+    quickPriorityCode: string;
+    dashboardPresetCode: string;
+    dashboardLayoutJson: DashboardModuleConfig[];
+    notifyPreferencesJson: Record<string, unknown>;
+    favoriteStoresJson: unknown[];
+    version: number;
+  }>;
+  fetchServicePreferences(
+    serviceCode?: string,
+    ctx?: RepositoryContext,
+  ): Promise<Array<{
+    preferenceId: string;
+    serviceCode: string;
+    preferenceJson: Record<string, unknown>;
+    version: number;
+  }>>;
+  saveServicePreference(
+    serviceCode: string,
+    preferenceJson: Record<string, unknown>,
+    version?: number,
+    ctx?: RepositoryContext,
+  ): Promise<{
+    preferenceId: string;
+    serviceCode: string;
+    preferenceJson: Record<string, unknown>;
+    version: number;
+  } | null>;
+  fetchUserAccounts(ctx?: RepositoryContext): Promise<Array<{
+    accountId: string;
+    bankCode: string;
+    bankName: string;
+    accountNoMasked: string;
+    accountHolderName: string;
+    aliasName?: string;
+    isDefault: boolean;
+    assignedPurposes: string[];
+    version: number;
+  }>>;
+  createUserAccount(
+    input: {
+      bankCode: string;
+      bankName: string;
+      accountNo: string;
+      accountHolderName: string;
+      aliasName?: string;
+      isDefault?: boolean;
+      assignedPurposes?: string[];
+    },
+    ctx?: RepositoryContext,
+  ): Promise<{
+    accountId: string;
+    bankCode: string;
+    bankName: string;
+    accountNoMasked: string;
+    accountHolderName: string;
+    aliasName?: string;
+    isDefault: boolean;
+    assignedPurposes: string[];
+    version: number;
+  }>;
+  setDefaultUserAccount(accountId: string, ctx?: RepositoryContext): Promise<void>;
+  revealUserAccount(
+    accountId: string,
+    ctx?: RepositoryContext,
+  ): Promise<{ accountId: string; accountNo: string; expiresInSec: number }>;
+  deleteUserAccount(accountId: string, ctx?: RepositoryContext): Promise<void>;
+}
 
 /** [게임/매장 프리셋 Repository 포트] 시스템 매장 풀 및 사다리·룰렛 프리셋 복제/조회 추상 계약 (FND-03-02) */
 export interface IGamePresetRepository {
