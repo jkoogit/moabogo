@@ -50,6 +50,7 @@
 | **`BKL-OPS-01`** | **P1** | 데이터/운영리허설 | 5차계획 운영DB(`moabogo_prd`) `V0002`~`V0003` 반영(`0087` 완료) 및 `pgBackRest` PITR 운영 리허설 (데이터 축적 후 검증) | **등록** | `0079` | 2026-12-05 | - | [261205_06_pgbackrest_ops.sh](/db/scripts/261205_06_pgbackrest_ops.sh) · [0078-01 세션회고](/docs/07.회고/0078-01_세션회고-5차계획_실DB_V0002_반영_및_운영배포_최종점검.md) |
 | **`BKL-OPS-02`** | **P0** | 인프라/보안설정 | 운영 환경 보안 변수(`AUTH_JWT_SECRET` 32B+, `ADMIN_USER_EMAILS`/`OPS_USER_EMAILS`, `CORS_ALLOWED_ORIGINS`) 및 리버스 프록시(`trust proxy`) 배포 설정 | **완료** | `0080` | 2026-12-06 | `0084` | [envPreflight.ts](/server/config/envPreflight.ts) · [.env.production.example](/.env.production.example) · [docker-compose.yml](/docker-compose.yml) |
 | **`BKL-OPS-03`** | **P1** | 백엔드/확장성 | 차기 백엔드 고도화: 인메모리 상태(Rate Limit·단축URL·게임방 SSE) 영속/분산 전환, 게임방 라우트 통합 및 구조화 관측성 구축 | **완료** | `0087` | 2026-12-07 | `0088` · `0089` | [0087-02 작업리뷰](/docs/08.리뷰/01.작업리뷰/세션0076-0100/0087-02_작업리뷰-차기백엔드_보완점_및_P0_안정화.md) · [V0004](/db/migrations/V0004__p06_short_urls_persistence.sql) · [accessLogger.ts](/server/middleware/accessLogger.ts) · [vite.config.ts](/vite.config.ts) |
+| **`BKL-SEC-01`** | **P0** | 보안/아키텍처 | AI 크롤러·스캐너 방어: 허니뷰 유인 격리(`Sinkhole`)·디코이 API·다중 식별 실서비스 차단 시스템 | **처리중** | `0091` | 2026-12-08 | `0091` ~ | [7차 우선작업계획(050007)](/docs/05.계획/261208_7차계획_보안시스템_허니뷰_디코이API_로드맵.md) · [decoyFixtures.ts](/server/decoy/decoyFixtures.ts) · [securityMiddleware.ts](/server/auth/securityMiddleware.ts) |
 
 ---
 
@@ -69,3 +70,4 @@
 | 2026-12-07 | `#253` | `[0087-02]` | MoaBogo Engineering Agent | 차기 백엔드 보완점 분석 기반 `BKL-OPS-03` 신규 백로그 등록 (인메모리 상태 영속·분산, 게임방 라우트 통합, 구조화 로깅) | Gemini 4 Hydrogen | Antigravity | [0087-02 작업리뷰](/docs/08.리뷰/01.작업리뷰/세션0076-0100/0087-02_작업리뷰-차기백엔드_보완점_및_P0_안정화.md) |
 | 2026-12-07 | `#257` | `[0088-02]` | MoaBogo Engineering Agent | `BKL-OPS-03` 1차(`6P-01` 게임방 라우트 통합·`asyncHandler` 일괄 적용·RLS 전수 점검) 완료 및 상태 `처리중` 현행화 | Gemini 4 Hydrogen | Antigravity | [gameRoomV1Routes.ts](/server/routes/gameRoomV1Routes.ts) |
 | 2026-12-08 | `#260` | `[0089-02]` | MoaBogo Engineering Agent | `BKL-OPS-03` 완결(`6P-02` 단축URL V0004 영속화·Rate Limit LRU/분리·JSON 구조화 액세스 로거·Vite `manualChunks` 청크 분리) 및 상태 `완료` 현행화 | Gemini 4 Hydrogen | Antigravity | [accessLogger.ts](/server/middleware/accessLogger.ts) |
+| 2026-12-08 | `#266` | `[0091-01]` | MoaBogo Engineering Agent | 7차계획(`050007`) 기반 `BKL-SEC-01` (허니뷰 유인 격리·디코이 API·다중 식별 실서비스 차단) 신규 등록 및 `처리중` 현행화 | Gemini 4 Hydrogen | Antigravity | [7차 우선작업계획(050007)](/docs/05.계획/261208_7차계획_보안시스템_허니뷰_디코이API_로드맵.md) |
