@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import express from 'express';
 import {
+  computeClientFingerprint,
   createDecoyHoneypotMiddleware,
   createDecoyQuarantineStore,
   DECOY_TRACE_COOKIE_NAME,
@@ -13,7 +14,10 @@ import {
   verifyDecoyTraceToken,
 } from '../../server/auth/securityMiddleware';
 import { signAuthToken } from '../../server/auth/tokenService';
-import { clearDecoyAuditLogs } from '../../server/decoy/decoyFixtures';
+import {
+  clearDecoyAuditLogs,
+  clearIssuedHoneyTokens,
+} from '../../server/decoy/decoyFixtures';
 import type { Pool } from 'pg';
 import {
   listActiveDecoyQuarantinesFromDb,
@@ -338,4 +342,104 @@ test('7P-02 decoyRepository: SECURITY DEFINER 영속화, RLS ADMIN 컨텍스트 
   assert.ok(queries.some((q) => q.sql.includes('fn_record_decoy_audit_log')));
   assert.ok(queries.some((q) => q.sql.includes('fn_upsert_decoy_quarantine')));
   assert.ok(queries.some((q) => q.sql.includes(`set_config('app.current_user_role'`)));
+});
+
+test('7P-03 Honey-Token 재사용 적발, Shadow Routing, JA3/JA4 핑거프린트 및 순차 탐색 탐지 검증', async () => {
+  clearDecoyAuditLogs();
+  clearIssuedHoneyTokens();
+  const store = createDecoyQuarantineStore();
+  let realApiHitCount = 0;
+
+  // 1) JA3/JA4 헤더가 핑거프린트에 반영되는지 검증
+  const fpA = computeClientFingerprint({
+    header: (name: string) => {
+      const map: Record<string, string> = {
+        'user-agent': 'Mozilla/5.0',
+        'x-ja3-fingerprint': 'ja3_hash_alpha',
+      };
+      return map[name.toLowerCase()];
+    },
+  } as unknown as express.Request);
+  const fpB = computeClientFingerprint({
+    header: (name: string) => {
+      const map: Record<string, string> = {
+        'user-agent': 'Mozilla/5.0',
+        'x-ja3-fingerprint': 'ja3_hash_beta',
+      };
+      return map[name.toLowerCase()];
+    },
+  } as unknown as express.Request);
+  assert.notEqual(fpA, fpB);
+
+  await withTestServer(
+    (app) => {
+      app.use(
+        createDecoyHoneypotMiddleware(
+          {
+            enabled: true,
+            ttlMs: 60_000,
+            rateLimitMax: 50,
+            cookieSecret: 'p03_test_secret_0123456789abcdef',
+            shadowReadRouting: true,
+            tarpitMs: 25,
+            probeThreshold: 4,
+          },
+          store,
+        ),
+      );
+      app.get('/api/v1/ledgers', (_req, res) => {
+        realApiHitCount += 1;
+        res.json({ real: true });
+      });
+      app.post('/api/v1/ledgers', (_req, res) => {
+        realApiHitCount += 1;
+        res.json({ real: true });
+      });
+      app.get('/api/v1/probe/*', (_req, res) => {
+        res.status(404).json({ error: 'not found' });
+      });
+    },
+    async (baseUrl) => {
+      // 2) 트랩 응답에서 워터마크 Honey-Token 추출
+      const trapRes = await fetch(`${baseUrl}/.env`);
+      assert.equal(trapRes.status, 200);
+      const envBody = await trapRes.text();
+      const tokenMatch = /SANDBOX_API_KEY=(mb_ht_[a-f0-9]+)/.exec(envBody);
+      assert.ok(tokenMatch);
+      const honeyToken = tokenMatch[1];
+
+      // 3) 격리된 유입이 Shadow Routing 활성 상태에서 GET /api/v1/ledgers 호출 시 실 핸들러 미도달 + 가명 응답 반환
+      const startedAt = Date.now();
+      const shadowRes = await fetch(`${baseUrl}/api/v1/ledgers`);
+      const elapsedMs = Date.now() - startedAt;
+      assert.equal(shadowRes.status, 200);
+      assert.ok(elapsedMs >= 15);
+      const shadowJson = (await shadowRes.json()) as { sandbox: boolean; items: unknown[] };
+      assert.equal(shadowJson.sandbox, true);
+      assert.ok(shadowJson.items.length > 0);
+      assert.equal(realApiHitCount, 0);
+
+      // 4) 격리된 유입의 POST /api/v1/ledgers는 Shadow Routing에서도 403 차단
+      const postBlocked = await fetch(`${baseUrl}/api/v1/ledgers`, { method: 'POST' });
+      assert.equal(postBlocked.status, 403);
+      assert.equal(realApiHitCount, 0);
+
+      // 5) 격리 해제 후에도 유출된 Honey-Token 재사용 시 즉시 403 적발
+      store.clear();
+      const reuseRes = await fetch(`${baseUrl}/api/v1/ledgers`, {
+        headers: { Authorization: `Bearer ${honeyToken}` },
+      });
+      assert.equal(reuseRes.status, 403);
+      assert.equal(realApiHitCount, 0);
+
+      // 6) 격리 해제 후 미인증 순차 탐색(probeThreshold=4) 적발 검증
+      store.clear();
+      for (let i = 1; i <= 3; i += 1) {
+        const r = await fetch(`${baseUrl}/api/v1/probe/item-${i}`);
+        assert.equal(r.status, 404);
+      }
+      const probeBlocked = await fetch(`${baseUrl}/api/v1/probe/item-4`);
+      assert.equal(probeBlocked.status, 403);
+    },
+  );
 });

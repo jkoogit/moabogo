@@ -3,6 +3,8 @@ import type { NextFunction, Request, Response } from 'express';
 import {
   appendDecoyAuditLog,
   createDecoyTrapPayload,
+  createShadowDecoyReadResponse,
+  isIssuedHoneyToken,
   type DecoyAuditLog,
 } from '../decoy/decoyFixtures';
 import { getDbPool } from '../db/pool';
@@ -248,6 +250,10 @@ export interface DecoyHoneypotOptions {
   rateLimitMax?: number;
   cookieSecret?: string;
   maxEntries?: number;
+  shadowReadRouting?: boolean;
+  tarpitMs?: number;
+  probeThreshold?: number;
+  probeWindowMs?: number;
 }
 
 const PROCESS_FALLBACK_COOKIE_SECRET = crypto.randomBytes(32).toString('hex');
@@ -283,13 +289,35 @@ export function normalizeSecurityPath(rawPath: string): string {
 }
 
 export function computeClientFingerprint(req: Request): string {
+  const ja3 = req.header('x-ja3-fingerprint') ?? req.header('cf-ja3-hash') ?? '';
+  const ja4 = req.header('x-ja4-fingerprint') ?? '';
   const raw = [
     req.header('user-agent') ?? '',
     req.header('accept') ?? '',
     req.header('accept-language') ?? '',
     req.header('accept-encoding') ?? '',
+    ja3,
+    ja4,
   ].join('|');
   return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 32);
+}
+
+export function extractHoneyTokenFromRequest(req: Request): string | null {
+  const auth = req.header('authorization')?.trim();
+  if (auth) {
+    const match = /^Bearer\s+(.+)$/i.exec(auth);
+    if (match && match[1].trim().startsWith('mb_ht_')) {
+      return match[1].trim();
+    }
+  }
+  const apiKey = req.header('x-api-key')?.trim();
+  if (apiKey && apiKey.startsWith('mb_ht_')) {
+    return apiKey;
+  }
+  if (typeof req.query?.api_key === 'string' && req.query.api_key.trim().startsWith('mb_ht_')) {
+    return req.query.api_key.trim();
+  }
+  return null;
 }
 
 export function parseCookieHeader(cookieHeader: string | undefined): Record<string, string> {
@@ -435,6 +463,53 @@ export function createDecoyHoneypotMiddleware(
   const rateLimitMax =
     options.rateLimitMax ?? resolvePositiveInt(process.env.DECOY_RATE_LIMIT_MAX, 30);
   const cookieSecret = resolveDecoyCookieSecret(options.cookieSecret);
+  const shadowReadRouting =
+    options.shadowReadRouting ?? process.env.ENABLE_DECOY_SHADOW_ROUTING === 'true';
+  const rawTarpitMs =
+    options.tarpitMs ?? Number(process.env.DECOY_TARPIT_MS?.trim() || '0');
+  const tarpitMs = Number.isFinite(rawTarpitMs) && rawTarpitMs > 0
+    ? Math.min(2_000, Math.floor(rawTarpitMs))
+    : 0;
+  const probeThreshold =
+    options.probeThreshold ?? resolvePositiveInt(process.env.DECOY_PROBE_THRESHOLD, 12);
+  const probeWindowMs = options.probeWindowMs ?? 10_000;
+  const probeTracker = new Map<string, { paths: Set<string>; resetAt: number }>();
+
+  const withTarpit = (fn: () => void) => {
+    if (tarpitMs <= 0) {
+      fn();
+      return;
+    }
+    setTimeout(fn, tarpitMs);
+  };
+
+  const trackBehavioralProbing = (
+    req: Request,
+    key: string,
+    normalizedPath: string,
+  ): boolean => {
+    // 인증 헤더가 있는 정상 사용자 또는 정적 리소스는 오탐 방지를 위해 제외
+    if (req.header('authorization') || !normalizedPath.startsWith('/api/v1/')) {
+      return false;
+    }
+    const now = Date.now();
+    const bucket = probeTracker.get(key);
+    if (!bucket || bucket.resetAt <= now) {
+      if (probeTracker.size >= 5_000) {
+        for (const [k, v] of probeTracker.entries()) {
+          if (v.resetAt <= now) probeTracker.delete(k);
+        }
+        if (probeTracker.size >= 5_000) {
+          const oldest = probeTracker.keys().next().value;
+          if (oldest !== undefined) probeTracker.delete(oldest);
+        }
+      }
+      probeTracker.set(key, { paths: new Set([normalizedPath]), resetAt: now + probeWindowMs });
+      return false;
+    }
+    bucket.paths.add(normalizedPath);
+    return bucket.paths.size >= probeThreshold;
+  };
 
   const decoyRateLimiter = createRateLimitMiddleware({
     windowMs: 60_000,
@@ -507,6 +582,36 @@ export function createDecoyHoneypotMiddleware(
       (typeof req.query?.route === 'string' && req.query.route.toLowerCase() === 'honeyview');
     const isDecoySnapshotPath = normalizedPath === '/api/v1/decoy/snapshot';
     const isBotSignature = AI_CRAWLER_AND_SCANNER_UA_RE.test(userAgent);
+    const presentedHoneyToken = extractHoneyTokenFromRequest(req);
+    const isHoneyTokenReused = isIssuedHoneyToken(presentedHoneyToken);
+
+    if (isHoneyTokenReused) {
+      const entry = upsertQuarantine({
+        clientIp,
+        fingerprint,
+        traceId: verifiedTraceId,
+        reason: 'HONEY_TOKEN_REUSE',
+        ttlMs,
+      });
+      setTraceCookie(res, entry.traceId);
+      recordAudit({
+        method: req.method,
+        path: req.originalUrl || req.path,
+        clientIp,
+        userAgent,
+        reason: 'HONEY_TOKEN_REUSE',
+        fingerprint,
+        traceId: entry.traceId,
+        quarantined: true,
+      });
+      withTarpit(() => {
+        res.status(403).json({
+          error: '유출/모조 보안 토큰 재사용이 감지되어 접근이 차단되었습니다.',
+          code: 'SECURITY_QUARANTINED',
+        });
+      });
+      return;
+    }
 
     if (isTrapPath || isHoneyviewPath || isDecoySnapshotPath) {
       const reason = isTrapPath
@@ -535,8 +640,10 @@ export function createDecoyHoneypotMiddleware(
             traceId: entry.traceId,
             quarantined: true,
           });
-          const payload = createDecoyTrapPayload(normalizedPath, logEntry.audit_id);
-          res.status(200).setHeader('Content-Type', payload.contentType).send(payload.body);
+          const payload = createDecoyTrapPayload(normalizedPath, logEntry.audit_id, entry.traceId);
+          withTarpit(() => {
+            res.status(200).setHeader('Content-Type', payload.contentType).send(payload.body);
+          });
           return;
         }
 
@@ -563,12 +670,18 @@ export function createDecoyHoneypotMiddleware(
       traceId: verifiedTraceId,
     });
 
-    if (isBotSignature && !matchedQuarantine) {
+    const isSequentialProbing =
+      !matchedQuarantine && trackBehavioralProbing(req, `${clientIp}:${fingerprint}`, normalizedPath);
+
+    if ((isBotSignature || isSequentialProbing) && !matchedQuarantine) {
+      const detectedReason = isBotSignature
+        ? 'BOT_SIGNATURE_DETECTED'
+        : 'BEHAVIORAL_PROBING_DETECTED';
       const entry = upsertQuarantine({
         clientIp,
         fingerprint,
         traceId: verifiedTraceId,
-        reason: 'BOT_SIGNATURE_DETECTED',
+        reason: detectedReason,
         ttlMs,
       });
       setTraceCookie(res, entry.traceId);
@@ -577,15 +690,17 @@ export function createDecoyHoneypotMiddleware(
         path: req.originalUrl || req.path,
         clientIp,
         userAgent,
-        reason: 'BOT_SIGNATURE_DETECTED',
+        reason: detectedReason,
         fingerprint,
         traceId: entry.traceId,
         quarantined: true,
       });
       if (normalizedPath.startsWith('/api/v1/')) {
-        res.status(403).json({
-          error: '비정상 자동화 접근이 감지되어 서비스 접근이 격리되었습니다.',
-          code: 'SECURITY_QUARANTINED',
+        withTarpit(() => {
+          res.status(403).json({
+            error: '비정상 자동화 접근이 감지되어 서비스 접근이 격리되었습니다.',
+            code: 'SECURITY_QUARANTINED',
+          });
         });
         return;
       }
@@ -595,6 +710,23 @@ export function createDecoyHoneypotMiddleware(
 
     if (matchedQuarantine && normalizedPath.startsWith('/api/v1/')) {
       decoyRateLimiter(req, res, () => {
+        if (shadowReadRouting && req.method === 'GET') {
+          const logEntry = recordAudit({
+            method: req.method,
+            path: req.originalUrl || req.path,
+            clientIp,
+            userAgent,
+            reason: 'SHADOW_ROUTING_DECOY_READ',
+            fingerprint,
+            traceId: matchedQuarantine.traceId,
+            quarantined: true,
+          });
+          withTarpit(() => {
+            res.status(200).json(createShadowDecoyReadResponse(normalizedPath, logEntry.audit_id));
+          });
+          return;
+        }
+
         recordAudit({
           method: req.method,
           path: req.originalUrl || req.path,
@@ -605,9 +737,11 @@ export function createDecoyHoneypotMiddleware(
           traceId: matchedQuarantine.traceId,
           quarantined: true,
         });
-        res.status(403).json({
-          error: '보안 정책에 의해 격리된 요청입니다.',
-          code: 'SECURITY_QUARANTINED',
+        withTarpit(() => {
+          res.status(403).json({
+            error: '보안 정책에 의해 격리된 요청입니다.',
+            code: 'SECURITY_QUARANTINED',
+          });
         });
       });
       return;

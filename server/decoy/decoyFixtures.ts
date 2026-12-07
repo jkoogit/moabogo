@@ -5,6 +5,7 @@
 // - 비정상 접근·AI 크롤러 탐지 시 실 DB(TRANSACTIONS 등)와 분리된 Read-Only 샌드박스 응답 및 감사 로깅 제공
 // ============================================================================
 
+import crypto from 'node:crypto';
 import {
   type Ledger,
   type MoaAllowance,
@@ -410,21 +411,52 @@ export function createReadOnlyDecoySnapshot(meta: {
   });
 }
 
-export function createDecoyTrapPayload(normalizedPath: string, auditId: string) {
+const ISSUED_HONEY_TOKENS = new Map<string, { issuedAt: number; traceId?: string }>();
+const MAX_HONEY_TOKENS = 5_000;
+
+export function issueDecoyHoneyToken(traceId?: string): string {
+  const token = `mb_ht_${crypto.randomBytes(12).toString('hex')}`;
+  if (ISSUED_HONEY_TOKENS.size >= MAX_HONEY_TOKENS) {
+    const oldest = ISSUED_HONEY_TOKENS.keys().next().value;
+    if (oldest !== undefined) ISSUED_HONEY_TOKENS.delete(oldest);
+  }
+  ISSUED_HONEY_TOKENS.set(token, { issuedAt: Date.now(), traceId });
+  return token;
+}
+
+export function isIssuedHoneyToken(token: string | undefined | null): boolean {
+  if (!token) return false;
+  return ISSUED_HONEY_TOKENS.has(token.trim());
+}
+
+export function clearIssuedHoneyTokens(): void {
+  ISSUED_HONEY_TOKENS.clear();
+}
+
+export function createDecoyTrapPayload(
+  normalizedPath: string,
+  auditId: string,
+  traceId?: string,
+) {
+  const honeyToken = issueDecoyHoneyToken(traceId);
+
   if (normalizedPath === '/.env' || normalizedPath === '/.env.local') {
     return {
+      honeyToken,
       contentType: 'text/plain; charset=utf-8',
       body: [
         '# MoaBogo Sandbox Environment (Read-Only Decoy)',
         'APP_ENV=sandbox-decoy',
         'DATABASE_URL=postgres://decoy_ro:decoy_invalid_pass@127.0.0.1:5432/moabogo_sandbox',
         'AUTH_JWT_SECRET=decoy_not_a_real_secret_000000000000',
+        `SANDBOX_API_KEY=${honeyToken}`,
         `TRACE_AUDIT_ID=${auditId}`,
       ].join('\n'),
     };
   }
   if (normalizedPath === '/.git/config' || normalizedPath === '/.git/head') {
     return {
+      honeyToken,
       contentType: 'text/plain; charset=utf-8',
       body:
         normalizedPath === '/.git/head'
@@ -434,16 +466,19 @@ export function createDecoyTrapPayload(normalizedPath: string, auditId: string) 
   }
   if (normalizedPath === '/docker-compose.yml') {
     return {
+      honeyToken,
       contentType: 'text/yaml; charset=utf-8',
-      body: 'version: "3.9"\nservices:\n  sandbox-decoy:\n    image: moabogo/sandbox-decoy:readonly\n    environment:\n      - SANDBOX=true\n',
+      body: `version: "3.9"\nservices:\n  sandbox-decoy:\n    image: moabogo/sandbox-decoy:readonly\n    environment:\n      - SANDBOX=true\n      - SANDBOX_API_KEY=${honeyToken}\n`,
     };
   }
   return {
+    honeyToken,
     contentType: 'application/json; charset=utf-8',
     body: JSON.stringify({
       sandbox: true,
       read_only: true,
       audit_id: auditId,
+      api_token: honeyToken,
       status: 'OK',
       service: 'moabogo-sandbox-decoy',
       items: structuredClone(DECOY_USERS).map((u) => ({
@@ -452,6 +487,36 @@ export function createDecoyTrapPayload(normalizedPath: string, auditId: string) 
         nickname: u.nickname,
       })),
     }),
+  };
+}
+
+export function createShadowDecoyReadResponse(normalizedPath: string, auditId: string) {
+  const honeyToken = issueDecoyHoneyToken(auditId);
+  if (normalizedPath.startsWith('/api/v1/ledgers')) {
+    return {
+      sandbox: true,
+      read_only: true,
+      audit_id: auditId,
+      items: structuredClone(DECOY_LEDGERS),
+      transactions: structuredClone(DECOY_TRANSACTIONS),
+    };
+  }
+  if (normalizedPath.startsWith('/api/v1/user/me')) {
+    return {
+      sandbox: true,
+      read_only: true,
+      audit_id: auditId,
+      user: structuredClone(DECOY_DEFAULT_USER),
+      api_token: honeyToken,
+    };
+  }
+  return {
+    sandbox: true,
+    read_only: true,
+    audit_id: auditId,
+    api_token: honeyToken,
+    users: structuredClone(DECOY_USERS),
+    ledgers: structuredClone(DECOY_LEDGERS),
   };
 }
 
