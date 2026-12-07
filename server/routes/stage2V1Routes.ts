@@ -23,7 +23,7 @@ import {
 } from '../repositories/syncRepository';
 import {
   createRequireDbMiddleware,
-  handleRouteError,
+  asyncHandler, handleRouteError,
   parsePositiveAmount,
   resolveRequestUserId,
 } from './routeHelpers';
@@ -44,7 +44,7 @@ export function registerStage2V1Routes(
   // -------------------------------------------------------------
   // 1. Offline-First Sync Queue
   // -------------------------------------------------------------
-  app.get('/api/v1/sync/queue', requireAuth, requireDb, async (req, res) => {
+  app.get('/api/v1/sync/queue', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const items = await listSyncQueue(pool, resolveRequestUserId(req, res));
@@ -55,9 +55,9 @@ export function registerStage2V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.post('/api/v1/sync/batch', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/sync/batch', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { conflict_policy = 'MANUAL_CONFIRM', items } = req.body ?? {};
     if (!Array.isArray(items)) {
@@ -75,9 +75,9 @@ export function registerStage2V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.post('/api/v1/sync/resolve', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/sync/resolve', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { id, idempotency_key, entity_id, action, summary_title } = req.body ?? {};
     if (!id || (action !== 'OVERWRITE' && action !== 'DISCARD')) {
@@ -98,12 +98,12 @@ export function registerStage2V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
   // -------------------------------------------------------------
   // 2. MoaDuty (모아당번)
   // -------------------------------------------------------------
-  app.get('/api/v1/duties', requireAuth, requireDb, async (req, res) => {
+  app.get('/api/v1/duties', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const userId = resolveRequestUserId(req, res);
@@ -114,9 +114,9 @@ export function registerStage2V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.post('/api/v1/duties', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/duties', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const {
       ledger_id,
@@ -150,9 +150,9 @@ export function registerStage2V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.post('/api/v1/duties/:id/proof', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/duties/:id/proof', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const id = String(req.params.id ?? '');
     const { proof_image_url, memo } = req.body ?? {};
@@ -172,9 +172,9 @@ export function registerStage2V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.post('/api/v1/duties/:id/approve', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/duties/:id/approve', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const id = String(req.params.id ?? '');
     try {
@@ -188,12 +188,12 @@ export function registerStage2V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
   // -------------------------------------------------------------
   // 3. MoaAllowance (모아용돈)
   // -------------------------------------------------------------
-  app.get('/api/v1/allowance', requireAuth, requireDb, async (req, res) => {
+  app.get('/api/v1/allowance', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const userId = resolveRequestUserId(req, res);
@@ -202,9 +202,9 @@ export function registerStage2V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.post('/api/v1/allowance/request', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/allowance/request', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { amount, reason, requester_name, requester_user_id } = req.body ?? {};
     const parsedAmount = parsePositiveAmount(amount);
@@ -229,9 +229,9 @@ export function registerStage2V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.post('/api/v1/allowance/:id/pay', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/allowance/:id/pay', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const id = String(req.params.id ?? '');
     const { payment_method = 'TOSS' } = req.body ?? {};
@@ -251,12 +251,12 @@ export function registerStage2V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
   // -------------------------------------------------------------
   // 4. MoaLoan (모아빌림)
   // -------------------------------------------------------------
-  app.get('/api/v1/loans', requireAuth, requireDb, async (req, res) => {
+  app.get('/api/v1/loans', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
       const userId = resolveRequestUserId(req, res);
@@ -265,9 +265,9 @@ export function registerStage2V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.post('/api/v1/loans', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/loans', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const { borrower_name, amount, due_date, note, ledger_id } = req.body ?? {};
     const parsedAmount = parsePositiveAmount(amount);
@@ -293,9 +293,9 @@ export function registerStage2V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.post('/api/v1/loans/:id/repay', requireAuth, requireDb, async (req, res) => {
+  app.post('/api/v1/loans/:id/repay', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     const id = String(req.params.id ?? '');
     const { amount, note = '상환금 입금' } = req.body ?? {};
@@ -320,5 +320,5 @@ export function registerStage2V1Routes(
     } catch (err) {
       handleRouteError(res, err);
     }
-  });
+  }));
 }
