@@ -318,4 +318,83 @@ describe('BKL-LAD-03 (게임공유 보안강화) & BKL-DUT-01 (단축 URL · QR)
       assert.equal(body.code, 'INTERNAL_SERVER_ERROR');
     });
   });
+
+  it('6P-02: PostgreSQL 영속 단축 URL 저장소(V0004) 생성·RLS 컨텍스트·fn_resolve_short_url 리다이렉트를 검증한다', async () => {
+    const persisted = new Map<
+      string,
+      {
+        short_code: string;
+        target_path: string;
+        created_by_user_id: string;
+        created_at: Date;
+        expires_at: Date;
+        hit_count: number;
+      }
+    >();
+    let rlsContextSet = false;
+
+    const handleQuery = async (sql: string, params: unknown[] = []) => {
+      if (sql.includes("set_config('app.current_user_id'")) {
+        rlsContextSet = true;
+        return { rows: [], rowCount: 0 };
+      }
+      if (sql.includes('INSERT INTO public.short_urls')) {
+        const [shortCode, targetPath, createdByUserId, ttlSeconds] = params as [
+          string,
+          string,
+          string,
+          number,
+        ];
+        const now = Date.now();
+        const row = {
+          short_code: shortCode,
+          target_path: targetPath,
+          created_by_user_id: createdByUserId,
+          created_at: new Date(now),
+          expires_at: new Date(now + ttlSeconds * 1000),
+          hit_count: 0,
+        };
+        persisted.set(shortCode, row);
+        return { rows: [row], rowCount: 1 };
+      }
+      if (sql.includes('FROM public.fn_resolve_short_url')) {
+        const shortCode = String(params[0] ?? '');
+        const row = persisted.get(shortCode);
+        if (!row || row.expires_at.getTime() <= Date.now()) {
+          return { rows: [], rowCount: 0 };
+        }
+        row.hit_count += 1;
+        return { rows: [row], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 0 };
+    };
+
+    const pgMockPool = {
+      query: handleQuery,
+      connect: async () => ({
+        query: handleQuery,
+        release: () => {},
+      }),
+    } as unknown as Pool;
+
+    await withServer(() => pgMockPool, async (baseUrl) => {
+      const createRes = await fetch(`${baseUrl}/api/v1/short-urls`, {
+        method: 'POST',
+        headers: AUTH_JSON_HEADERS,
+        body: JSON.stringify({ target_path: '/duty/join?code=PG01', ttl_seconds: 3600 }),
+      });
+      assert.equal(createRes.status, 201);
+      const created = (await createRes.json()) as { short_code: string; short_path: string };
+      assert.equal(rlsContextSet, true);
+      assert.equal(persisted.has(created.short_code), true);
+
+      const redirectRes = await fetch(`${baseUrl}${created.short_path}`, { redirect: 'manual' });
+      assert.equal(redirectRes.status, 302);
+      assert.equal(redirectRes.headers.get('location'), '/duty/join?code=PG01');
+      assert.equal(persisted.get(created.short_code)?.hit_count, 1);
+
+      const missRes = await fetch(`${baseUrl}/i/MISSING99`, { redirect: 'manual' });
+      assert.equal(missRes.status, 404);
+    });
+  });
 });

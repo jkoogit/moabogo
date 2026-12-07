@@ -10,6 +10,7 @@ import {
 } from '../repositories/calendarRepository';
 import {
   buildInviteQrSvgDataUrl,
+  createPgShortUrlStore,
   createShortUrlStore,
   ShortUrlValidationError,
 } from '../services/shortUrlService';
@@ -479,15 +480,19 @@ export function registerP05V1Routes(
   // -------------------------------------------------------------
   // 4. BKL-DUT-01: 모아당번 단축 URL(/i/:shortCode) 및 QR코드 연계
   // -------------------------------------------------------------
-  app.post('/api/v1/short-urls', requireAuth, (req, res) => {
+  app.post('/api/v1/short-urls', requireAuth, asyncHandler(async (req, res) => {
     const { target_path, ttl_seconds, label } = req.body ?? {};
     try {
       const userId = resolveRequestUserId(req, res) ?? 'unknown';
-      const record = shortUrlStore.create({
+      const pool = resolvePool();
+      const input = {
         targetPath: String(target_path ?? ''),
         createdByUserId: userId,
         ttlSeconds: typeof ttl_seconds === 'number' ? ttl_seconds : undefined,
-      });
+      };
+      const record = pool
+        ? await createPgShortUrlStore(pool).create(input)
+        : shortUrlStore.create(input);
       const shortPath = `/i/${record.shortCode}`;
       res.status(201).json({
         short_code: record.shortCode,
@@ -506,16 +511,20 @@ export function registerP05V1Routes(
       }
       handleRouteError(res, err);
     }
-  });
+  }));
 
-  app.get('/i/:shortCode', (req, res) => {
-    const record = shortUrlStore.resolve(String(req.params.shortCode ?? ''));
+  app.get('/i/:shortCode', asyncHandler(async (req, res) => {
+    const shortCode = String(req.params.shortCode ?? '');
+    const pool = resolvePool();
+    const record = pool
+      ? await createPgShortUrlStore(pool).resolve(shortCode)
+      : shortUrlStore.resolve(shortCode);
     if (!record) {
       res.status(404).json({ error: '유효하지 않거나 만료된 단축 URL입니다.' });
       return;
     }
     res.redirect(302, record.targetPath);
-  });
+  }));
 
   // -------------------------------------------------------------
   // 6. BKL-CAL-01: 모아캘린더 전역 일정 통합 조회 및 일정 등록

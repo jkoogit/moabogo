@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import type { Pool } from 'pg';
+import { withTransaction } from '../db/repository';
 
 export class ShortUrlValidationError extends Error {
   readonly statusCode = 400;
@@ -43,11 +45,23 @@ export interface ShortUrlStore {
   resolve(shortCode: string): ShortUrlRecord | null;
 }
 
+export interface AsyncShortUrlStore {
+  create(input: {
+    targetPath: string;
+    createdByUserId: string;
+    ttlSeconds?: number;
+  }): Promise<ShortUrlRecord>;
+  resolve(shortCode: string): Promise<ShortUrlRecord | null>;
+}
+
 /**
  * Open Redirect 방지를 위해 앱 내부 상대경로 화이트리스트만 허용합니다.
  */
 export function validateInternalRedirectTarget(rawTarget: string): string {
   const trimmed = rawTarget.trim();
+  if (trimmed.length > 512) {
+    throw new ShortUrlValidationError('단축 URL 대상 경로는 512자를 초과할 수 없습니다.', 'TARGET_PATH_TOO_LONG');
+  }
   if (!trimmed.startsWith('/')) {
     throw new ShortUrlValidationError('단축 URL 대상은 앱 내부 상대 경로(/)만 허용됩니다.', 'INVALID_REDIRECT_TARGET');
   }
@@ -151,6 +165,88 @@ export function createShortUrlStore(): ShortUrlStore {
       }
       record.hitCount += 1;
       return record;
+    },
+  };
+}
+
+function clampShortUrlTtl(rawTtl?: number): number {
+  const base = rawTtl ?? DEFAULT_SHORT_URL_TTL_SECONDS;
+  return Math.min(
+    MAX_SHORT_URL_TTL_SECONDS,
+    Math.max(60, Math.floor(Number.isFinite(base) ? base : DEFAULT_SHORT_URL_TTL_SECONDS)),
+  );
+}
+
+interface ShortUrlDbRow {
+  short_code: string;
+  target_path: string;
+  created_by_user_id: string;
+  created_at: Date | string;
+  expires_at: Date | string;
+  hit_count: number;
+}
+
+function mapShortUrlRow(row: ShortUrlDbRow): ShortUrlRecord {
+  return {
+    shortCode: row.short_code,
+    targetPath: row.target_path,
+    createdByUserId: row.created_by_user_id,
+    createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+    expiresAt: row.expires_at instanceof Date ? row.expires_at.toISOString() : String(row.expires_at),
+    hitCount: Number(row.hit_count ?? 0),
+  };
+}
+
+/**
+ * PostgreSQL 영속 단축 URL 저장소 (V0004 public.short_urls + fn_resolve_short_url).
+ */
+export function createPgShortUrlStore(pool: Pool): AsyncShortUrlStore {
+  return {
+    async create(input) {
+      const targetPath = validateInternalRedirectTarget(input.targetPath);
+      const ttlSeconds = clampShortUrlTtl(input.ttlSeconds);
+
+      return withTransaction(
+        pool,
+        async (client) => {
+          for (let attempt = 0; attempt < 5; attempt += 1) {
+            const shortCode = generateShortCode(7);
+            try {
+              const result = await client.query<ShortUrlDbRow>(
+                `INSERT INTO public.short_urls (short_code, target_path, created_by_user_id, expires_at)
+                 VALUES ($1, $2, $3, NOW() + ($4 * INTERVAL '1 second'))
+                 RETURNING short_code, target_path, created_by_user_id, created_at, expires_at, hit_count`,
+                [shortCode, targetPath, input.createdByUserId, ttlSeconds],
+              );
+              return mapShortUrlRow(result.rows[0]);
+            } catch (err: unknown) {
+              const pgCode = (err as { code?: string })?.code;
+              if (pgCode === '23505' && attempt < 4) {
+                continue;
+              }
+              throw err;
+            }
+          }
+          throw new ShortUrlValidationError('단축 코드 생성에 실패했습니다. 다시 시도해주세요.', 'SHORT_CODE_COLLISION');
+        },
+        input.createdByUserId,
+      );
+    },
+
+    async resolve(shortCode) {
+      const cleanCode = shortCode.trim();
+      if (!/^[0-9A-Za-z]{4,16}$/.test(cleanCode)) {
+        return null;
+      }
+      const result = await pool.query<ShortUrlDbRow>(
+        `SELECT short_code, target_path, created_by_user_id, created_at, expires_at, hit_count
+           FROM public.fn_resolve_short_url($1)`,
+        [cleanCode],
+      );
+      if (result.rows.length === 0) {
+        return null;
+      }
+      return mapShortUrlRow(result.rows[0]);
     },
   };
 }
