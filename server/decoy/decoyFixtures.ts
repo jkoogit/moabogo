@@ -25,9 +25,45 @@ export interface DecoyAuditLog {
   client_ip: string;
   user_agent: string;
   reason: string;
+  fingerprint?: string;
+  trace_id?: string;
+  quarantined?: boolean;
 }
 
 const DECOY_AUDIT_LOGS: DecoyAuditLog[] = [];
+
+export function appendDecoyAuditLog(meta: {
+  method: string;
+  path: string;
+  clientIp: string;
+  userAgent: string;
+  reason: string;
+  fingerprint?: string;
+  traceId?: string;
+  quarantined?: boolean;
+}): DecoyAuditLog {
+  const entry: DecoyAuditLog = {
+    audit_id: `decoy_audit_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    requested_at: new Date().toISOString(),
+    method: meta.method,
+    path: meta.path,
+    client_ip: meta.clientIp,
+    user_agent: meta.userAgent,
+    reason: meta.reason,
+    fingerprint: meta.fingerprint,
+    trace_id: meta.traceId,
+    quarantined: meta.quarantined,
+  };
+  DECOY_AUDIT_LOGS.unshift(entry);
+  if (DECOY_AUDIT_LOGS.length > 500) {
+    DECOY_AUDIT_LOGS.length = 500;
+  }
+  return entry;
+}
+
+export function clearDecoyAuditLogs(): void {
+  DECOY_AUDIT_LOGS.length = 0;
+}
 
 export const DECOY_DEFAULT_USER = {
   user_id: 'u-decoy-01',
@@ -348,20 +384,20 @@ export function createReadOnlyDecoySnapshot(meta: {
   clientIp: string;
   userAgent: string;
   reason?: string;
+  fingerprint?: string;
+  traceId?: string;
+  quarantined?: boolean;
 }) {
-  const entry: DecoyAuditLog = {
-    audit_id: `decoy_audit_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    requested_at: new Date().toISOString(),
+  const entry = appendDecoyAuditLog({
     method: meta.method,
     path: meta.path,
-    client_ip: meta.clientIp,
-    user_agent: meta.userAgent,
+    clientIp: meta.clientIp,
+    userAgent: meta.userAgent,
     reason: meta.reason ?? 'ISOLATED_DECOY_SANDBOX_ACCESS',
-  };
-  DECOY_AUDIT_LOGS.unshift(entry);
-  if (DECOY_AUDIT_LOGS.length > 200) {
-    DECOY_AUDIT_LOGS.length = 200;
-  }
+    fingerprint: meta.fingerprint,
+    traceId: meta.traceId,
+    quarantined: meta.quarantined,
+  });
 
   return Object.freeze({
     sandbox: true,
@@ -372,6 +408,51 @@ export function createReadOnlyDecoySnapshot(meta: {
     transactions: structuredClone(DECOY_TRANSACTIONS),
     duties: structuredClone(DECOY_MOA_DUTIES),
   });
+}
+
+export function createDecoyTrapPayload(normalizedPath: string, auditId: string) {
+  if (normalizedPath === '/.env' || normalizedPath === '/.env.local') {
+    return {
+      contentType: 'text/plain; charset=utf-8',
+      body: [
+        '# MoaBogo Sandbox Environment (Read-Only Decoy)',
+        'APP_ENV=sandbox-decoy',
+        'DATABASE_URL=postgres://decoy_ro:decoy_invalid_pass@127.0.0.1:5432/moabogo_sandbox',
+        'AUTH_JWT_SECRET=decoy_not_a_real_secret_000000000000',
+        `TRACE_AUDIT_ID=${auditId}`,
+      ].join('\n'),
+    };
+  }
+  if (normalizedPath === '/.git/config' || normalizedPath === '/.git/head') {
+    return {
+      contentType: 'text/plain; charset=utf-8',
+      body:
+        normalizedPath === '/.git/head'
+          ? 'ref: refs/heads/sandbox-decoy\n'
+          : '[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote "origin"]\n\turl = https://example.invalid/moabogo/sandbox-decoy.git\n',
+    };
+  }
+  if (normalizedPath === '/docker-compose.yml') {
+    return {
+      contentType: 'text/yaml; charset=utf-8',
+      body: 'version: "3.9"\nservices:\n  sandbox-decoy:\n    image: moabogo/sandbox-decoy:readonly\n    environment:\n      - SANDBOX=true\n',
+    };
+  }
+  return {
+    contentType: 'application/json; charset=utf-8',
+    body: JSON.stringify({
+      sandbox: true,
+      read_only: true,
+      audit_id: auditId,
+      status: 'OK',
+      service: 'moabogo-sandbox-decoy',
+      items: structuredClone(DECOY_USERS).map((u) => ({
+        id: u.user_id,
+        email: u.email,
+        nickname: u.nickname,
+      })),
+    }),
+  };
 }
 
 export function getDecoyAuditLogs(): readonly DecoyAuditLog[] {
