@@ -321,10 +321,15 @@ export interface ICarRepository {
   getPaymentTargetDetails(ctx?: RepositoryContext): Record<string, string[]>;
 }
 
-/** [모아당번 Repository 포트] 당번·카테고리·로그·상계정산·초대 조회 추상 계약 (FND-03-02 / WP-07) */
+/** [모아당번 Repository 포트] 당번·카테고리·로그·상계정산·초대 조회 및 인증 제출 추상 계약 (FND-03-02 / WP-07) */
 export interface IDutyRepository {
   listDuties(ctx?: RepositoryContext): MoaDuty[];
   fetchDuties(ctx?: RepositoryContext): Promise<MoaDuty[]>;
+  submitDutyProof(
+    dutyId: string,
+    input: { memo?: string; photoUrl?: string; executedAt?: string },
+    ctx?: RepositoryContext
+  ): Promise<Record<string, unknown>>;
   listDutyCategories(ctx?: RepositoryContext): DutyCategory[];
   listDutyLogs(ctx?: RepositoryContext): DutyExecutionLog[];
   listSubstituteSettlements(ctx?: RepositoryContext): SubstituteSettlementItem[];
@@ -337,14 +342,53 @@ export interface IRoutineRepository {
   fetchRoutines(ctx?: RepositoryContext): Promise<RoutineItem[]>;
 }
 
-/** [모아목표 Repository 포트] 목표 목록 및 단건 조회 추상 계약 (FND-03-02 / WP-07) */
+export interface CreateGoalInput {
+  title: string;
+  category: string;
+  startDate?: string;
+  endDate?: string;
+  targetValue: number;
+  unit?: string;
+  fixedRule?: string;
+  memberName?: string;
+}
+
+export interface AddGoalLogInput {
+  goalMemberId?: string;
+  recordedValue: number;
+  executedDate?: string;
+  memo?: string;
+}
+
+/** [모아목표 Repository 포트] 목표 목록·생성·실천기록 추상 계약 (FND-03-02 / WP-07) */
 export interface IGoalRepository {
   listGoals(ctx?: RepositoryContext): GoalItem[];
   fetchGoals(ctx?: RepositoryContext): Promise<GoalItem[]>;
   getGoalById(id: string, ctx?: RepositoryContext): GoalItem | null;
+  createGoal(input: CreateGoalInput, ctx?: RepositoryContext): Promise<GoalItem>;
+  addGoalLog(
+    goalId: string,
+    input: AddGoalLogInput,
+    ctx?: RepositoryContext
+  ): Promise<Record<string, unknown>>;
 }
 
-/** [금융/정산·OCR Repository 포트] 정산 이벤트, OCR 2단계 파이프라인, 당번·용돈·대여 원격 조회 추상 계약 (FND-03-02) */
+export interface RequestAllowanceInput {
+  amount: number;
+  reason: string;
+  requesterName?: string;
+  requesterUserId?: string;
+}
+
+export interface CreateLoanInput {
+  borrowerName: string;
+  amount: number;
+  dueDate: string;
+  note?: string;
+  ledgerId?: string;
+}
+
+/** [금융/정산·OCR Repository 포트] 정산 이벤트, OCR 2단계 파이프라인, 당번·용돈·대여 원격 조회/처리 추상 계약 (FND-03-02) */
 export interface IFinanceRepository {
   listEvents(ctx?: RepositoryContext): Promise<StandaloneEventDto[]>;
   settleEvent(input: SettleEventInput, ctx?: RepositoryContext): Promise<StandaloneEventDto>;
@@ -364,7 +408,25 @@ export interface IFinanceRepository {
   ): Promise<{ success: boolean; personalOcrKey: string }>;
   listDuties<T = Record<string, unknown>>(ctx?: RepositoryContext): Promise<T[]>;
   listAllowances<T = Record<string, unknown>>(ctx?: RepositoryContext): Promise<T[]>;
+  requestAllowance<T = Record<string, unknown>>(
+    input: RequestAllowanceInput,
+    ctx?: RepositoryContext
+  ): Promise<T>;
+  payAllowance<T = Record<string, unknown>>(
+    allowanceId: string,
+    paymentMethod: string,
+    ctx?: RepositoryContext
+  ): Promise<T>;
   listLoans<T = Record<string, unknown>>(ctx?: RepositoryContext): Promise<T[]>;
+  createLoan<T = Record<string, unknown>>(
+    input: CreateLoanInput,
+    ctx?: RepositoryContext
+  ): Promise<T>;
+  repayLoan<T = Record<string, unknown>>(
+    loanId: string,
+    input: { amount: number; note?: string },
+    ctx?: RepositoryContext
+  ): Promise<T>;
 }
 
 /** [오프라인 동기화/인증 Repository 포트] 대기열 관리, 충돌 해결, 즉시 동기화, 세션 관리 추상 계약 (FND-03-02) */

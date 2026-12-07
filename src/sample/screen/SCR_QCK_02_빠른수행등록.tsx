@@ -109,6 +109,12 @@ export const SCR_QCK_02_빠른수행등록: React.FC<SCR_QCK_02_Props> = ({
         <QuickOfflineBanner message="오프라인 모드입니다. 인증 사진과 수행 기록은 IndexedDB 큐에 안전 임시 저장됩니다." />
       )}
 
+      {q.submitError && (
+        <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-700 dark:text-rose-300 font-medium">
+          {q.submitError}
+        </div>
+      )}
+
       {q.submitSuccess && (
         <QuickSuccessBanner
           title={

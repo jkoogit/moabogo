@@ -6,11 +6,13 @@
 import type { StandaloneEvent } from '../../contracts';
 import { apiClient } from '../apiClient';
 import type {
+  CreateLoanInput,
   IFinanceRepository,
   OcrResultDto,
   OcrTaskDto,
   OcrUploadInput,
   OcrUploadResponseDto,
+  RequestAllowanceInput,
   SettleEventInput,
   SettleEventParticipantInput,
   StandaloneEventDto,
@@ -117,7 +119,83 @@ export const financeRepository: IFinanceRepository = {
     return apiClient.get<T[]>('/api/v1/allowance', { signal: ctx?.signal });
   },
 
+  async requestAllowance<T = Record<string, unknown>>(
+    input: RequestAllowanceInput,
+    ctx?: RepositoryContext
+  ): Promise<T> {
+    return apiClient.post<T>(
+      '/api/v1/allowance/request',
+      {
+        amount: input.amount,
+        reason: input.reason,
+        requester_name: input.requesterName,
+        requester_user_id: input.requesterUserId,
+      },
+      {
+        signal: ctx?.signal,
+        idempotencyKey: ctx?.idempotencyKey,
+        transformRequest: false,
+      }
+    );
+  },
+
+  async payAllowance<T = Record<string, unknown>>(
+    allowanceId: string,
+    paymentMethod: string,
+    ctx?: RepositoryContext
+  ): Promise<T> {
+    return apiClient.post<T>(
+      `/api/v1/allowance/${encodeURIComponent(allowanceId)}/pay`,
+      { payment_method: paymentMethod },
+      {
+        signal: ctx?.signal,
+        idempotencyKey: ctx?.idempotencyKey,
+        transformRequest: false,
+      }
+    );
+  },
+
   async listLoans<T = Record<string, unknown>>(ctx?: RepositoryContext): Promise<T[]> {
     return apiClient.get<T[]>('/api/v1/loans', { signal: ctx?.signal });
+  },
+
+  async createLoan<T = Record<string, unknown>>(
+    input: CreateLoanInput,
+    ctx?: RepositoryContext
+  ): Promise<T> {
+    return apiClient.post<T>(
+      '/api/v1/loans',
+      {
+        borrower_name: input.borrowerName,
+        amount: input.amount,
+        due_date: input.dueDate,
+        note: input.note,
+        ledger_id: input.ledgerId,
+      },
+      {
+        signal: ctx?.signal,
+        idempotencyKey: ctx?.idempotencyKey,
+        transformRequest: false,
+      }
+    );
+  },
+
+  async repayLoan<T = Record<string, unknown>>(
+    loanId: string,
+    input: { amount: number; note?: string },
+    ctx?: RepositoryContext
+  ): Promise<T> {
+    return apiClient.post<T>(
+      `/api/v1/loans/${encodeURIComponent(loanId)}/repay`,
+      {
+        amount: input.amount,
+        note: input.note,
+      },
+      {
+        signal: ctx?.signal,
+        idempotencyKey: ctx?.idempotencyKey,
+        transformRequest: false,
+      }
+    );
   },
 };

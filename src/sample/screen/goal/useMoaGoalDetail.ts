@@ -105,7 +105,7 @@ export function useMoaGoalDetail(goalId: string = 'goal-1') {
     }
   };
 
-  const handleRegisterExecution = (e?: React.FormEvent) => {
+  const handleRegisterExecution = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!currentGoal) return;
     if (!recordValue.trim()) {
@@ -114,6 +114,28 @@ export function useMoaGoalDetail(goalId: string = 'goal-1') {
     }
 
     const valNum = parseInt(recordValue.replace(/,/g, ''), 10) || 0;
+    if (valNum <= 0) {
+      showToast('⚠️ 0보다 큰 실천 수치를 입력해주세요.');
+      return;
+    }
+
+    if (dataSourceMode !== 'LOCAL_ONLY') {
+      try {
+        await goalRepo.addGoalLog(
+          currentGoal.id,
+          {
+            recordedValue: valNum,
+            executedDate: new Date().toISOString().split('T')[0],
+            memo: recordMemo.trim() || '오늘의 목표를 성실히 실천했습니다.',
+          },
+          { mode: dataSourceMode, idempotencyKey: buildIdempotencyKey('goal_log', [currentGoal.id, valNum]) }
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '실천 기록 저장 중 오류가 발생했습니다.';
+        showToast(`⚠️ ${msg}`);
+        return;
+      }
+    }
     const newRecord: ExecutionRecord = {
       id: `rec-${Date.now()}`,
       goalId: currentGoal.id,

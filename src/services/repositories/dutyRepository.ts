@@ -54,6 +54,29 @@ export const dutyRepository: IDutyRepository = {
     }
   },
 
+  async submitDutyProof(
+    dutyId: string,
+    input: { memo?: string; photoUrl?: string; executedAt?: string },
+    ctx?: RepositoryContext
+  ): Promise<Record<string, unknown>> {
+    if (ctx?.mode === 'LOCAL_ONLY') {
+      return { success: true, dutyId, memo: input.memo ?? '' };
+    }
+    return apiClient.post<Record<string, unknown>>(
+      `/api/v1/duties/${encodeURIComponent(dutyId)}/proof`,
+      {
+        memo: input.memo,
+        photo_url: input.photoUrl,
+        executed_at: input.executedAt,
+      },
+      {
+        signal: ctx?.signal,
+        idempotencyKey: ctx?.idempotencyKey,
+        transformRequest: false,
+      }
+    );
+  },
+
   listDutyCategories(ctx?: RepositoryContext): DutyCategory[] {
     if (!canUseLocalDutyPort(ctx)) return [];
     return activeDutyPort!.listDutyCategories();

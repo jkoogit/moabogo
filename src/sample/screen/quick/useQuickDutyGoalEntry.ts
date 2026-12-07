@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { useRepositories } from '../../../app/RepositoryContext';
+import { ApiError } from '../../../services/apiClient';
 import {
   createIdempotencyKey,
   DutyEvaluationStatus,
@@ -18,13 +19,16 @@ export interface DutyGoalSubmitResult {
   queuedOffline: boolean;
 }
 
-/** SCR_QCK_02 비즈니스 상태 · 직교 3상태머신 · 목표 증감휠 · 1초 사진인증 훅 */
+/** SCR_QCK_02 비즈니스 상태 · 직교 3상태머신 · 목표 증감휠 · 실 DB/오프라인 큐 연동 훅 */
 export function useQuickDutyGoalEntry(
   initialTaskType: 'DUTY' | 'GOAL',
   isOffline: boolean,
   onSuccess?: () => void
 ) {
-  const { repositories: { offline } } = useRepositories();
+  const {
+    dataSourceMode,
+    repositories: { duty, goal, offline },
+  } = useRepositories();
   const photoInputRef = useRef<HTMLInputElement>(null);
 
   const [taskType, setTaskType] = useState<'DUTY' | 'GOAL'>(initialTaskType);
@@ -51,6 +55,7 @@ export function useQuickDutyGoalEntry(
   );
   const [isInstantSubmitting, setIsInstantSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState<DutyGoalSubmitResult | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const handleTaskTypeChange = (nextType: 'DUTY' | 'GOAL') => {
     setTaskType(nextType);
@@ -82,7 +87,8 @@ export function useQuickDutyGoalEntry(
     }
   };
 
-  const commitSubmission = (isInstantOneSec = false) => {
+  const commitSubmission = async (isInstantOneSec = false) => {
+    setSubmitError(null);
     const idempotencyKey = createIdempotencyKey('qck_act');
     const networkOffline =
       isOffline || (typeof navigator !== 'undefined' && navigator.onLine === false);
@@ -96,7 +102,7 @@ export function useQuickDutyGoalEntry(
           : `${isInstantOneSec ? '⚡ 1초 사진 인증 완료 · ' : ''}${PROGRESS_STATUS_META[progressStatus].label} / ${EVALUATION_STATUS_META[evaluationStatus].shortLabel}`
         : `[${activeGoal.label}] +${goalIncrementValue.toLocaleString()}${activeGoal.unit} 달성이 기록되었습니다.`;
 
-    if (networkOffline) {
+    const enqueueToOffline = () => {
       offline.enqueueItem({
         idempotencyKey,
         type: taskType === 'DUTY' ? 'DUTY_RECORD' : 'GOAL_RECORD',
@@ -107,12 +113,48 @@ export function useQuickDutyGoalEntry(
         category: taskType === 'DUTY' ? '모아당번' : '모아목표',
         memo: summaryMessage,
       });
+    };
+
+    let queuedOffline = networkOffline;
+    if (networkOffline) {
+      enqueueToOffline();
+    } else if (dataSourceMode !== 'LOCAL_ONLY') {
+      try {
+        if (taskType === 'DUTY') {
+          await duty.submitDutyProof(
+            selectedDutyId,
+            {
+              memo: memo || summaryMessage,
+              photoUrl: attachedPhoto || undefined,
+              executedAt: execTime,
+            },
+            { mode: dataSourceMode, idempotencyKey }
+          );
+        } else {
+          await goal.addGoalLog(
+            selectedGoalId,
+            {
+              recordedValue: goalIncrementValue,
+              executedDate: execTime.slice(0, 10),
+              memo: memo || summaryMessage,
+            },
+            { mode: dataSourceMode, idempotencyKey }
+          );
+        }
+      } catch (err) {
+        if (err instanceof ApiError && !err.isNetworkError && err.status !== 503) {
+          setSubmitError(err.message);
+          return;
+        }
+        enqueueToOffline();
+        queuedOffline = true;
+      }
     }
 
     setSubmitSuccess({
       message: summaryMessage,
       idempotencyKey,
-      queuedOffline: networkOffline,
+      queuedOffline,
     });
     if (onSuccess) onSuccess();
   };
@@ -186,6 +228,8 @@ export function useQuickDutyGoalEntry(
     isInstantSubmitting,
     submitSuccess,
     setSubmitSuccess,
+    submitError,
+    setSubmitError,
     projectedAccum,
     projectedRate,
     dailyAchieved,

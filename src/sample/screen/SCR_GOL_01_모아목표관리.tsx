@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ElmTyp01,
   ElmStt01,
@@ -44,6 +44,27 @@ export const SCR_GOL_01_모아목표관리: React.FC<{
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
+  useEffect(() => {
+    let active = true;
+    setGoals(goal.listGoals({ mode: dataSourceMode }));
+    goal
+      .fetchGoals({ mode: dataSourceMode })
+      .then((remoteGoals) => {
+        if (!active) return;
+        if (dataSourceMode === 'API_ONLY' || (remoteGoals && remoteGoals.length > 0)) {
+          setGoals(remoteGoals);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        const msg = err instanceof Error ? err.message : '목표 목록을 불러오지 못했습니다.';
+        showToast(`⚠️ ${msg}`);
+      });
+    return () => {
+      active = false;
+    };
+  }, [dataSourceMode, goal]);
+
   const [newTitle, setNewTitle] = useState('');
   const [newCategoryVal, setNewCategoryVal] = useState('HABIT');
   const [newFixedRule, setNewFixedRule] = useState('');
@@ -76,7 +97,7 @@ export const SCR_GOL_01_모아목표관리: React.FC<{
     return true;
   });
 
-  const handleCreateGoalSubmit = (e?: React.FormEvent) => {
+  const handleCreateGoalSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!newTitle.trim()) {
       showToast('⚠️ 목표 제목을 입력해주세요.');
@@ -87,39 +108,85 @@ export const SCR_GOL_01_모아목표관리: React.FC<{
     const targetNum = parseInt(newTargetVal, 10) || plugin.defaultTargetValue;
     const unitText = newUnit.trim() || plugin.defaultUnit;
 
-    const created: GoalItem = {
-      id: `goal-${Date.now()}`,
-      title: newTitle.trim(),
-      category: newCategoryVal as GoalCategory,
-      categoryLabel: plugin.label,
-      period: `2026.11.01 ~ 2026.11.${newPeriod}`,
-      dDay: `D-${newPeriod}`,
-      nextSchedule: '신규 목표 개설 완료',
-      myRole: 'MANAGER',
-      status: 'IN_PROGRESS',
-      progressRate: 0,
-      targetValue: targetNum,
-      currentTotal: 0,
-      unit: unitText,
-      fixedRule: newFixedRule.trim() || '목표 기본 규칙 및 일일 최소 인증 기준',
-      inputRule: newInputRule.trim() || '실천 수치 입력 및 증빙 캡처 사진 첨부',
-      companions: [
-        {
-          id: 'c-me',
-          name: '구본영(나)',
-          progress: `0 ${unitText} 달성`,
-          status: 'IN_PROGRESS',
-          currentValue: 0,
-          targetValue: targetNum,
-          achievementRate: 0,
-        },
-      ],
-      viewers: [],
-      cheerCount: 0,
-      userCheered: false,
-      comments: [],
-      records: [],
-    };
+    let created: GoalItem | null = null;
+    if (dataSourceMode !== 'LOCAL_ONLY') {
+      try {
+        const remote = await goal.createGoal(
+          {
+            title: newTitle.trim(),
+            category: newCategoryVal,
+            targetValue: targetNum,
+            unit: unitText,
+            fixedRule: newFixedRule.trim() || undefined,
+          },
+          { mode: dataSourceMode }
+        );
+        created = {
+          ...remote,
+          id: remote.id || (remote as unknown as { goalId?: string }).goalId || `goal-${Date.now()}`,
+          title: remote.title || newTitle.trim(),
+          category: (remote.category || newCategoryVal) as GoalCategory,
+          categoryLabel: remote.categoryLabel || plugin.label,
+          period: remote.period || `2026.11.01 ~ 2026.11.${newPeriod}`,
+          dDay: remote.dDay || `D-${newPeriod}`,
+          nextSchedule: remote.nextSchedule || '신규 목표 개설 완료',
+          myRole: remote.myRole || 'MANAGER',
+          status: remote.status || 'IN_PROGRESS',
+          progressRate: remote.progressRate ?? 0,
+          targetValue: remote.targetValue ?? targetNum,
+          currentTotal: remote.currentTotal ?? 0,
+          unit: remote.unit || unitText,
+          fixedRule: remote.fixedRule || newFixedRule.trim() || '목표 기본 규칙 및 일일 최소 인증 기준',
+          inputRule: remote.inputRule || newInputRule.trim() || '실천 수치 입력 및 증빙 캡처 사진 첨부',
+          companions: remote.companions || [],
+          viewers: remote.viewers || [],
+          cheerCount: remote.cheerCount ?? 0,
+          userCheered: remote.userCheered ?? false,
+          comments: remote.comments || [],
+          records: remote.records || [],
+        };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '목표 생성 중 오류가 발생했습니다.';
+        showToast(`⚠️ ${msg}`);
+        return;
+      }
+    }
+
+    if (!created) {
+      created = {
+        id: `goal-${Date.now()}`,
+        title: newTitle.trim(),
+        category: newCategoryVal as GoalCategory,
+        categoryLabel: plugin.label,
+        period: `2026.11.01 ~ 2026.11.${newPeriod}`,
+        dDay: `D-${newPeriod}`,
+        nextSchedule: '신규 목표 개설 완료',
+        myRole: 'MANAGER',
+        status: 'IN_PROGRESS',
+        progressRate: 0,
+        targetValue: targetNum,
+        currentTotal: 0,
+        unit: unitText,
+        fixedRule: newFixedRule.trim() || '목표 기본 규칙 및 일일 최소 인증 기준',
+        inputRule: newInputRule.trim() || '실천 수치 입력 및 증빙 캡처 사진 첨부',
+        companions: [
+          {
+            id: 'c-me',
+            name: '구본영(나)',
+            progress: `0 ${unitText} 달성`,
+            status: 'IN_PROGRESS',
+            currentValue: 0,
+            targetValue: targetNum,
+            achievementRate: 0,
+          },
+        ],
+        viewers: [],
+        cheerCount: 0,
+        userCheered: false,
+        comments: [],
+        records: [],
+      };
+    }
 
     setGoals([created, ...goals]);
     setIsAddModalOpen(false);

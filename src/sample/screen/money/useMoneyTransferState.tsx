@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
+import { useRepositories } from '../../../app/RepositoryContext';
 import {
   ElmTyp01,
   ElmInp01,
@@ -47,6 +48,11 @@ import {
 } from '../SCR_MON_01_모아머니이동관리';
 
 export function useMoneyTransferState() {
+  const {
+    dataSourceMode,
+    repositories: { finance },
+  } = useRepositories();
+
   // 1. 탭 및 가계부·구성원·상태 필터
   const [viewMode, setViewMode] = useState<'OVERVIEW' | 'URGENT_REQUEST' | 'LOAN_REQUEST'>('OVERVIEW');
   const [selectedLedgerId, setSelectedLedgerId] = useState<string>('ALL');
@@ -189,6 +195,73 @@ export function useMoneyTransferState() {
   }, [selectedLedgerId]);
 
   // 가계부 변경 시 구성원 필터 초기화
+  // 6.1 실 DB API 동기화 (API_ONLY / API_WITH_LOCAL_FALLBACK)
+  useEffect(() => {
+    if (dataSourceMode === 'LOCAL_ONLY') return;
+    let active = true;
+    Promise.all([
+      finance.listAllowances<Record<string, unknown>>({ mode: dataSourceMode }),
+      finance.listLoans<Record<string, unknown>>({ mode: dataSourceMode }),
+    ])
+      .then(([allowances, loans]) => {
+        if (!active) return;
+        if (dataSourceMode === 'API_ONLY' || allowances.length > 0) {
+          setDemandedList(
+            allowances.map((a, idx) => ({
+              id: String(a.allowanceId ?? a.allowance_id ?? a.id ?? `a-${idx}`),
+              requester: String(a.requesterName ?? a.requester_name ?? '구성원'),
+              amount: Number(a.amount ?? 0),
+              reason: String(a.reason ?? ''),
+              deductAllowance: true,
+              status:
+                String(a.statusCode ?? a.status_code ?? 'PENDING') === 'PAID'
+                  ? 'PAID'
+                  : 'APPROVED',
+              date: String(a.createdAt ?? a.created_at ?? '').slice(0, 10) || '2026-12-08',
+              category: '용돈/요구머니',
+              ledgerId: (a.ledgerId ?? a.ledger_id) as string | undefined,
+            }))
+          );
+        }
+        if (dataSourceMode === 'API_ONLY' || loans.length > 0) {
+          setLoanList(
+            loans.map((l, idx) => {
+              const total = Number(l.principalAmount ?? l.principal_amount ?? l.amount ?? 0);
+              const remaining = Number(l.remainingAmount ?? l.remaining_amount ?? total);
+              const repaid = Math.max(0, total - remaining);
+              const rawStatus = String(l.statusCode ?? l.status_code ?? 'ACTIVE');
+              return {
+                id: String(l.loanId ?? l.loan_id ?? l.id ?? `l-${idx}`),
+                ledgerId: String(l.ledgerId ?? l.ledger_id ?? 'led-family'),
+                ledgerName: String(l.ledgerName ?? '우리집 생활비 가계부'),
+                debtor: String(l.borrowerName ?? l.borrower_name ?? '차용인'),
+                amount: total,
+                repaid,
+                remaining,
+                dueDate: String(l.dueDate ?? l.due_date ?? '').slice(0, 10) || '2026-12-31',
+                status:
+                  rawStatus === 'REPAID' || remaining === 0
+                    ? 'COMPLETED'
+                    : repaid > 0
+                    ? 'PARTIAL_PAID'
+                    : 'PENDING',
+                type: String(l.note ?? '모아빌림 차용'),
+                history: [],
+              };
+            })
+          );
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        const msg = err instanceof Error ? err.message : '모아머니 데이터를 불러오지 못했습니다.';
+        showNotice(`⚠️ ${msg}`);
+      });
+    return () => {
+      active = false;
+    };
+  }, [dataSourceMode, finance]);
+
   const handleSelectLedger = (ledgerId: string) => {
     setSelectedLedgerId(ledgerId);
     setMemberFilter('ALL');
@@ -278,9 +351,19 @@ export function useMoneyTransferState() {
   };
 
   // 지급 실행 시 출금 가계부 최종 확정 & TRANSFER 기장!
-  const handleConfirmTransfer = () => {
+  const handleConfirmTransfer = async () => {
     if (!deepLinkModal) return;
     const { item, platform, selectedPayoutLedgerId } = deepLinkModal;
+
+    if (dataSourceMode !== 'LOCAL_ONLY') {
+      try {
+        await finance.payAllowance(item.id, platform, { mode: dataSourceMode });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '지급 처리 중 오류가 발생했습니다.';
+        showNotice(`⚠️ ${msg}`);
+        return;
+      }
+    }
 
     const chosenLedger = AVAILABLE_LEDGERS.find((l) => l.id === selectedPayoutLedgerId);
     const ledgerName = chosenLedger ? chosenLedger.name : '우리집 생활비 가계부';
@@ -331,12 +414,25 @@ export function useMoneyTransferState() {
     setPartialRepayAmount(String(item.remaining));
   };
 
-  const handleExecuteRepay = () => {
+  const handleExecuteRepay = async () => {
     if (!repayModalItem) return;
     const payNum = Number(partialRepayAmount);
     if (!payNum || payNum <= 0) return;
 
     const actualPay = Math.min(payNum, repayModalItem.remaining);
+    if (dataSourceMode !== 'LOCAL_ONLY') {
+      try {
+        await finance.repayLoan(
+          repayModalItem.id,
+          { amount: actualPay, note: '분할 상환 접수' },
+          { mode: dataSourceMode }
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '상환 처리 중 오류가 발생했습니다.';
+        showNotice(`⚠️ ${msg}`);
+        return;
+      }
+    }
     const nextRepaid = repayModalItem.repaid + actualPay;
     const nextRemaining = repayModalItem.remaining - actualPay;
     const nextStatus = nextRemaining === 0 ? 'COMPLETED' : 'PARTIAL_PAID';
@@ -370,12 +466,33 @@ export function useMoneyTransferState() {
   };
 
   // 10. 새 머니 요청 등록 (요청자는 주머니를 몰라도 됨! 순수 요청 정보만 등록)
-  const handleSubmitNewRequest = () => {
+  const handleSubmitNewRequest = async () => {
     const num = Number(reqAmount);
     if (!num || num <= 0) return;
 
+    let createdId = `d${Date.now()}`;
+    if (dataSourceMode !== 'LOCAL_ONLY') {
+      try {
+        const res = await finance.requestAllowance(
+          {
+            amount: num,
+            reason: reqReason || '일반 자금 지원 요청',
+            requesterName: reqMember,
+          },
+          { mode: dataSourceMode }
+        );
+        if (res?.allowanceId || res?.allowance_id) {
+          createdId = String(res.allowanceId ?? res.allowance_id);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '용돈 요청 등록 중 오류가 발생했습니다.';
+        showNotice(`⚠️ ${msg}`);
+        return;
+      }
+    }
+
     const newEntry: DemandedMoneyItem = {
-      id: `d${Date.now()}`,
+      id: createdId,
       // ledgerId는 미지정 상태: 지급 시 부모/관리자가 출금할 가계부 지정
       requester: reqMember,
       amount: num,

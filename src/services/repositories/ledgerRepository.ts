@@ -211,4 +211,70 @@ export const p05FinanceApi = {
       signal: ctx?.signal,
     });
   },
+
+  async listRecurringRules(ledgerId: string, ctx?: RepositoryContext): Promise<unknown[]> {
+    return apiClient.get<unknown[]>(
+      `/api/v1/ledgers/${encodeURIComponent(ledgerId)}/recurring-rules`,
+      { signal: ctx?.signal }
+    );
+  },
+
+  async createRecurringRule(
+    ledgerId: string,
+    input: { ruleName: string; amount: number; dayOfMonth: number; categoryName?: string },
+    ctx?: RepositoryContext
+  ): Promise<unknown> {
+    return apiClient.post(
+      `/api/v1/ledgers/${encodeURIComponent(ledgerId)}/recurring-rules`,
+      {
+        rule_name: input.ruleName,
+        amount: input.amount,
+        day_of_month: input.dayOfMonth,
+        category_name: input.categoryName,
+      },
+      { signal: ctx?.signal, idempotencyKey: ctx?.idempotencyKey, transformRequest: false }
+    );
+  },
+
+  async updateRecurringRule(
+    ruleId: string,
+    input: { activeYn?: boolean; amount?: number; dayOfMonth?: number },
+    ctx?: RepositoryContext
+  ): Promise<unknown> {
+    return apiClient.patch(
+      `/api/v1/ledgers/recurring-rules/${encodeURIComponent(ruleId)}`,
+      {
+        active_yn: input.activeYn,
+        amount: input.amount,
+        day_of_month: input.dayOfMonth,
+      },
+      { signal: ctx?.signal, transformRequest: false }
+    );
+  },
+
+  async deleteRecurringRule(ruleId: string, ctx?: RepositoryContext): Promise<unknown> {
+    return apiClient.delete(
+      `/api/v1/ledgers/recurring-rules/${encodeURIComponent(ruleId)}`,
+      { signal: ctx?.signal }
+    );
+  },
+
+  async listBankImports(ctx?: RepositoryContext): Promise<unknown[]> {
+    return apiClient.get<unknown[]>('/api/v1/bank-imports', { signal: ctx?.signal });
+  },
+
+  async hybridExtractOcr(
+    payload: { imageBase64?: string; rawText?: string; ledgerId?: string },
+    ctx?: RepositoryContext
+  ): Promise<unknown> {
+    return apiClient.post(
+      '/api/v1/ocr/hybrid-extract',
+      {
+        image_base64: payload.imageBase64,
+        raw_text: payload.rawText,
+        ledger_id: payload.ledgerId,
+      },
+      { signal: ctx?.signal, timeoutMs: 30000, transformRequest: false }
+    );
+  },
 };
