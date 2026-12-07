@@ -266,6 +266,8 @@ export async function softDeleteById(
 
 const PG_CONNECTION_ERROR_CODES = new Set([
   'ECONNREFUSED',
+  'ECONNRESET',
+  'EPIPE',
   'ENOTFOUND',
   'ETIMEDOUT',
   'EHOSTUNREACH',
@@ -273,7 +275,13 @@ const PG_CONNECTION_ERROR_CODES = new Set([
   '57P02',
   '57P03',
   '08001',
+  '08003',
+  '08004',
   '08006',
+  '28000',
+  '28P01',
+  '3D000',
+  '53300',
 ]);
 
 export function isDbConnectionError(err: unknown): boolean {

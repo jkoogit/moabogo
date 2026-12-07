@@ -47,8 +47,9 @@
 | **`BKL-ARCH-01`** | **P1** | 아키텍처/보안 | 모아당번·모아목표 서비스 독립성 확보, 플러그인 전환 및 보안 통합 리팩토링 | **완료** | `0046` | 2026-11-24 | `0052` | [BKL-ARCH-01 스펙](/docs/06.백로그/BKL-ARCH-01_당번_목표_서비스독립성_플러그인_및_보안_통합리팩토링.md) |
 | **`BKL-UI-01`** | **P2** | 프론트엔드/UI토큰 | 미구현 공통 UI 토큰 확장 후보 (5종) | **완료** | `0059` | 2026-11-29 | `0068` (통합 대체 확정) | [BKL-UI-01 스펙](/docs/06.백로그/BKL-UI-01_미구현_공통UI토큰_확장후보.md) |
 | **`BKL-REF-01`** | **P1** | 아키텍처/백엔드연동 | 백엔드 설계·실연동을 위한 화면 코드 리팩토링 보완 (초비대 화면 분할 및 9대 미연동 리포지토리 API·DI 통합) | **완료** | `0067` | 2026-12-04 | `0067` · `0068` | [0068-01 작업리뷰](/docs/08.리뷰/01.작업리뷰/세션0051-0075/0068-01_작업리뷰-화면리팩토링_및_스토리지일원화.md) · [0064-02 작업계획](/docs/08.리뷰/02.코드리뷰/세션0051-0075/0064-02_작업계획-4단계_21개화면_FSD_및_SSR안전성심층개선.md) |
-| **`BKL-OPS-01`** | **P1** | 데이터/운영리허설 | 5차계획 운영DB(`moabogo_prd`) `V0002` 반영 및 `pgBackRest` 데이터 이슈 대응·PITR 운영 리허설 (개발 데이터 축적 후 검증) | **등록** | `0079` | 2026-12-05 | - | [261205_06_pgbackrest_ops.sh](/db/scripts/261205_06_pgbackrest_ops.sh) · [0078-01 세션회고](/docs/07.회고/0078-01_세션회고-5차계획_실DB_V0002_반영_및_운영배포_최종점검.md) |
+| **`BKL-OPS-01`** | **P1** | 데이터/운영리허설 | 5차계획 운영DB(`moabogo_prd`) `V0002`~`V0003` 반영(`0087` 완료) 및 `pgBackRest` PITR 운영 리허설 (데이터 축적 후 검증) | **등록** | `0079` | 2026-12-05 | - | [261205_06_pgbackrest_ops.sh](/db/scripts/261205_06_pgbackrest_ops.sh) · [0078-01 세션회고](/docs/07.회고/0078-01_세션회고-5차계획_실DB_V0002_반영_및_운영배포_최종점검.md) |
 | **`BKL-OPS-02`** | **P0** | 인프라/보안설정 | 운영 환경 보안 변수(`AUTH_JWT_SECRET` 32B+, `ADMIN_USER_EMAILS`/`OPS_USER_EMAILS`, `CORS_ALLOWED_ORIGINS`) 및 리버스 프록시(`trust proxy`) 배포 설정 | **완료** | `0080` | 2026-12-06 | `0084` | [envPreflight.ts](/server/config/envPreflight.ts) · [.env.production.example](/.env.production.example) · [docker-compose.yml](/docker-compose.yml) |
+| **`BKL-OPS-03`** | **P1** | 백엔드/확장성 | 차기 백엔드 고도화: 인메모리 상태(Rate Limit·단축URL·게임방 SSE) 영속/분산 전환, 게임방 라우트 통합 및 구조화 관측성 구축 | **등록** | `0087` | 2026-12-07 | - | [0087-02 작업리뷰](/docs/08.리뷰/01.작업리뷰/세션0076-0100/0087-02_작업리뷰-차기백엔드_보완점_및_P0_안정화.md) · [server.ts](/server.ts) · [securityMiddleware.ts](/server/auth/securityMiddleware.ts) |
 
 ---
 
@@ -65,3 +66,4 @@
 | 2026-12-06 | `#236` | `[0083-03]` | MoaBogo Engineering Agent | `BKL-CAL-01` 전역 일정 허브 API(`calendarRepository.ts`) 구현 및 `BKL-SYNC-02`·`BKL-ROU-01`·`BKL-CAR-01` 2차 백엔드 연동 완료 현행화 | Gemini 4 Hydrogen | Antigravity | [calendarRepository.ts](/server/repositories/calendarRepository.ts) |
 | 2026-12-06 | `#236` | `[0083-04]` | MoaBogo Engineering Agent | `BKL-DATA-01` 전 도메인(17개 리포지토리·V0001~V0003) 코드/스키마 연동 완료 현행화 (`prd` 실행은 `BKL-OPS-01` 분리) | Gemini 4 Hydrogen | Antigravity | [README.md](/docs/06.백로그/README.md) |
 | 2026-12-06 | `#241` | `[0084-01]` | MoaBogo Engineering Agent | `BKL-OPS-02` `envPreflight.ts` Pre-flight 검증·`trust proxy` 연동·`.env.production.example`·`docker-compose.yml` 및 단위 테스트 완료 현행화 | Gemini 4 Hydrogen | Antigravity | [envPreflight.ts](/server/config/envPreflight.ts) |
+| 2026-12-07 | `#253` | `[0087-02]` | MoaBogo Engineering Agent | 차기 백엔드 보완점 분석 기반 `BKL-OPS-03` 신규 백로그 등록 (인메모리 상태 영속·분산, 게임방 라우트 통합, 구조화 로깅) | Gemini 4 Hydrogen | Antigravity | [0087-02 작업리뷰](/docs/08.리뷰/01.작업리뷰/세션0076-0100/0087-02_작업리뷰-차기백엔드_보완점_및_P0_안정화.md) |
