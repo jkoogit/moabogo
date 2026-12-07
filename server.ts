@@ -12,7 +12,8 @@ import {
   createRateLimitMiddleware,
   createSecurityHeadersAndCorsMiddleware,
 } from './server/auth/securityMiddleware';
-import { getDbPool, initDbPool, initOpsDbPool } from './server/db/pool';
+import { closeDbPool, closeOpsDbPool, getDbPool, initDbPool, initOpsDbPool } from './server/db/pool';
+import { handleRouteError } from './server/routes/routeHelpers';
 import {
   getActiveGameRoom,
   hashHostToken,
@@ -191,7 +192,7 @@ async function startServer() {
   }
 
   // Background cleanup for stale rooms (TTL 2 hours)
-  setInterval(() => {
+  const roomCleanupTimer = setInterval(() => {
     const now = Date.now();
     for (const [roomId, room] of GAME_ROOMS.entries()) {
       if (now - room.lastActive > 2 * 60 * 60 * 1000) {
@@ -211,6 +212,7 @@ async function startServer() {
       purgeExpiredGameRooms(pool).catch(() => undefined);
     }
   }, 10 * 60 * 1000);
+  roomCleanupTimer.unref?.();
 
   // 9.1 Create or Update Game Room
   app.post('/api/v1/games/rooms', async (req, res) => {
@@ -820,9 +822,51 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  // 전역 Express 에러 핸들러 (미처리 동기/비동기 예외 JSON 응답 보장)
+  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (res.headersSent) return;
+    handleRouteError(res, err);
+  });
+
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(`[MoaBogo] Server is running on http://0.0.0.0:${PORT}`);
   });
+
+  let shuttingDown = false;
+  const shutdown = (signal: NodeJS.Signals) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[MoaBogo] ${signal} received. Starting graceful shutdown...`);
+
+    for (const room of GAME_ROOMS.values()) {
+      for (const clientRes of room.connectedTabs.values()) {
+        try {
+          clientRes.end();
+        } catch {
+          // ignore
+        }
+      }
+      room.connectedTabs.clear();
+    }
+
+    const forceTimer = setTimeout(() => {
+      console.error('[MoaBogo] Graceful shutdown timed out. Forcing exit.');
+      process.exit(1);
+    }, 10_000);
+    forceTimer.unref?.();
+
+    httpServer.close(async () => {
+      try {
+        await Promise.allSettled([closeDbPool(), closeOpsDbPool()]);
+      } finally {
+        clearTimeout(forceTimer);
+        process.exit(0);
+      }
+    });
+  };
+
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((err) => {

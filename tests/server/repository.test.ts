@@ -6,6 +6,7 @@ import { Pool } from 'pg';
 import {
   buildPoolConfig,
   checkDbHealth,
+  closeDbPool,
   initDbPool,
   resolveDatabaseUrl,
 } from '../../server/db/pool';
@@ -13,6 +14,7 @@ import {
   assertOptimisticLock,
   buildCreateAudit,
   buildUpdateAudit,
+  isDbConnectionError,
   OptimisticLockError,
   softDeleteById,
   withTransaction,
@@ -316,4 +318,29 @@ test('WP-03 FND-18: checkDbHealth masks raw PG errors and softDeleteById rejects
     () => softDeleteById(dummyExec, 'public.users', 'user_id OR 1=1', 'u-1'),
     /유효하지 않은 SQL 식별자/,
   );
+});
+
+test('0087-02 P0: isDbConnectionError maps PG auth/catalog/pool-exhausted codes and initDbPool attaches error listener', async () => {
+  for (const code of ['28P01', '28000', '3D000', '53300', '08003', '08004', 'ECONNRESET', 'EPIPE']) {
+    assert.equal(isDbConnectionError({ code }), true, `expected ${code} to be treated as DB connection error`);
+  }
+  assert.equal(isDbConnectionError({ code: '23505' }), false);
+  assert.equal(isDbConnectionError(new Error('generic')), false);
+
+  const pool = initDbPool({
+    connectionString: 'postgresql://app_user_dev:pw@127.0.0.1:59999/moabogo_dev',
+  });
+  assert.ok(pool);
+  assert.ok(pool.listenerCount('error') >= 1);
+
+  const origConsoleError = console.error;
+  console.error = () => undefined;
+  try {
+    assert.doesNotThrow(() => {
+      pool.emit('error', new Error('simulated idle client disconnect'));
+    });
+  } finally {
+    console.error = origConsoleError;
+    await closeDbPool();
+  }
 });

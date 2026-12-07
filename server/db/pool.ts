@@ -95,6 +95,12 @@ export function buildPoolConfig(connectionString: string, env: NodeJS.ProcessEnv
   };
 }
 
+function attachPoolErrorListener(pool: Pool, label: string): void {
+  pool.on('error', (err) => {
+    console.error(`[${label}] Unexpected idle client error:`, err);
+  });
+}
+
 /**
  * Initialize the singleton app_user pg Pool.
  * Returns null without throwing when DATABASE_URL is absent so the main shell
@@ -118,6 +124,7 @@ export function initDbPool(options?: {
   }
 
   activePool = new Pool(buildPoolConfig(url, env));
+  attachPoolErrorListener(activePool, 'MoaBogo DB Pool');
   configuredFlag = true;
   return activePool;
 }
@@ -218,6 +225,7 @@ export function initOpsDbPool(options?: {
     max: Math.min(baseConfig.max ?? 3, 3),
     options: '-c search_path=db_ops,public',
   });
+  attachPoolErrorListener(activeOpsPool, 'MoaBogo Ops DB Pool');
   opsConfiguredFlag = true;
   return activeOpsPool;
 }
