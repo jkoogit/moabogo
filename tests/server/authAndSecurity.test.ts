@@ -265,3 +265,65 @@ test('WP-01 보안 헤더, CORS 차단 및 Rate Limit(429) 검증', async () => 
     },
   );
 });
+
+test('6P-02 Rate Limit maxEntries LRU 퇴거 및 /api/v1/auth/* 이중 카운팅 분리 검증', async () => {
+  await withExpressApp(
+    (app) => {
+      app.set('trust proxy', true);
+      app.use(
+        createRateLimitMiddleware({
+          windowMs: 60_000,
+          maxRequests: 1,
+          keyPrefix: 'lru',
+          maxEntries: 2,
+        }),
+      );
+      app.get('/lru-ping', (_req, res) => res.json({ ok: true }));
+    },
+    async (baseUrl) => {
+      // IP-A, IP-B 등록 (capacity=2)
+      assert.equal((await fetch(`${baseUrl}/lru-ping`, { headers: { 'x-forwarded-for': '10.0.0.1' } })).status, 200);
+      assert.equal((await fetch(`${baseUrl}/lru-ping`, { headers: { 'x-forwarded-for': '10.0.0.2' } })).status, 200);
+      // IP-A 재호출 -> 429이지만 LRU MRU로 갱신됨 (가장 오래된 키는 IP-B)
+      assert.equal((await fetch(`${baseUrl}/lru-ping`, { headers: { 'x-forwarded-for': '10.0.0.1' } })).status, 429);
+      // IP-C 유입 -> capacity 초과로 IP-B가 퇴거되고 IP-A는 유지됨
+      assert.equal((await fetch(`${baseUrl}/lru-ping`, { headers: { 'x-forwarded-for': '10.0.0.3' } })).status, 200);
+      assert.equal((await fetch(`${baseUrl}/lru-ping`, { headers: { 'x-forwarded-for': '10.0.0.1' } })).status, 429);
+      assert.equal((await fetch(`${baseUrl}/lru-ping`, { headers: { 'x-forwarded-for': '10.0.0.2' } })).status, 200);
+    },
+  );
+
+  await withExpressApp(
+    (app) => {
+      app.use(
+        '/api/v1/',
+        createRateLimitMiddleware({
+          windowMs: 60_000,
+          maxRequests: 2,
+          keyPrefix: 'api',
+          skip: (req) => req.originalUrl.split('?')[0].startsWith('/api/v1/auth/'),
+        }),
+      );
+      app.use(
+        '/api/v1/auth/',
+        createRateLimitMiddleware({
+          windowMs: 60_000,
+          maxRequests: 2,
+          keyPrefix: 'auth',
+        }),
+      );
+      app.post('/api/v1/auth/login', (_req, res) => res.json({ ok: true }));
+      app.get('/api/v1/items', (_req, res) => res.json({ ok: true }));
+    },
+    async (baseUrl) => {
+      assert.equal((await fetch(`${baseUrl}/api/v1/auth/login`, { method: 'POST' })).status, 200);
+      assert.equal((await fetch(`${baseUrl}/api/v1/auth/login`, { method: 'POST' })).status, 200);
+      // 3번째 auth 요청은 auth 리미터(2)에 걸려 429
+      assert.equal((await fetch(`${baseUrl}/api/v1/auth/login`, { method: 'POST' })).status, 429);
+      // /api/v1/auth/* 가 /api/v1/ 글로벌 버킷을 소진시키지 않았으므로 /api/v1/items 2회 정상 통과
+      assert.equal((await fetch(`${baseUrl}/api/v1/items`)).status, 200);
+      assert.equal((await fetch(`${baseUrl}/api/v1/items`)).status, 200);
+      assert.equal((await fetch(`${baseUrl}/api/v1/items`)).status, 429);
+    },
+  );
+});

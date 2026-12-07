@@ -121,13 +121,19 @@ export interface RateLimitOptions {
   windowMs: number;
   maxRequests: number;
   keyPrefix?: string;
+  /** 버킷 맵 최대 보관 수 (기본 10,000, 초과 시 만료분 우선 정리 후 LRU 퇴거) */
+  maxEntries?: number;
+  /** 특정 요청을 해당 Rate Limiter 카운팅에서 제외하는 조건 함수 */
+  skip?: (req: Request) => boolean;
 }
 
 /**
  * 외부 의존성 없는 경량 인메모리 고정 윈도우 Rate Limiter 미들웨어.
+ * - maxEntries 상한 및 LRU 퇴거로 IP 스푸핑/대량 트래픽 시 메모리 OOM을 방지합니다.
  */
 export function createRateLimitMiddleware(options: RateLimitOptions) {
   const buckets = new Map<string, { count: number; resetAt: number }>();
+  const maxEntries = Math.max(1, Math.floor(options.maxEntries ?? 10_000));
   const cleanupTimer = setInterval(() => {
     const now = Date.now();
     for (const [key, entry] of buckets.entries()) {
@@ -139,18 +145,42 @@ export function createRateLimitMiddleware(options: RateLimitOptions) {
   cleanupTimer.unref?.();
 
   return (req: Request, res: Response, next: NextFunction): void => {
+    if (options.skip?.(req)) {
+      next();
+      return;
+    }
+
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
     const key = `${options.keyPrefix ?? 'global'}:${ip}`;
     const now = Date.now();
     const existing = buckets.get(key);
 
     if (!existing || existing.resetAt <= now) {
+      if (existing) {
+        buckets.delete(key);
+      }
+      if (buckets.size >= maxEntries) {
+        for (const [entryKey, entryVal] of buckets.entries()) {
+          if (entryVal.resetAt <= now) {
+            buckets.delete(entryKey);
+          }
+        }
+        while (buckets.size >= maxEntries) {
+          const oldestKey = buckets.keys().next().value;
+          if (oldestKey === undefined) break;
+          buckets.delete(oldestKey);
+        }
+      }
       buckets.set(key, { count: 1, resetAt: now + options.windowMs });
       next();
       return;
     }
 
+    // LRU 갱신: 활성 키를 Map tail로 이동
+    buckets.delete(key);
     existing.count += 1;
+    buckets.set(key, existing);
+
     if (existing.count > options.maxRequests) {
       const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
       res.setHeader('Retry-After', String(retryAfterSec));

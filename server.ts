@@ -51,11 +51,25 @@ async function startServer() {
   app.use(createSecurityHeadersAndCorsMiddleware());
   app.use(
     '/api/v1/',
-    createRateLimitMiddleware({ windowMs: 60_000, maxRequests: 180, keyPrefix: 'api' }),
+    createRateLimitMiddleware({
+      windowMs: 60_000,
+      maxRequests: 180,
+      keyPrefix: 'api',
+      maxEntries: 10_000,
+      skip: (req) => {
+        const cleanPath = req.originalUrl.split('?')[0].toLowerCase();
+        return cleanPath === '/api/v1/auth' || cleanPath.startsWith('/api/v1/auth/');
+      },
+    }),
   );
   app.use(
     '/api/v1/auth/',
-    createRateLimitMiddleware({ windowMs: 60_000, maxRequests: 30, keyPrefix: 'auth' }),
+    createRateLimitMiddleware({
+      windowMs: 60_000,
+      maxRequests: 30,
+      keyPrefix: 'auth',
+      maxEntries: 5_000,
+    }),
   );
 
   // -------------------------------------------------------------

@@ -57,6 +57,7 @@
 ## 4. 검증 시나리오 & 인수 기준
 - [ ] 로컬 폴백(`localRepositoryAdapter`) 비활성 상태 실 DB `200/201` E2E 통과
 - [ ] 유형 분기(게스트/회원/오프라인) 및 예외 코드(`400/401/403/409/503`) 단위·통합 테스트 통과
+- [ ] **(송금·금융 연계 화면 필수)** 클릭 시점 지연 조회(단기 TTL·원본 대조), 계좌번호 마스킹 및 원클릭 복사 폴백(토스 비공식 스킴·카카오페이 제휴 전·네이버 미지원 대응), `SystemFinancialCompliance` 일일 한도·해외 IP 차단 검증
 ````
 
 ### 3. 설계 보완 프로세스 (4-Step Vertical Loop)
@@ -92,3 +93,4 @@ flowchart LR
 | 2026-12-04 | `#191` | `[0070-02]` | MoaBogo Engineering Agent | `4P-05` 모아목표·모아데이 도메인 심층 설계서(`100004`) 등재 및 상태 현행화 | Gemini 4 Hydrogen | Antigravity | [04-4P05-모아목표_모아데이_도메인_심층설계서.md](/docs/10.설계/04-4P05-모아목표_모아데이_도메인_심층설계서.md) |
 | 2026-12-04 | `#191` | `[0070-03]` | MoaBogo Engineering Agent | `4P-06` 데이터 스키마(v4.0, 59개 테이블) DDL·ERD·대사검증서 최종 확정 | Gemini 4 Hydrogen | Antigravity | [init_schema.sql](/docs/04.데이터/init_schema.sql) |
 | 2026-12-07 | `#257` | `[0088-01]` | MoaBogo Engineering Agent | `6P-03` 화면별 수직 통합 상세설계서 작성 거버넌스(표준 템플릿·4대 처리 매트릭스·보완 프로세스) 신설 | Gemini 4 Hydrogen | Antigravity | [261207_6차계획](/docs/05.계획/261207_6차계획_실서비스_백엔드_고도화_및_프론트백엔드_실연동_로드맵.md) |
+| 2026-12-07 | `#260` | `[0089-01]` | MoaBogo Engineering Agent | `6P-03` 설계 체크리스트에 송금 URL 보안 정책(클릭 시점 지연 조회·계좌 복사 폴백·컴플라이언스 가드) 반영 | Gemini 4 Hydrogen | Antigravity | [V0004 마이그레이션](/db/migrations/V0004__p06_short_urls_persistence.sql) |
