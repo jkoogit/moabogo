@@ -22,6 +22,7 @@ import { RbacGovernanceTab } from './system/RbacGovernanceTab';
 import { MasterCodeTab } from './system/MasterCodeTab';
 import { GamePoolTab } from './system/GamePoolTab';
 import { NoticeGovernanceTab } from './system/NoticeGovernanceTab';
+import { DecoySecurityMonitorPanel } from './system/DecoySecurityMonitorPanel';
 
 type SystemTabId =
   | 'INFRA'
@@ -134,7 +135,12 @@ export const SCR_SYS_01_시스템운영관리: React.FC<{
 
       {/* 3. 8대 탭 컨텐츠 영역 (모듈화된 하위 패널 오케스트레이션) */}
       {activeTab === 'INFRA' && <InfraSettingsTab onToast={showToast} refreshTick={refreshTick} />}
-      {activeTab === 'AUTH_SEC' && <AuthSecurityTab onToast={showToast} />}
+      {activeTab === 'AUTH_SEC' && (
+        <>
+          <AuthSecurityTab onToast={showToast} />
+          <DecoySecurityMonitorPanel onToast={showToast} refreshTick={refreshTick} />
+        </>
+      )}
       {activeTab === 'NOTIFY' && <NotificationMatrixTab onToast={showToast} />}
       {activeTab === 'RBAC_LEGAL' && <RbacGovernanceTab onToast={showToast} />}
       {activeTab === 'FINANCE' && <FinanceComplianceTab onToast={showToast} />}
