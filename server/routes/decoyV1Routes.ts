@@ -1,23 +1,36 @@
 import type { Express } from 'express';
-import { requireAdminOrOpsRole, requireAuth } from '../auth/authMiddleware';
+import type { Pool } from 'pg';
+import {
+  requireAdminOrOpsRole,
+  requireAuth,
+  type AuthenticatedUser,
+} from '../auth/authMiddleware';
 import {
   defaultDecoyQuarantineStore,
   resolveDecoyHoneypotEnabled,
 } from '../auth/securityMiddleware';
+import { getDbPool } from '../db/pool';
 import {
   createReadOnlyDecoySnapshot,
   getDecoyAuditLogs,
 } from '../decoy/decoyFixtures';
+import {
+  listActiveDecoyQuarantinesFromDb,
+  listDecoyAuditLogsFromDb,
+  releaseDecoyQuarantineInDb,
+} from '../repositories/decoyRepository';
+import { asyncHandler } from './routeHelpers';
 
 export interface DecoyRouteOptions {
   enabled?: boolean;
   quarantineStore?: typeof defaultDecoyQuarantineStore;
+  resolveDbPool?: () => Pool | null;
 }
 
 /**
- * 7차계획(050007) 7P-01: 디코이 스냅샷 및 보안 관제 API 라우트를 등록합니다.
- * - ENABLE_DECOY_HONEYPOT(또는 비프로덕션 기본값) 활성 시 활성화
- * - 감사 로그·격리 현황 조회 및 수동 해제는 requireAuth + requireAdminOrOpsRole 보호
+ * 7차계획(050007) 7P-01/7P-02: 디코이 스냅샷 및 보안 관제 API 라우트를 등록합니다.
+ * - DB 연결 시 decoy_audit_logs / decoy_quarantines 영속 스토어와 동기화 조회·해제
+ * - DB 미연결 시 인메모리 스토어로 무중단 fallback
  */
 export function registerDecoyV1Routes(
   app: Express,
@@ -27,6 +40,7 @@ export function registerDecoyV1Routes(
   if (!enabled) return;
 
   const store = options.quarantineStore ?? defaultDecoyQuarantineStore;
+  const resolvePool = options.resolveDbPool ?? getDbPool;
 
   app.get('/api/v1/decoy/snapshot', (req, res) => {
     const snapshot = createReadOnlyDecoySnapshot({
@@ -40,27 +54,85 @@ export function registerDecoyV1Routes(
     res.json(snapshot);
   });
 
-  app.get('/api/v1/decoy/audit-logs', requireAuth, requireAdminOrOpsRole, (_req, res) => {
-    const items = getDecoyAuditLogs();
-    res.json({ items, total: items.length });
-  });
+  app.get(
+    '/api/v1/decoy/audit-logs',
+    requireAuth,
+    requireAdminOrOpsRole,
+    asyncHandler(async (_req, res) => {
+      const pool = resolvePool();
+      const authUser = res.locals.authUser as AuthenticatedUser | undefined;
+      const role = authUser?.role === 'OPS' ? 'OPS' : 'ADMIN';
 
-  app.get('/api/v1/decoy/quarantines', requireAuth, requireAdminOrOpsRole, (_req, res) => {
-    const items = store.list();
-    res.json({ items, total: items.length });
-  });
+      if (pool) {
+        try {
+          const items = await listDecoyAuditLogsFromDb(pool, role);
+          res.json({ items, total: items.length, source: 'postgres' });
+          return;
+        } catch (err) {
+          console.warn('[MoaBogo Decoy Audit DB Fallback]', (err as Error).message);
+        }
+      }
 
-  app.delete('/api/v1/decoy/quarantines/:id', requireAuth, requireAdminOrOpsRole, (req, res) => {
-    const targetId = String(req.params.id || '').trim();
-    if (!targetId) {
-      res.status(400).json({ error: '격리 ID가 필요합니다.', code: 'BAD_REQUEST' });
-      return;
-    }
-    const released = store.release(targetId);
-    if (!released) {
-      res.status(404).json({ error: '해당 격리 항목을 찾을 수 없습니다.', code: 'NOT_FOUND' });
-      return;
-    }
-    res.json({ released: true, id: targetId });
-  });
+      const items = getDecoyAuditLogs();
+      res.json({ items, total: items.length, source: 'memory' });
+    }),
+  );
+
+  app.get(
+    '/api/v1/decoy/quarantines',
+    requireAuth,
+    requireAdminOrOpsRole,
+    asyncHandler(async (_req, res) => {
+      const pool = resolvePool();
+      const authUser = res.locals.authUser as AuthenticatedUser | undefined;
+      const role = authUser?.role === 'OPS' ? 'OPS' : 'ADMIN';
+
+      if (pool) {
+        try {
+          const items = await listActiveDecoyQuarantinesFromDb(pool, role);
+          res.json({ items, total: items.length, source: 'postgres' });
+          return;
+        } catch (err) {
+          console.warn('[MoaBogo Decoy Quarantine DB Fallback]', (err as Error).message);
+        }
+      }
+
+      const items = store.list();
+      res.json({ items, total: items.length, source: 'memory' });
+    }),
+  );
+
+  app.delete(
+    '/api/v1/decoy/quarantines/:id',
+    requireAuth,
+    requireAdminOrOpsRole,
+    asyncHandler(async (req, res) => {
+      const targetId = String(req.params.id || '').trim();
+      if (!targetId) {
+        res.status(400).json({ error: '격리 ID가 필요합니다.', code: 'BAD_REQUEST' });
+        return;
+      }
+
+      const releasedMemory = store.release(targetId);
+      const pool = resolvePool();
+      const authUser = res.locals.authUser as AuthenticatedUser | undefined;
+      const role = authUser?.role === 'OPS' ? 'OPS' : 'ADMIN';
+
+      let releasedDb = false;
+      if (pool) {
+        try {
+          releasedDb = await releaseDecoyQuarantineInDb(pool, targetId, role);
+        } catch (err) {
+          console.warn('[MoaBogo Decoy Quarantine Release Warn]', (err as Error).message);
+        }
+      }
+
+      if (!releasedMemory && !releasedDb) {
+        res.status(404).json({ error: '해당 격리 항목을 찾을 수 없습니다.', code: 'NOT_FOUND' });
+        return;
+      }
+
+      res.json({ released: true, id: targetId });
+    }),
+  );
 }

@@ -3,7 +3,13 @@ import type { NextFunction, Request, Response } from 'express';
 import {
   appendDecoyAuditLog,
   createDecoyTrapPayload,
+  type DecoyAuditLog,
 } from '../decoy/decoyFixtures';
+import { getDbPool } from '../db/pool';
+import {
+  persistDecoyAuditLog,
+  upsertDecoyQuarantineInDb,
+} from '../repositories/decoyRepository';
 
 const DEFAULT_DEV_ORIGINS = new Set([
   'http://localhost:3000',
@@ -446,6 +452,28 @@ export function createDecoyHoneypotMiddleware(
     );
   };
 
+  const recordAudit = (meta: Parameters<typeof appendDecoyAuditLog>[0]): DecoyAuditLog => {
+    const entry = appendDecoyAuditLog(meta);
+    const pool = getDbPool();
+    if (pool) {
+      void persistDecoyAuditLog(pool, entry).catch((err) => {
+        console.warn('[MoaBogo Decoy Audit Persist Warn]', (err as Error).message);
+      });
+    }
+    return entry;
+  };
+
+  const upsertQuarantine = (params: Parameters<typeof store.upsert>[0]): DecoyQuarantineEntry => {
+    const entry = store.upsert(params);
+    const pool = getDbPool();
+    if (pool) {
+      void upsertDecoyQuarantineInDb(pool, entry).catch((err) => {
+        console.warn('[MoaBogo Decoy Quarantine Persist Warn]', (err as Error).message);
+      });
+    }
+    return entry;
+  };
+
   return (req: Request, res: Response, next: NextFunction): void => {
     if (!enabled) {
       next();
@@ -486,7 +514,7 @@ export function createDecoyHoneypotMiddleware(
         : isHoneyviewPath
           ? 'HONEYVIEW_SINKHOLE'
           : 'DECOY_SNAPSHOT_ACCESS';
-      const entry = store.upsert({
+      const entry = upsertQuarantine({
         clientIp,
         fingerprint,
         traceId: verifiedTraceId,
@@ -497,7 +525,7 @@ export function createDecoyHoneypotMiddleware(
 
       decoyRateLimiter(req, res, () => {
         if (isTrapPath) {
-          const logEntry = appendDecoyAuditLog({
+          const logEntry = recordAudit({
             method: req.method,
             path: req.originalUrl || req.path,
             clientIp,
@@ -513,7 +541,7 @@ export function createDecoyHoneypotMiddleware(
         }
 
         if (isHoneyviewPath) {
-          appendDecoyAuditLog({
+          recordAudit({
             method: req.method,
             path: req.originalUrl || req.path,
             clientIp,
@@ -536,7 +564,7 @@ export function createDecoyHoneypotMiddleware(
     });
 
     if (isBotSignature && !matchedQuarantine) {
-      const entry = store.upsert({
+      const entry = upsertQuarantine({
         clientIp,
         fingerprint,
         traceId: verifiedTraceId,
@@ -544,7 +572,7 @@ export function createDecoyHoneypotMiddleware(
         ttlMs,
       });
       setTraceCookie(res, entry.traceId);
-      appendDecoyAuditLog({
+      recordAudit({
         method: req.method,
         path: req.originalUrl || req.path,
         clientIp,
@@ -567,7 +595,7 @@ export function createDecoyHoneypotMiddleware(
 
     if (matchedQuarantine && normalizedPath.startsWith('/api/v1/')) {
       decoyRateLimiter(req, res, () => {
-        appendDecoyAuditLog({
+        recordAudit({
           method: req.method,
           path: req.originalUrl || req.path,
           clientIp,

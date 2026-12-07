@@ -14,6 +14,14 @@ import {
 } from '../../server/auth/securityMiddleware';
 import { signAuthToken } from '../../server/auth/tokenService';
 import { clearDecoyAuditLogs } from '../../server/decoy/decoyFixtures';
+import type { Pool } from 'pg';
+import {
+  listActiveDecoyQuarantinesFromDb,
+  listDecoyAuditLogsFromDb,
+  persistDecoyAuditLog,
+  releaseDecoyQuarantineInDb,
+  upsertDecoyQuarantineInDb,
+} from '../../server/repositories/decoyRepository';
 import { registerDecoyV1Routes } from '../../server/routes/decoyV1Routes';
 
 async function withTestServer(
@@ -239,4 +247,95 @@ test('7P-01 AI 크롤러 시그니처 즉시 차단 및 격리 TTL 만료·Rate 
       assert.equal(recovered.status, 200);
     },
   );
+});
+
+test('7P-02 decoyRepository: SECURITY DEFINER 영속화, RLS ADMIN 컨텍스트 조회 및 수동 해제 검증', async () => {
+  const queries: Array<{ sql: string; params?: unknown[] }> = [];
+  const mockPool = {
+    query: async (sql: string, params?: unknown[]) => {
+      queries.push({ sql, params });
+      return { rows: [], rowCount: 1 };
+    },
+    connect: async () => ({
+      query: async (sql: string, params?: unknown[]) => {
+        queries.push({ sql, params });
+        if (sql.includes('FROM public.decoy_audit_logs')) {
+          return {
+            rows: [
+              {
+                audit_id: 'decoy_audit_db_1',
+                requested_at: new Date('2026-12-08T01:00:00Z'),
+                method: 'GET',
+                path: '/.env',
+                client_ip: '203.0.113.9',
+                user_agent: 'sqlmap/1.7',
+                reason: 'TRAP_ROUTE_HIT',
+                fingerprint: 'fp-1234',
+                trace_id: 'hv_trace_db_1',
+                quarantined: true,
+              },
+            ],
+            rowCount: 1,
+          };
+        }
+        if (sql.includes('FROM public.decoy_quarantines')) {
+          return {
+            rows: [
+              {
+                id: 'hv_trace_db_1',
+                client_ip: '203.0.113.9',
+                fingerprint: 'fp-1234',
+                trace_id: 'hv_trace_db_1',
+                reason: 'TRAP_ROUTE_HIT',
+                quarantined_at: new Date('2026-12-08T01:00:00Z'),
+                expires_at: new Date('2026-12-08T02:00:00Z'),
+                hit_count: 3,
+              },
+            ],
+            rowCount: 1,
+          };
+        }
+        return { rows: [], rowCount: 1 };
+      },
+      release: () => {},
+    }),
+  } as unknown as Pool;
+
+  await persistDecoyAuditLog(mockPool, {
+    audit_id: 'decoy_audit_db_1',
+    requested_at: '2026-12-08T01:00:00.000Z',
+    method: 'GET',
+    path: '/.env',
+    client_ip: '203.0.113.9',
+    user_agent: 'sqlmap/1.7',
+    reason: 'TRAP_ROUTE_HIT',
+    fingerprint: 'fp-1234',
+    trace_id: 'hv_trace_db_1',
+    quarantined: true,
+  });
+  await upsertDecoyQuarantineInDb(mockPool, {
+    id: 'hv_trace_db_1',
+    clientIp: '203.0.113.9',
+    fingerprint: 'fp-1234',
+    traceId: 'hv_trace_db_1',
+    reason: 'TRAP_ROUTE_HIT',
+    quarantinedAt: '2026-12-08T01:00:00.000Z',
+    expiresAt: Date.now() + 60_000,
+    hitCount: 1,
+  });
+
+  const logs = await listDecoyAuditLogsFromDb(mockPool, 'ADMIN', 50);
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0].audit_id, 'decoy_audit_db_1');
+
+  const active = await listActiveDecoyQuarantinesFromDb(mockPool, 'OPS');
+  assert.equal(active.length, 1);
+  assert.equal(active[0].hitCount, 3);
+
+  const released = await releaseDecoyQuarantineInDb(mockPool, 'hv_trace_db_1', 'ADMIN');
+  assert.equal(released, true);
+
+  assert.ok(queries.some((q) => q.sql.includes('fn_record_decoy_audit_log')));
+  assert.ok(queries.some((q) => q.sql.includes('fn_upsert_decoy_quarantine')));
+  assert.ok(queries.some((q) => q.sql.includes(`set_config('app.current_user_role'`)));
 });
