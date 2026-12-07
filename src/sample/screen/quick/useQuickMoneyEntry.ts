@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { useRepositories } from '../../../app/RepositoryContext';
+import { ApiError } from '../../../services/apiClient';
 import {
   buildOcrPreviewSvgDataUrl,
   createIdempotencyKey,
@@ -16,9 +17,13 @@ export interface MoneySubmitResult {
   queuedOffline: boolean;
 }
 
-/** SCR_QCK_01 비즈니스 상태 · OCR 2단계 추출 · 오프라인 큐 제출 훅 */
+/** SCR_QCK_01 비즈니스 상태 · OCR 2단계 추출 · 실 DB/오프라인 큐 제출 훅 */
 export function useQuickMoneyEntry(isOffline: boolean, onSuccess?: () => void) {
-  const { repositories: { offline } } = useRepositories();
+  const {
+    dataSourceMode,
+    ledgers,
+    repositories: { ledger, finance, offline },
+  } = useRepositories();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [entryType, setEntryType] = useState<MoneyEntryType>('RECEIPT_EXPENSE');
@@ -38,6 +43,7 @@ export function useQuickMoneyEntry(isOffline: boolean, onSuccess?: () => void) {
   const [ocrRawLines, setOcrRawLines] = useState<string[]>([]);
   const [isPreviewExpanded, setIsPreviewExpanded] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState<MoneySubmitResult | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const selectedLedgerMeta =
     LEDGER_OPTIONS.find((opt) => opt.value === targetLedger) || LEDGER_OPTIONS[0];
@@ -79,11 +85,43 @@ export function useQuickMoneyEntry(isOffline: boolean, onSuccess?: () => void) {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       const dataUrl = typeof reader.result === 'string' ? reader.result : null;
       setIsScanning(true);
       setOcrStage('SCANNING');
       setSubmitSuccess(null);
+      setSubmitError(null);
+
+      const networkOffline =
+        isOffline || (typeof navigator !== 'undefined' && navigator.onLine === false);
+      if (!networkOffline && dataSourceMode !== 'LOCAL_ONLY' && dataUrl) {
+        try {
+          const ocrRes = await finance.uploadOcrReceipt(
+            {
+              imageName: file.name,
+              imageBase64: dataUrl,
+            },
+            { mode: dataSourceMode, idempotencyKey: createIdempotencyKey('qck_ocr') }
+          );
+          const task = ocrRes.taskId
+            ? await finance.getOcrTask(ocrRes.taskId, { mode: dataSourceMode }).catch(() => null)
+            : null;
+          setIsScanning(false);
+          setOcrStage('PREVIEW_READY');
+          setPreviewImageUrl(dataUrl);
+          if (task?.ocrResult?.merchantName) setMerchant(task.ocrResult.merchantName);
+          if (task?.ocrResult?.amount) setAmount(String(task.ocrResult.amount));
+          setOcrConfidence('98.1%');
+          setOcrRawLines([
+            `파일명: ${file.name}`,
+            `추출 가맹점: ${task?.ocrResult?.merchantName || merchant || '신규 영수증'}`,
+            `확인 금액: ₩${Number(task?.ocrResult?.amount || amount || 0).toLocaleString()}원`,
+          ]);
+          return;
+        } catch {
+          // OCR 서버 미응답 시 로컬 미리보기 유지
+        }
+      }
 
       window.setTimeout(() => {
         setIsScanning(false);
@@ -95,7 +133,7 @@ export function useQuickMoneyEntry(isOffline: boolean, onSuccess?: () => void) {
           `추출 가맹점: ${merchant || '신규 영수증'}`,
           `확인 금액: ₩${Number(amount || 0).toLocaleString()}원`,
         ]);
-      }, 450);
+      }, 300);
     };
     reader.readAsDataURL(file);
     e.target.value = '';
@@ -114,14 +152,20 @@ export function useQuickMoneyEntry(isOffline: boolean, onSuccess?: () => void) {
     setIsPreviewExpanded(false);
   };
 
-  const handleSubmitForm = (e?: React.FormEvent) => {
+  const handleSubmitForm = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    setSubmitError(null);
     const numericAmount = Math.max(0, Number(amount) || 0);
+    if (numericAmount <= 0 || !merchant.trim()) {
+      setSubmitError('0원보다 큰 금액과 가맹점명을 입력해주세요.');
+      return;
+    }
+
     const idempotencyKey = createIdempotencyKey('qck_mon');
     const networkOffline =
       isOffline || (typeof navigator !== 'undefined' && navigator.onLine === false);
 
-    if (networkOffline) {
+    const enqueueToOffline = () => {
       offline.enqueueItem({
         idempotencyKey,
         type: 'LEDGER_EXPENSE',
@@ -132,6 +176,37 @@ export function useQuickMoneyEntry(isOffline: boolean, onSuccess?: () => void) {
         category: selectedTags.join(', ') || '일반',
         memo: `소비자: ${consumer} · ${isAssetTransfer ? '자산이동 분리' : '생활비 반영'}`,
       });
+    };
+
+    let queuedOffline = networkOffline;
+    if (networkOffline) {
+      enqueueToOffline();
+    } else if (dataSourceMode !== 'LOCAL_ONLY') {
+      const matchedLedger =
+        ledgers.find((l) => l.ledger_type === targetLedger) || ledgers[0];
+      const targetLedgerId = matchedLedger?.ledger_id || selectedLedgerMeta.value;
+      try {
+        await ledger.createTransaction(
+          targetLedgerId,
+          {
+            transactionType: entryType === 'TRANSFER_PAYMENT' ? 'TRANSFER' : 'EXPENSE',
+            amount: numericAmount,
+            merchantName: merchant.trim(),
+            categoryName: selectedTags[0]?.replace('#', '') || '생활비',
+            transactionDate: paidAt.slice(0, 10) || new Date().toISOString().split('T')[0],
+            isAssetTransfer,
+            note: `결제자: ${payer} · 소비자: ${consumer}`,
+          },
+          { mode: dataSourceMode, isOffline: networkOffline, idempotencyKey }
+        );
+      } catch (err) {
+        if (err instanceof ApiError && !err.isNetworkError && err.status !== 503) {
+          setSubmitError(err.message);
+          return;
+        }
+        enqueueToOffline();
+        queuedOffline = true;
+      }
     }
 
     setSubmitSuccess({
@@ -139,7 +214,7 @@ export function useQuickMoneyEntry(isOffline: boolean, onSuccess?: () => void) {
       amount: numericAmount.toLocaleString(),
       type: entryType === 'RECEIPT_EXPENSE' ? '영수증 지출' : '이체 지급',
       idempotencyKey,
-      queuedOffline: networkOffline,
+      queuedOffline,
     });
     if (onSuccess) onSuccess();
   };
@@ -170,6 +245,8 @@ export function useQuickMoneyEntry(isOffline: boolean, onSuccess?: () => void) {
     setIsPreviewExpanded,
     submitSuccess,
     setSubmitSuccess,
+    submitError,
+    setSubmitError,
     selectedLedgerMeta,
     handleModeChange,
     runMockOcrStage,

@@ -117,11 +117,18 @@ export function registerCoreV1Routes(
         keep_offline_session = true,
         device_hash,
       } = req.body ?? {};
+      const normalizedAgreements = Array.isArray(agreements)
+        ? agreements.map((a: Record<string, unknown>) => ({
+            termTypeCode: String(a?.termTypeCode ?? a?.term_type_code ?? '') as 'SERVICE' | 'PRIVACY' | 'MARKETING',
+            termVersionCode: String(a?.termVersionCode ?? a?.term_version_code ?? 'v1.0'),
+            agreed: Boolean(a?.agreed),
+          }))
+        : [];
       const user = await signupEmailUser(pool, {
         email: String(email),
         password: String(password),
         nickname: String(nickname),
-        agreements: Array.isArray(agreements) ? agreements : [],
+        agreements: normalizedAgreements,
       });
       const role = resolveUserRoleFromEnv(user.email, user.user_id);
       const token = signAuthToken({ userId: user.user_id, role });

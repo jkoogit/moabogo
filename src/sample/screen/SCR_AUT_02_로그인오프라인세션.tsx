@@ -8,12 +8,9 @@ import {
 } from '../../shared/ui';
 import {
   ArrowLeft,
-  Database,
   Home,
   LogIn,
   ShieldCheck,
-  Wifi,
-  WifiOff,
 } from 'lucide-react';
 import type { OfflineAuthProvider, OfflineAuthSession } from '../../contracts';
 import { authRepository, offlineRepository } from '../../services/repositories';
@@ -23,7 +20,6 @@ import {
   AuthFeedbackState,
   SocialAuthButtons,
 } from './auth/AuthSharedParts';
-import { OfflineSessionTokenCard } from './auth/OfflineSessionTokenCard';
 
 export interface SCR_AUT_02_Props {
   onSuccessLogin?: () => void;
@@ -34,19 +30,15 @@ export interface SCR_AUT_02_Props {
   onOpenOfflineViewer?: () => void;
 }
 
-const IS_DEV_MODE =
-  (import.meta as ImportMeta & { env?: { MODE?: string } }).env?.MODE !== 'production';
-
 export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> = ({
   onSuccessLogin,
   onGoSignup,
   onGoHome,
   isOffline: externalIsOffline,
-  onToggleOffline,
   onOpenOfflineViewer,
 }) => {
-  const [email, setEmail] = useState(IS_DEV_MODE ? 'host_decoy_01@example.invalid' : '');
-  const [password, setPassword] = useState(IS_DEV_MODE ? 'moabogo-decoy-2026' : '');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [keepOfflineSession, setKeepOfflineSession] = useState(true);
 
   const [is2FAEnabled, setIs2FAEnabled] = useState(false);
@@ -103,14 +95,6 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
     };
   }, []);
 
-  const handleToggleNetworkMode = () => {
-    if (onToggleOffline) {
-      onToggleOffline();
-    } else {
-      setInternalOffline((prev) => !prev);
-    }
-  };
-
   const persistSessionIfEnabled = (
     provider: OfflineAuthProvider,
     targetEmail: string,
@@ -120,7 +104,7 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
     if (keepOfflineSession) {
       const issued = offlineRepository.issueSession({
         email: targetEmail,
-        nickname: nickname || (IS_DEV_MODE ? '가명_호스트01' : targetEmail.split('@')[0] || '사용자'),
+        nickname: nickname || targetEmail.split('@')[0] || '사용자',
         provider,
       });
       setCachedSession(issued);
@@ -276,67 +260,38 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
         <div className="text-center">
           <div className="flex justify-center items-center gap-2 mb-2 flex-wrap">
             <ElmStt01 type="INDIGO" label="SCR-AUT-02 · 세션 관리" />
-            {isOffline ? (
-              <ElmStt01 type="AMBER" label="오프라인" icon={<WifiOff className="w-3 h-3" />} />
-            ) : (
-              <ElmStt01 type="EMERALD" label="온라인" icon={<Wifi className="w-3 h-3" />} />
-            )}
           </div>
           <ElmTyp01
             title="모아보고 로그인 & 세션"
-            subtitle="오프라인 PWA 무중단 세션 지속 보장 (IndexedDB)"
             className="items-center text-center"
           />
         </div>
 
-        {/* 네트워크 모드 테스트 바 (360px flex-wrap & 44px 터치타깃) */}
-        <div className="flex items-center justify-between gap-2 flex-wrap p-2.5 rounded-xl bg-slate-100/80 dark:bg-[#252529] border border-slate-200/80 dark:border-[#333338] text-xs">
-          <span className="text-[11px] text-slate-600 dark:text-slate-300 font-medium flex items-center gap-1.5 whitespace-nowrap">
-            <Database className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-            <span>네트워크 상태 전환</span>
-          </span>
-          <button
-            type="button"
-            onClick={handleToggleNetworkMode}
-            className={`min-h-[44px] px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap flex items-center justify-center ${
-              isOffline
-                ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-xs'
-                : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-300'
-            }`}
-          >
-            {isOffline ? '오프라인 (단절됨)' : '온라인 (정상연결)'}
-          </button>
-        </div>
-
-        {/* IndexedDB 오프라인 세션 토큰 현황 및 원클릭 오프라인 진입 카드 */}
-        <OfflineSessionTokenCard
-          mode="LOGIN"
-          isOffline={isOffline}
-          cachedSession={cachedSession}
-          pendingQueueCount={pendingQueueCount}
-          onOfflineLogin={handleOfflineCachedLogin}
-          onReissueSession={() => {
-            const issued = offlineRepository.issueSession({
-              email,
-              nickname: IS_DEV_MODE ? '가명_호스트01' : email.split('@')[0] || '사용자',
-              provider: 'EMAIL',
-            });
-            setCachedSession(issued);
-            setFeedback({
-              type: 'success',
-              message: `IndexedDB 오프라인 세션(${issued.maskedToken})이 재발급되었습니다.`,
-            });
-          }}
-          onRevokeSession={() => {
-            offlineRepository.revokeSession();
-            setCachedSession(null);
-            setFeedback({
-              type: 'info',
-              message: 'IndexedDB 오프라인 세션 토큰이 안전하게 폐기되었습니다.',
-            });
-          }}
-          onOpenOfflineViewer={onOpenOfflineViewer}
-        />
+        {/* 조건부 오프라인 캐시 진입 & 미동기화 대기열 알림 (평소 온라인 0건 시 숨김) */}
+        {((isOffline && cachedSession) || pendingQueueCount > 0) && (
+          <div className="p-3 rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 space-y-2 text-xs">
+            {isOffline && cachedSession && (
+              <button
+                type="button"
+                onClick={handleOfflineCachedLogin}
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5 shrink-0" />
+                <span>저장된 계정으로 오프라인 로그인 ({cachedSession.email})</span>
+              </button>
+            )}
+            {pendingQueueCount > 0 && onOpenOfflineViewer && (
+              <button
+                type="button"
+                onClick={onOpenOfflineViewer}
+                className="w-full text-left text-[11px] font-semibold text-amber-700 dark:text-amber-300 hover:underline cursor-pointer flex items-center justify-between"
+              >
+                <span>오프라인 동기화 대기열 {pendingQueueCount}건</span>
+                <span>확인 →</span>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* 3대 소셜 1초 간편 로그인 */}
         {!is2FAStep && (
@@ -384,12 +339,11 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
                 />
               </div>
 
-              <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900/50">
+              <div className="pt-0.5">
                 <ElmChk01
                   checked={keepOfflineSession}
                   onChange={setKeepOfflineSession}
-                  label="오프라인 무중단 세션 유지 (IndexedDB)"
-                  description="네트워크 단절 시에도 기기 로컬 IndexedDB 세션으로 가계부에 진입합니다."
+                  label="이 기기에 로그인 세션 유지"
                 />
               </div>
 

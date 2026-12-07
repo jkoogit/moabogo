@@ -34,8 +34,14 @@ import {
   useNonPassiveHorizontalScroll,
 } from './ledgerSampleConstants';
 import { clientStorage } from '../../../shared/lib/clientStorage';
+import { useRepositories } from '../../../app/RepositoryContext';
+import { p05FinanceApi } from '../../../services/repositories/ledgerRepository';
 
 export function useLedgerDetail() {
+  const {
+    dataSourceMode,
+    repositories: { ledger },
+  } = useRepositories();
   // [슬라이드드래그휠 전파 차단 3대 Ref]
   const bookshelfFilterBarRef = useNonPassiveHorizontalScroll<HTMLDivElement>(); // CSS Selector 1
   const mainAxisSwitchBarRef = useNonPassiveHorizontalScroll<HTMLDivElement>();  // CSS Selector 2
@@ -227,6 +233,118 @@ export function useLedgerDetail() {
     () => ledgers.find((l) => l.id === activeLedgerId) || ledgers[0],
     [ledgers, activeLedgerId]
   );
+
+  // [6P-03 Wave 2] 실 DB 가계부 목록 동기화
+  useEffect(() => {
+    if (dataSourceMode === 'LOCAL_ONLY') return;
+    let active = true;
+    ledger
+      .listLedgers({ mode: dataSourceMode })
+      .then((remoteLedgers) => {
+        if (!active) return;
+        if (dataSourceMode === 'API_ONLY' || remoteLedgers.length > 0) {
+          const mapped: LedgerBook[] = remoteLedgers.map((rl, idx) => ({
+            id: rl.ledgerId,
+            title: rl.ledgerName,
+            type: rl.ledgerType as LedgerType,
+            periodType: rl.isInstance ? 'SHORT_TERM' : 'LONG_TERM',
+            subType: 'STANDARD',
+            closingStatus: 'OPEN',
+            description: `${rl.ledgerType} · ${rl.role || 'OWNER'}`,
+            balance: 0,
+            currency: 'KRW',
+            designStyle: idx % 2 === 0 ? 'LEATHER' : 'HARDCOVER',
+            colorTheme: {
+              bg: 'from-emerald-900/10 via-emerald-800/5 to-transparent',
+              border: 'border-emerald-600/40',
+              spineGrad: 'bg-gradient-to-r from-emerald-800 via-teal-800 to-emerald-950 text-emerald-100',
+              labelBg: 'bg-emerald-950/80 border border-emerald-500/40',
+              labelText: 'text-emerald-300',
+              bookmarkColor: 'bg-emerald-500 text-white',
+              accent: 'text-emerald-600 dark:text-emerald-400',
+            },
+            membersCount: 1,
+            createdAt: rl.createdAt || '2026-12-08',
+            settlementCycle: '매월 말일 결산',
+          }));
+          setLedgers(mapped);
+          if (mapped.length > 0 && !mapped.some((m) => m.id === activeLedgerId)) {
+            setActiveLedgerId(mapped[0].id);
+          }
+        }
+      })
+      .catch(() => {
+        // API_ONLY 조회 오류는 아래 거래 조회 또는 배너로 처리
+      });
+    return () => {
+      active = false;
+    };
+  }, [dataSourceMode, ledger]);
+
+  // [6P-03 Wave 2] 선택된 가계부의 거래 내역 및 반복규칙 실 DB 동기화
+  useEffect(() => {
+    if (dataSourceMode === 'LOCAL_ONLY' || !activeLedgerId) return;
+    let active = true;
+    ledger
+      .listTransactions(activeLedgerId, { mode: dataSourceMode })
+      .then((remoteTxs) => {
+        if (!active) return;
+        if (dataSourceMode === 'API_ONLY' || remoteTxs.length > 0) {
+          const mappedTxs: LedgerTransaction[] = remoteTxs.map((tx) => ({
+            id: tx.transactionId,
+            ledgerId: tx.ledgerId,
+            title: tx.merchantName,
+            type: tx.transactionType as LedgerTransaction['type'],
+            amount: tx.amount,
+            category: tx.categoryName,
+            date: tx.transactionDate,
+            payerName: '나',
+            note: tx.note || '',
+            isAssetTransfer: Boolean(tx.isAssetTransfer),
+            reconciliationStatus: 'CONFIRMED',
+            tagNames: [tx.categoryName],
+          }));
+          setTransactionsMap((prev) => ({
+            ...prev,
+            [activeLedgerId]: mappedTxs,
+          }));
+        }
+      })
+      .catch(() => {
+        // API 오류 시 기존 상태 유지(폴백 마스킹 방지)
+      });
+
+    p05FinanceApi
+      .listRecurringRules(activeLedgerId, { mode: dataSourceMode })
+      .then((rules) => {
+        if (!active || !Array.isArray(rules)) return;
+        if (dataSourceMode === 'API_ONLY' || rules.length > 0) {
+          setFixedIncomeRules(
+            rules.map((r: unknown, idx) => {
+              const row = r as Record<string, unknown>;
+              return {
+                id: String(row.ruleId ?? row.rule_id ?? `fix-${idx}`),
+                name: String(row.ruleName ?? row.rule_name ?? '정기 규칙'),
+                amount: Number(row.amount ?? 0),
+                dayOfMonth: Number(row.dayOfMonth ?? row.day_of_month ?? 25),
+                category: (String(row.categoryName ?? row.category_name ?? '기타') as FixedIncomeRule['category']),
+                targetLedgerTitle: currentLedger?.title || '가계부',
+                targetLedgerId: activeLedgerId,
+                account: '주거래 통장',
+                notifyEnabled: Boolean(row.activeYn ?? row.active_yn ?? true),
+              };
+            })
+          );
+        }
+      })
+      .catch(() => {
+        // 반복규칙 조회 실패 시 기존 상태 유지
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [dataSourceMode, activeLedgerId, ledger]);
 
   // --------------------------------------------------------------------------
   // 1-1. 전체 장부 기준 최대 금액 및 두께 비율 계산 (전체 장부 기준 상대적 두께)
@@ -1563,7 +1681,7 @@ export function useLedgerDetail() {
     setNoticeMessage(`✓ 고정수입 규칙 "${rule.name}"이(가) 저장되었습니다.`);
   };
 
-  const handleCreateTransaction = (e: React.FormEvent) => {
+  const handleCreateTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTxTitle.trim() || !newTxAmount) return;
 
@@ -1642,8 +1760,37 @@ export function useLedgerDetail() {
       finalNote = `[자산이동] ${transferFrom} ➔ ${transferTo} (${transferReason})`;
     }
 
+    let createdTxId = `tx-${Date.now()}`;
+    if (dataSourceMode !== 'LOCAL_ONLY') {
+      try {
+        const created = await ledger.createTransaction(
+          activeLedgerId,
+          {
+            transactionType: newTxType,
+            amount: amt,
+            merchantName: newTxTitle.trim(),
+            categoryName: finalCategory,
+            transactionDate: new Date().toISOString().slice(0, 10),
+            isAssetTransfer: isTransfer,
+            note: finalNote,
+          },
+          {
+            mode: dataSourceMode,
+            idempotencyKey: `led_${activeLedgerId}_${Date.now()}`,
+          }
+        );
+        if (created?.transactionId) {
+          createdTxId = created.transactionId;
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '거래 내역 저장 중 오류가 발생했습니다.';
+        setNoticeMessage(`⚠️ ${msg}`);
+        return;
+      }
+    }
+
     const newTx: LedgerTransaction = {
-      id: `tx-${Date.now()}`,
+      id: createdTxId,
       ledgerId: activeLedgerId,
       title: newTxTitle.trim(),
       type: newTxType,
@@ -1706,13 +1853,26 @@ export function useLedgerDetail() {
     setIsRuleFormOpen(true);
   };
 
-  const handleSaveRule = (e: React.FormEvent) => {
+  const handleSaveRule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ruleFormName.trim() || !ruleFormAmount) return;
     const amt = parseInt(ruleFormAmount.replace(/[^0-9]/g, '') || '0', 10);
-    const day = parseInt(ruleFormDay.replace(/[^0-9]/g, '') || '25', 10);
+    const day = Math.min(31, Math.max(1, parseInt(ruleFormDay.replace(/[^0-9]/g, '') || '25', 10)));
 
     if (editingRuleId) {
+      if (dataSourceMode !== 'LOCAL_ONLY') {
+        try {
+          await p05FinanceApi.updateRecurringRule(
+            editingRuleId,
+            { activeYn: ruleFormNotify, amount: amt, dayOfMonth: day },
+            { mode: dataSourceMode }
+          );
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '반복 규칙 수정 중 오류가 발생했습니다.';
+          setNoticeMessage(`⚠️ ${msg}`);
+          return;
+        }
+      }
       setFixedIncomeRules((prev) =>
         prev.map((r) =>
           r.id === editingRuleId
@@ -1720,7 +1880,7 @@ export function useLedgerDetail() {
                 ...r,
                 name: ruleFormName.trim(),
                 amount: amt,
-                dayOfMonth: Math.min(31, Math.max(1, day)),
+                dayOfMonth: day,
                 category: ruleFormCategory,
                 targetLedgerTitle: ruleFormLedger.trim() || currentLedger.title,
                 targetLedgerId: r.targetLedgerId || activeLedgerId,
@@ -1732,11 +1892,33 @@ export function useLedgerDetail() {
       );
       setNoticeMessage(`✓ 고정수입 규칙 "${ruleFormName.trim()}"이(가) 수정되었습니다.`);
     } else {
+      let createdRuleId = `fix-${Date.now()}`;
+      if (dataSourceMode !== 'LOCAL_ONLY') {
+        try {
+          const res = (await p05FinanceApi.createRecurringRule(
+            activeLedgerId,
+            {
+              ruleName: ruleFormName.trim(),
+              amount: amt,
+              dayOfMonth: day,
+              categoryName: ruleFormCategory,
+            },
+            { mode: dataSourceMode }
+          )) as Record<string, unknown>;
+          if (res?.ruleId || res?.rule_id) {
+            createdRuleId = String(res.ruleId ?? res.rule_id);
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '반복 규칙 추가 중 오류가 발생했습니다.';
+          setNoticeMessage(`⚠️ ${msg}`);
+          return;
+        }
+      }
       const newRule: FixedIncomeRule = {
-        id: `fix-${Date.now()}`,
+        id: createdRuleId,
         name: ruleFormName.trim(),
         amount: amt,
-        dayOfMonth: Math.min(31, Math.max(1, day)),
+        dayOfMonth: day,
         category: ruleFormCategory,
         targetLedgerTitle: ruleFormLedger.trim() || currentLedger.title,
         targetLedgerId: activeLedgerId,
@@ -1750,7 +1932,16 @@ export function useLedgerDetail() {
     setEditingRuleId(null);
   };
 
-  const handleDeleteRule = (ruleId: string, ruleName: string) => {
+  const handleDeleteRule = async (ruleId: string, ruleName: string) => {
+    if (dataSourceMode !== 'LOCAL_ONLY') {
+      try {
+        await p05FinanceApi.deleteRecurringRule(ruleId, { mode: dataSourceMode });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '반복 규칙 삭제 중 오류가 발생했습니다.';
+        setNoticeMessage(`⚠️ ${msg}`);
+        return;
+      }
+    }
     setFixedIncomeRules((prev) => prev.filter((r) => r.id !== ruleId));
     setNoticeMessage(`✓ 고정수입 규칙 "${ruleName}"이(가) 삭제되었습니다.`);
   };

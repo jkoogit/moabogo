@@ -237,7 +237,7 @@ test('Wave 1 API: 회원가입 검증(400/409), 2FA 로그인, 설정 낙관적 
     });
     assert.equal(badSignup.status, 400);
 
-    // 2. 중복 이메일 409
+    // 2. 중복 이메일 409 (apiClient snake_case 직렬화 규약 호환성 동시 검증)
     const dupSignup = await fetch(`${baseUrl}/api/v1/auth/signup`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -246,8 +246,8 @@ test('Wave 1 API: 회원가입 검증(400/409), 2FA 로그인, 설정 낙관적 
         password: 'Password123!',
         nickname: '중복',
         agreements: [
-          { termTypeCode: 'SERVICE', termVersionCode: 'v1.0', agreed: true },
-          { termTypeCode: 'PRIVACY', termVersionCode: 'v1.0', agreed: true },
+          { term_type_code: 'SERVICE', term_version_code: 'v1.0', agreed: true },
+          { term_type_code: 'PRIVACY', term_version_code: 'v1.0', agreed: true },
         ],
       }),
     });

@@ -47,27 +47,29 @@ export const SocialAuthButtons: React.FC<SocialAuthButtonsProps> = ({
   disabled = false,
   onSelect,
 }) => {
-  const actionLabel = mode === 'SIGNUP' ? '간편 소셜 3초 가입' : '간편 소셜 1초 로그인';
+  const actionLabel = mode === 'SIGNUP' ? '간편 소셜 3초 가입' : '간편인증';
   const hintLabel =
     disabled
       ? '오프라인 중 소셜 인증 차단'
       : mode === 'SIGNUP'
       ? '인증 불필요 즉시 시작'
-      : '오프라인 토큰 자동 발급';
+      : null;
 
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2 flex-wrap text-xs font-semibold text-slate-600 dark:text-slate-400">
         <span className="whitespace-nowrap">{actionLabel}</span>
-        <span
-          className={`text-[11px] font-normal whitespace-nowrap ${
-            disabled
-              ? 'text-amber-600 dark:text-amber-400 font-semibold'
-              : 'text-indigo-600 dark:text-indigo-400'
-          }`}
-        >
-          {hintLabel}
-        </span>
+        {hintLabel && (
+          <span
+            className={`text-[11px] font-normal whitespace-nowrap ${
+              disabled
+                ? 'text-amber-600 dark:text-amber-400 font-semibold'
+                : 'text-indigo-600 dark:text-indigo-400'
+            }`}
+          >
+            {hintLabel}
+          </span>
+        )}
       </div>
 
       <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
