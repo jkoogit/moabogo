@@ -443,3 +443,69 @@ test('7P-03 Honey-Token 재사용 적발, Shadow Routing, JA3/JA4 핑거프린�
     },
   );
 });
+
+test('7P-04 침투·트랩 13종 전수 매트릭스, 위변조 쿠키 방어 및 정상 대시보드 오탐 방지 E2E 검증', async () => {
+  clearDecoyAuditLogs();
+  clearIssuedHoneyTokens();
+  const store = createDecoyQuarantineStore();
+
+  await withTestServer(
+    (app) => {
+      app.use(
+        createDecoyHoneypotMiddleware(
+          {
+            enabled: true,
+            ttlMs: 60_000,
+            rateLimitMax: 100,
+            cookieSecret: 'p04_e2e_secret_0123456789abcdef',
+            probeThreshold: 12,
+          },
+          store,
+        ),
+      );
+      app.get('/api/v1/user/me', (_req, res) => res.json({ ok: 'me' }));
+      app.get('/api/v1/user/settings', (_req, res) => res.json({ ok: 'settings' }));
+      app.get('/api/v1/ledgers', (_req, res) => res.json({ ok: 'ledgers' }));
+      app.get('/api/v1/goals', (_req, res) => res.json({ ok: 'goals' }));
+      app.get('/api/v1/duties', (_req, res) => res.json({ ok: 'duties' }));
+    },
+    async (baseUrl) => {
+      // 1) 정상 대시보드 초기 로딩(서로 다른 GET API 5건 연속 호출) 오탐 없이 모두 200 통과
+      const normalPaths = [
+        '/api/v1/user/me',
+        '/api/v1/user/settings',
+        '/api/v1/ledgers',
+        '/api/v1/goals',
+        '/api/v1/duties',
+      ];
+      for (const p of normalPaths) {
+        const res = await fetch(`${baseUrl}${p}`, {
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0' },
+        });
+        assert.equal(res.status, 200);
+      }
+      assert.equal(store.list().length, 0);
+
+      // 2) 위변조된 mb_hv_trace 쿠키가 정상 요청에 혼입되어도 신뢰 토큰으로 수락되지 않음
+      const forgedRes = await fetch(`${baseUrl}/api/v1/ledgers`, {
+        headers: {
+          cookie: `${DECOY_TRACE_COOKIE_NAME}=forged_id.deadbeefcafebabe`,
+          'User-Agent': 'Mozilla/5.0 NormalBrowser',
+        },
+      });
+      assert.equal(forgedRes.status, 200);
+      assert.equal(store.list().length, 0);
+
+      // 3) 스캐너 트랩 13종 전수 독립 Sinkhole 검증 (매 경로마다 store 초기화)
+      for (const trapPath of SCANNER_TRAP_PATHS) {
+        store.clear();
+        const res = await fetch(`${baseUrl}${trapPath}`, {
+          headers: { 'User-Agent': 'Mozilla/5.0 ScannerTest' },
+        });
+        assert.equal(res.status, 200, `트랩 경로 ${trapPath} 는 200 가명 응답이어야 함`);
+        assert.ok(extractTraceCookie(res.headers.get('set-cookie')), `${trapPath} 쿠키 발급 누락`);
+        assert.equal(store.list().length, 1, `${trapPath} 호출 후 독립 격리 1건 생성 필요`);
+      }
+    },
+  );
+});
