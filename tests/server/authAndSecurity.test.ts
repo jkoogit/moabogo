@@ -10,6 +10,10 @@ import {
   createSecurityHeadersAndCorsMiddleware,
 } from '../../server/auth/securityMiddleware';
 import {
+  createAccessLoggerMiddleware,
+  type AccessLogEntry,
+} from '../../server/middleware/accessLogger';
+import {
   resolveJwtSecret,
   resolveUserRoleFromEnv,
   signAuthToken,
@@ -326,4 +330,54 @@ test('6P-02 Rate Limit maxEntries LRU 퇴거 및 /api/v1/auth/* 이중 카운팅
       assert.equal((await fetch(`${baseUrl}/api/v1/items`)).status, 429);
     },
   );
+});
+
+test('6P-02 JSON 구조화 액세스 로거(X-Request-Id·민감 헤더 마스킹·SSE 구분) 검증', async () => {
+  const logs: AccessLogEntry[] = [];
+
+  await withExpressApp(
+    (app) => {
+      app.use(createAccessLoggerMiddleware({ sink: (entry) => logs.push(entry) }));
+      app.get('/api/v1/ok', (_req, res) => res.json({ ok: true }));
+      app.get('/api/v1/sse', (_req, res) => {
+        res.setHeader('Content-Type', 'text/event-stream');
+        res.write('data: ping\n\n');
+        res.end();
+      });
+    },
+    async (baseUrl) => {
+      const res1 = await fetch(`${baseUrl}/api/v1/ok?token=secret123`, {
+        headers: {
+          Authorization: 'Bearer super-secret-jwt',
+          Cookie: 'sid=secret-cookie',
+          'X-Host-Token': 'host-secret',
+          'User-Agent': 'MoaBogoTest/1.0',
+        },
+      });
+      assert.equal(res1.status, 200);
+      const reqId1 = res1.headers.get('x-request-id');
+      assert.ok(reqId1 && reqId1.length >= 8);
+
+      const res2 = await fetch(`${baseUrl}/api/v1/sse`, {
+        headers: { 'X-Request-Id': 'req-custom-001' },
+      });
+      assert.equal(res2.status, 200);
+      assert.equal(res2.headers.get('x-request-id'), 'req-custom-001');
+    },
+  );
+
+  assert.equal(logs.length, 2);
+  const first = logs[0];
+  assert.equal(first.event, 'http_access');
+  assert.equal(first.level, 'info');
+  assert.equal(first.path, '/api/v1/ok'); // query string 제거 확인
+  assert.equal(first.headers.authorization, '[REDACTED]');
+  assert.equal(first.headers.cookie, '[REDACTED]');
+  assert.equal(first.headers['x-host-token'], '[REDACTED]');
+  assert.equal(first.headers['user-agent'], 'MoaBogoTest/1.0');
+  assert.ok(typeof first.latencyMs === 'number' && first.latencyMs >= 0);
+
+  const second = logs[1];
+  assert.equal(second.requestId, 'req-custom-001');
+  assert.equal(second.streamType, 'sse');
 });

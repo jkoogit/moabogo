@@ -11,6 +11,7 @@ import {
   createRateLimitMiddleware,
   createSecurityHeadersAndCorsMiddleware,
 } from './server/auth/securityMiddleware';
+import { createAccessLoggerMiddleware } from './server/middleware/accessLogger';
 import { closeDbPool, closeOpsDbPool, getDbPool, initDbPool, initOpsDbPool } from './server/db/pool';
 import { handleRouteError } from './server/routes/routeHelpers';
 import { registerCoreV1Routes } from './server/routes/coreV1Routes';
@@ -46,8 +47,9 @@ async function startServer() {
     jsonDefaultParser(req, res, next);
   });
 
-  // 호스트 허용 검증, 보안 헤더, CORS 및 API Rate Limit 미들웨어
+  // 호스트 허용 검증, 구조화 액세스 로거, 보안 헤더, CORS 및 API Rate Limit 미들웨어
   app.use(createAllowedHostsMiddleware());
+  app.use(createAccessLoggerMiddleware());
   app.use(createSecurityHeadersAndCorsMiddleware());
   app.use(
     '/api/v1/',
