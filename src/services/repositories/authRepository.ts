@@ -130,6 +130,7 @@ export const authRepository = {
       password: string;
       nickname: string;
       loginId?: string;
+      emailVerificationToken?: string;
       agreements: TermAgreementRequest[];
       keepOfflineSession?: boolean;
       deviceHash?: string;
@@ -197,6 +198,61 @@ export const authRepository = {
     });
     if (res.token) setAuthAccessToken(res.token);
     return res;
+  },
+
+  async getOAuthProviders(
+    ctx?: RepositoryContext,
+  ): Promise<{ providers: Array<{ provider: 'KAKAO' | 'NAVER' | 'GOOGLE'; configured: boolean }>; nodeEnv: string }> {
+    return apiClient.get<{
+      providers: Array<{ provider: 'KAKAO' | 'NAVER' | 'GOOGLE'; configured: boolean }>;
+      nodeEnv: string;
+    }>('/api/v1/auth/oauth/providers', { skipAuth: true, signal: ctx?.signal });
+  },
+
+  async exchangeOAuthCode(
+    code: string,
+    ctx?: RepositoryContext,
+  ): Promise<AuthSuccessDto> {
+    const res = await apiClient.post<AuthSuccessDto>(
+      '/api/v1/auth/oauth/exchange',
+      { code },
+      { skipAuth: true, signal: ctx?.signal },
+    );
+    if (res.token) setAuthAccessToken(res.token);
+    return res;
+  },
+
+  async findLoginId(
+    input: { email: string },
+    ctx?: RepositoryContext,
+  ): Promise<{ found: boolean; provider?: string; maskedLoginId?: string; maskedEmail?: string }> {
+    return apiClient.post<{ found: boolean; provider?: string; maskedLoginId?: string; maskedEmail?: string }>(
+      '/api/v1/auth/find-id',
+      input,
+      { skipAuth: true, signal: ctx?.signal },
+    );
+  },
+
+  async requestPasswordReset(
+    input: { email: string },
+    ctx?: RepositoryContext,
+  ): Promise<{ success: boolean; expiresInSeconds: number; deliveryMode: 'SMTP' | 'DEV_CONSOLE' }> {
+    return apiClient.post<{ success: boolean; expiresInSeconds: number; deliveryMode: 'SMTP' | 'DEV_CONSOLE' }>(
+      '/api/v1/auth/password-reset/request',
+      input,
+      { skipAuth: true, signal: ctx?.signal },
+    );
+  },
+
+  async confirmPasswordReset(
+    input: { email: string; code: string; newPassword: string },
+    ctx?: RepositoryContext,
+  ): Promise<{ success: boolean; message: string }> {
+    return apiClient.post<{ success: boolean; message: string }>(
+      '/api/v1/auth/password-reset/confirm',
+      input,
+      { skipAuth: true, signal: ctx?.signal },
+    );
   },
 
   async listOfflineSessions(ctx?: RepositoryContext): Promise<OfflineSessionDto[]> {

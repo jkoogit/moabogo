@@ -24,16 +24,29 @@ import {
 import { DEFAULT_AUTH_SECURITY_CONFIG } from '../../src/shared/lib/governanceDefaults';
 import type { PasswordPolicyRule } from '../../src/shared/lib/passwordPolicy';
 import {
+  consumeEmailVerificationToken,
   EmailVerificationError,
   sendEmailVerificationCode,
   verifyEmailVerificationCode,
 } from '../services/emailVerificationService';
 import {
+  buildOAuthAuthorizeUrl,
+  consumeOAuthExchangeCode,
+  exchangeOAuthCodeForProfile,
+  getOAuthProvidersStatus,
+  issueOAuthExchangeCode,
+  normalizeOAuthProvider,
+  resolveOAuthBaseUrl,
+} from '../services/oauthService';
+import {
+  assertEmailAccountExists,
+  findAccountSummaryByEmail,
   findOrCreateSocialUser,
   getUserById,
   issueOfflineSessionRecord,
   listOfflineSessions,
   loginEmailUser,
+  resetEmailUserPassword,
   revokeOfflineSessionRecord,
   signupEmailUser,
   updateUserOcrKey,
@@ -223,10 +236,15 @@ export function registerCoreV1Routes(
         password = '',
         nickname = '',
         login_id = '',
+        email_verification_token = '',
         agreements = [],
         keep_offline_session = true,
         device_hash,
       } = req.body ?? {};
+      const tokenStr = String(email_verification_token || '').trim();
+      if (tokenStr || process.env.NODE_ENV === 'production') {
+        consumeEmailVerificationToken(String(email), tokenStr);
+      }
       const configs = await listGovernanceConfigs(pool, 'SECURITY');
       const pwRow = configs.find((c) => c.config_key_code === 'AUTH_PASSWORD_POLICY');
       const passwordPolicy = (pwRow?.config_payload_json ??
@@ -260,6 +278,47 @@ export function registerCoreV1Routes(
         ...(offlineSession ? { offline_session: offlineSession } : {}),
         message: '회원가입이 완료되었습니다.',
       });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  }));
+
+  app.post('/api/v1/auth/find-id', requireDb, asyncHandler(async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    try {
+      const email = String(req.body?.email ?? '').trim();
+      const summary = await findAccountSummaryByEmail(pool, email);
+      res.json(summary);
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  }));
+
+  app.post('/api/v1/auth/password-reset/request', requireDb, asyncHandler(async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    try {
+      const email = String(req.body?.email ?? '').trim();
+      await assertEmailAccountExists(pool, email);
+      const sendRes = await sendEmailVerificationCode(email, 'PASSWORD_RESET');
+      res.json(sendRes);
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  }));
+
+  app.post('/api/v1/auth/password-reset/confirm', requireDb, asyncHandler(async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    try {
+      const email = String(req.body?.email ?? '').trim();
+      const code = String(req.body?.code ?? '').trim();
+      const newPassword = String(req.body?.new_password ?? req.body?.newPassword ?? '');
+      verifyEmailVerificationCode(email, code);
+      const configs = await listGovernanceConfigs(pool, 'SECURITY');
+      const pwRow = configs.find((c) => c.config_key_code === 'AUTH_PASSWORD_POLICY');
+      const passwordPolicy = (pwRow?.config_payload_json ??
+        DEFAULT_AUTH_SECURITY_CONFIG.passwordPolicy) as PasswordPolicyRule;
+      await resetEmailUserPassword(pool, { email, newPassword, passwordPolicy });
+      res.json({ success: true, message: '비밀번호가 성공적으로 재설정되었습니다.' });
     } catch (err) {
       handleRouteError(res, err);
     }
@@ -347,6 +406,72 @@ export function registerCoreV1Routes(
       handleRouteError(res, err);
     }
   }));
+
+  app.get('/api/v1/auth/oauth/providers', (_req, res) => {
+    res.json({
+      providers: getOAuthProvidersStatus(),
+      nodeEnv: process.env.NODE_ENV || 'development',
+    });
+  });
+
+  app.get('/api/v1/auth/oauth/:provider/authorize', (req, res) => {
+    try {
+      const provider = normalizeOAuthProvider(String(req.params.provider || ''));
+      const mode = String(req.query.mode || 'LOGIN').toUpperCase() === 'SIGNUP' ? 'SIGNUP' : 'LOGIN';
+      const reqOrigin = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+      const authorizeUrl = buildOAuthAuthorizeUrl(provider, reqOrigin, mode);
+      res.redirect(302, authorizeUrl);
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  });
+
+  app.get('/api/v1/auth/oauth/:provider/callback', requireDb, asyncHandler(async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    const reqOrigin = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+    const baseUrl = resolveOAuthBaseUrl(reqOrigin);
+    try {
+      const provider = normalizeOAuthProvider(String(req.params.provider || ''));
+      const code = String(req.query.code || '');
+      const state = String(req.query.state || '');
+      if (!code || !state) {
+        res.redirect(302, `${baseUrl}/?oauth_error=${encodeURIComponent('소셜 인증 코드가 누락되었습니다.')}`);
+        return;
+      }
+      const { profile } = await exchangeOAuthCodeForProfile(provider, code, state);
+      const user = await findOrCreateSocialUser(pool, {
+        provider: profile.provider,
+        providerId: profile.providerId,
+        email: profile.email,
+        nickname: profile.nickname,
+      });
+      const role = resolveUserRoleFromEnv(user.email, user.user_id);
+      const token = signAuthToken({ userId: user.user_id, role });
+      const offlineSession = await issueOfflineSessionRecord(pool, user.user_id, user.provider || provider);
+      const exchangeCode = issueOAuthExchangeCode({
+        success: true,
+        user,
+        role,
+        token,
+        offlineSession,
+        message: '소셜 로그인 성공',
+      });
+      res.redirect(302, `${baseUrl}/?oauth_code=${encodeURIComponent(exchangeCode)}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '소셜 인증 처리 중 오류가 발생했습니다.';
+      res.redirect(302, `${baseUrl}/?oauth_error=${encodeURIComponent(msg)}`);
+    }
+  }));
+
+  app.post('/api/v1/auth/oauth/exchange', (req, res) => {
+    try {
+      const code = String(req.body?.code || '');
+      const payload = consumeOAuthExchangeCode(code);
+      res.json(payload);
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  });
 
   app.post('/api/v1/auth/social-login', requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;

@@ -114,22 +114,39 @@ export async function findOrCreateSocialUser(
     await exec.query(`SELECT set_config('app.auth_flow', 'social_login', true)`);
     const provider = (input.provider || 'KAKAO').toUpperCase();
     const email = input.email?.trim() || null;
+    const providerIdInput = input.providerId?.trim() || null;
 
-    const existing = await exec.query<UserDbRow>(
-      email
-        ? `SELECT user_id::text, email_text, nickname_name, provider_code, provider_id,
+    let existing = providerIdInput
+      ? await exec.query<UserDbRow>(
+          `SELECT user_id::text, email_text, nickname_name, provider_code, provider_id,
+                  role_code, status_code, two_factor_enabled_yn,
                   personal_ocr_key_masked, created_at, version
              FROM public.users
-            WHERE provider_code = $1 AND email_text = $2 AND deleted_yn = FALSE
-            LIMIT 1`
-        : `SELECT user_id::text, email_text, nickname_name, provider_code, provider_id,
-                  personal_ocr_key_masked, created_at, version
-             FROM public.users
-            WHERE provider_code = $1 AND deleted_yn = FALSE
-            ORDER BY created_at DESC
+            WHERE provider_code = $1 AND provider_id = $2 AND deleted_yn = FALSE
             LIMIT 1`,
-      email ? [provider, email] : [provider],
-    );
+          [provider, providerIdInput],
+        )
+      : { rows: [] as UserDbRow[] };
+
+    if (!existing.rows[0]) {
+      existing = await exec.query<UserDbRow>(
+        email
+          ? `SELECT user_id::text, email_text, nickname_name, provider_code, provider_id,
+                    role_code, status_code, two_factor_enabled_yn,
+                    personal_ocr_key_masked, created_at, version
+               FROM public.users
+              WHERE provider_code = $1 AND email_text = $2 AND deleted_yn = FALSE
+              LIMIT 1`
+          : `SELECT user_id::text, email_text, nickname_name, provider_code, provider_id,
+                    role_code, status_code, two_factor_enabled_yn,
+                    personal_ocr_key_masked, created_at, version
+               FROM public.users
+              WHERE provider_code = $1 AND deleted_yn = FALSE
+              ORDER BY created_at DESC
+              LIMIT 1`,
+        email ? [provider, email] : [provider],
+      );
+    }
 
     if (existing.rows[0]) {
       const audit = buildUpdateAudit(actor ?? { by: existing.rows[0].user_id });
@@ -354,9 +371,9 @@ export async function loginEmailUser(
   input: { email: string; password: string },
   actor?: AuditActor,
 ): Promise<{ user: PersistedUser; requires2fa: boolean }> {
-  const email = input.email.trim().toLowerCase();
-  if (!email || !input.password) {
-    throw new RepositoryValidationError('이메일과 비밀번호를 모두 입력해주세요.');
+  const identifier = input.email.trim().toLowerCase();
+  if (!identifier || !input.password) {
+    throw new RepositoryValidationError('아이디(이메일)와 비밀번호를 모두 입력해주세요.');
   }
 
   return withTransaction(pool, async (client) => {
@@ -366,13 +383,14 @@ export async function loginEmailUser(
               role_code, status_code, two_factor_enabled_yn,
               personal_ocr_key_masked, created_at, version
          FROM public.users
-        WHERE lower(email_text) = $1 AND deleted_yn = FALSE
+        WHERE deleted_yn = FALSE
+          AND (lower(email_text) = $1 OR (provider_code = 'EMAIL' AND lower(provider_id) = $1))
         LIMIT 1`,
-      [email],
+      [identifier],
     );
     const row = found.rows[0];
     if (!row || !verifyPassword(input.password, row.password_hash)) {
-      throw new UnauthorizedError('이메일 또는 비밀번호가 올바르지 않습니다.');
+      throw new UnauthorizedError('아이디(이메일) 또는 비밀번호가 올바르지 않습니다.');
     }
     if (row.status_code && row.status_code !== 'ACTIVE') {
       throw new UnauthorizedError('비활성화된 계정입니다. 관리자에게 문의해주세요.');
@@ -397,6 +415,109 @@ export async function loginEmailUser(
     }
 
     return { user: mapUserRow(row), requires2fa: true };
+  });
+}
+
+function maskIdentifier(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.length <= 3) return `${trimmed[0] || ''}**`;
+  return `${trimmed.slice(0, 2)}${'*'.repeat(Math.min(6, trimmed.length - 3))}${trimmed.slice(-1)}`;
+}
+
+export async function findAccountSummaryByEmail(
+  pool: Pool,
+  rawEmail: string,
+): Promise<{ found: boolean; provider?: string; maskedLoginId?: string; maskedEmail?: string }> {
+  const email = rawEmail.trim().toLowerCase();
+  if (!email || !email.includes('@')) {
+    throw new RepositoryValidationError('유효한 이메일 주소를 입력해주세요.');
+  }
+  return withTransaction(pool, async (client) => {
+    await client.query(`SELECT set_config('app.auth_flow', 'social_login', true)`);
+    const res = await client.query<UserDbRow>(
+      `SELECT user_id::text, email_text, nickname_name, provider_code, provider_id, created_at, version
+         FROM public.users
+        WHERE lower(email_text) = $1 AND deleted_yn = FALSE
+        LIMIT 1`,
+      [email],
+    );
+    const row = res.rows[0];
+    if (!row) {
+      return { found: false };
+    }
+    const [localPart, domainPart] = (row.email_text || '').split('@');
+    const maskedEmail = domainPart ? `${maskIdentifier(localPart)}@${domainPart}` : undefined;
+    return {
+      found: true,
+      provider: row.provider_code,
+      maskedLoginId: row.provider_id ? maskIdentifier(row.provider_id) : undefined,
+      maskedEmail,
+    };
+  });
+}
+
+export async function assertEmailAccountExists(pool: Pool, rawEmail: string): Promise<void> {
+  const email = rawEmail.trim().toLowerCase();
+  if (!email || !email.includes('@')) {
+    throw new RepositoryValidationError('유효한 이메일 주소를 입력해주세요.');
+  }
+  await withTransaction(pool, async (client) => {
+    await client.query(`SELECT set_config('app.auth_flow', 'social_login', true)`);
+    const res = await client.query<{ user_id: string; provider_code: string }>(
+      `SELECT user_id::text, provider_code
+         FROM public.users
+        WHERE lower(email_text) = $1 AND deleted_yn = FALSE
+        LIMIT 1`,
+      [email],
+    );
+    const row = res.rows[0];
+    if (!row) {
+      throw new RepositoryValidationError('해당 이메일로 가입된 계정을 찾을 수 없습니다.');
+    }
+    if (row.provider_code !== 'EMAIL') {
+      throw new RepositoryValidationError(`${row.provider_code} 소셜 가입 계정입니다. 소셜 간편 로그인을 이용해주세요.`);
+    }
+  });
+}
+
+export async function resetEmailUserPassword(
+  pool: Pool,
+  input: { email: string; newPassword: string; passwordPolicy?: PasswordPolicyRule },
+  actor?: AuditActor,
+): Promise<void> {
+  const email = input.email.trim().toLowerCase();
+  const pwCheck = validatePasswordAgainstPolicy(
+    input.newPassword || '',
+    input.passwordPolicy ?? { minLength: 8 },
+  );
+  if (!pwCheck.valid) {
+    throw new RepositoryValidationError(pwCheck.message || '비밀번호 규칙을 확인해주세요.');
+  }
+  await withTransaction(pool, async (client) => {
+    await client.query(`SELECT set_config('app.auth_flow', 'social_login', true)`);
+    const found = await client.query<{ user_id: string; provider_code: string }>(
+      `SELECT user_id::text, provider_code
+         FROM public.users
+        WHERE lower(email_text) = $1 AND deleted_yn = FALSE
+        LIMIT 1`,
+      [email],
+    );
+    const row = found.rows[0];
+    if (!row || row.provider_code !== 'EMAIL') {
+      throw new RepositoryValidationError('비밀번호를 재설정할 수 있는 이메일 계정이 아닙니다.');
+    }
+    const audit = buildUpdateAudit(actor ?? { by: row.user_id });
+    const pwHash = hashPassword(input.newPassword);
+    await client.query(
+      `UPDATE public.users
+          SET password_hash = $1,
+              updated_sys = $2,
+              updated_by = $3,
+              version = version + 1
+        WHERE user_id = $4 AND deleted_yn = FALSE`,
+      [pwHash, audit.updated_sys, audit.updated_by, row.user_id],
+    );
   });
 }
 

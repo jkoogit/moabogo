@@ -66,6 +66,7 @@ import type {
 } from '../../../contracts';
 import { useRepositories } from '../../../app/RepositoryContext';
 import { authRepository } from '../../../services/repositories';
+import { ApiError } from '../../../services/apiClient';
 import {
   applyDashboardPreset,
   DASHBOARD_DEFAULT_MODULES,
@@ -939,6 +940,28 @@ export function useDashboardState({
         setSettingsVersion(updated.version);
       })
       .catch((err) => {
+        if (err instanceof ApiError && err.status === 409) {
+          void preferences
+            .fetchUserSettings({ mode: dataSourceMode })
+            .then((latest) => {
+              if (latest) {
+                setSettingsVersion(latest.version);
+                if (latest.dashboardPresetCode) {
+                  setCurrentPreset(latest.dashboardPresetCode as DashboardPreset);
+                  preferences.saveDashboardPreset(latest.dashboardPresetCode as DashboardPreset);
+                }
+                if (Array.isArray(latest.dashboardLayoutJson) && latest.dashboardLayoutJson.length > 0) {
+                  setModules(latest.dashboardLayoutJson);
+                  preferences.saveDashboardModules(latest.dashboardLayoutJson);
+                }
+              }
+              showToast('⚠ 다른 탭에서 설정이 변경되어 최신 상태로 동기화했습니다. 다시 적용해주세요.');
+            })
+            .catch(() => {
+              showToast('대시보드 설정 버전 충돌(409)이 발생했습니다. 새로고침 후 다시 시도해주세요.');
+            });
+          return;
+        }
         showToast(
           err instanceof Error ? `대시보드 설정 저장 오류: ${err.message}` : '설정 저장 실패',
         );
@@ -947,40 +970,34 @@ export function useDashboardState({
 
   // 프리셋 적용 (SSOT 동기화)
   const applyPreset = (preset: DashboardPreset) => {
+    const updated = applyDashboardPreset(preset, modules);
     setCurrentPreset(preset);
+    setModules(updated);
     preferences.saveDashboardPreset(preset);
-    setModules((prev) => {
-      const updated = applyDashboardPreset(preset, prev);
-      preferences.saveDashboardModules(updated);
-      syncDashboardToServer(preset, updated);
-      return updated;
-    });
+    preferences.saveDashboardModules(updated);
+    syncDashboardToServer(preset, updated);
     showToast(`✓ [${preset}] 대시보드 배치 프리셋이 적용되었습니다.`);
   };
 
   // 모듈 On/Off 토글 (SSOT 동기화)
   const toggleModule = (id: DashboardModuleId) => {
-    setModules((prev) => {
-      const updated = prev.map((m) => (m.id === id ? { ...m, enabled: !m.enabled } : m));
-      preferences.saveDashboardModules(updated);
-      syncDashboardToServer(currentPreset, updated);
-      return updated;
-    });
+    const updated = modules.map((m) => (m.id === id ? { ...m, enabled: !m.enabled } : m));
+    setModules(updated);
+    preferences.saveDashboardModules(updated);
+    syncDashboardToServer(currentPreset, updated);
   };
 
   // 모듈 순서 이동 (SSOT 동기화)
   const moveModule = (idx: number, direction: 'UP' | 'DOWN') => {
     const targetIdx = direction === 'UP' ? idx - 1 : idx + 1;
     if (targetIdx < 0 || targetIdx >= modules.length) return;
-    setModules((prev) => {
-      const copy = [...prev];
-      const temp = copy[idx];
-      copy[idx] = copy[targetIdx];
-      copy[targetIdx] = temp;
-      preferences.saveDashboardModules(copy);
-      syncDashboardToServer(currentPreset, copy);
-      return copy;
-    });
+    const copy = [...modules];
+    const temp = copy[idx];
+    copy[idx] = copy[targetIdx];
+    copy[targetIdx] = temp;
+    setModules(copy);
+    preferences.saveDashboardModules(copy);
+    syncDashboardToServer(currentPreset, copy);
   };
 
   // 모듈 사용 가능 여부 및 배치 순서 조회

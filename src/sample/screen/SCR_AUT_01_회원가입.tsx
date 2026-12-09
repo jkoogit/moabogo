@@ -63,6 +63,7 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
   const [isSendingCode, setIsSendingCode] = useState(false);
   const [isVerifyingCode, setIsVerifyingCode] = useState(false);
   const [isEmailVerified, setIsEmailVerified] = useState(false);
+  const [verificationToken, setVerificationToken] = useState('');
   const [timerSeconds, setTimerSeconds] = useState(180);
   const [isTimerRunning, setIsTimerRunning] = useState(false);
 
@@ -154,6 +155,18 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
     setAgreedMap(nextMap);
   };
 
+  const handleEmailChange = (val: string) => {
+    setEmail(val);
+    if (isCodeSent || isEmailVerified || verificationToken) {
+      setIsCodeSent(false);
+      setIsEmailVerified(false);
+      setVerificationToken('');
+      setEmailCode('');
+      setIsTimerRunning(false);
+      setTimerSeconds(180);
+    }
+  };
+
   const handleSendCode = async () => {
     if (isOffline) {
       setFeedback({
@@ -172,15 +185,19 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
     }
     setIsSendingCode(true);
     try {
-      await authRepository.sendEmailVerification({ email: trimmedEmail });
+      const sendRes = await authRepository.sendEmailVerification({ email: trimmedEmail });
       setIsCodeSent(true);
-      setTimerSeconds(180);
+      setTimerSeconds(sendRes.expiresInSeconds || 180);
       setIsTimerRunning(true);
       setEmailCode('');
       setIsEmailVerified(false);
+      setVerificationToken('');
       setFeedback({
         type: 'info',
-        message: `인증번호가 ${trimmedEmail}로 발송되었습니다.`,
+        message:
+          sendRes.deliveryMode === 'DEV_CONSOLE'
+            ? `개발 모드(${trimmedEmail}): 서버 콘솔 로그에서 6자리 인증번호를 확인해 입력해주세요.`
+            : `인증번호가 ${trimmedEmail}로 발송되었습니다. 메일함을 확인해주세요.`,
       });
     } catch (err) {
       const message =
@@ -211,10 +228,11 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
     }
     setIsVerifyingCode(true);
     try {
-      await authRepository.verifyEmailVerification({
+      const verifyRes = await authRepository.verifyEmailVerification({
         email: email.trim(),
         code: trimmedCode,
       });
+      setVerificationToken(verifyRes.verificationToken || '');
       setIsEmailVerified(true);
       setIsTimerRunning(false);
       setFeedback({
@@ -248,10 +266,23 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
       message: `[${provider}] 소셜 계정 연동 가입이 진행됩니다. 잠시만 기다려주세요...`,
     });
     try {
+      const providerStatus = await authRepository
+        .getOAuthProviders()
+        .then((res) => res.providers.find((p) => p.provider === providerCode))
+        .catch(() => undefined);
+
+      if (providerStatus?.configured) {
+        window.location.assign(
+          `/api/v1/auth/oauth/${providerCode.toLowerCase()}/authorize?mode=SIGNUP`,
+        );
+        return;
+      }
+
       const res = await authRepository.socialLogin({
         provider: providerCode,
+        providerId: `${providerCode.toLowerCase()}_dev_user`,
         nickname: `${provider} 회원`,
-        email: `${providerCode.toLowerCase()}_user@moabogo.app`,
+        email: `${providerCode.toLowerCase()}_dev@moabogo.local`,
         keepOfflineSession: true,
       });
       if (res.user) {
@@ -332,6 +363,7 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
         password,
         nickname: nickname.trim(),
         loginId: trimmedLoginId,
+        emailVerificationToken: verificationToken,
         agreements: agreementsPayload,
         keepOfflineSession: true,
       });
@@ -434,7 +466,7 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
               <div className="flex-1 min-w-0">
                 <ElmInp01
                   value={email}
-                  onChange={setEmail}
+                  onChange={handleEmailChange}
                   placeholder="name@example.com"
                   disabled={isEmailVerified || isOffline}
                 />

@@ -10,6 +10,8 @@ import {
   UnauthorizedError,
 } from '../db/repository';
 import { DuplicateTransactionError } from '../repositories/ledgerRepository';
+import { EmailVerificationError } from '../services/emailVerificationService';
+import { OAuthServiceError } from '../services/oauthService';
 
 export function handleRouteError(res: Response, err: unknown): void {
   if (isDbConnectionError(err)) {
@@ -19,6 +21,13 @@ export function handleRouteError(res: Response, err: unknown): void {
           ? err.message
           : '데이터베이스에 연결되어 있지 않습니다. 잠시 후 다시 시도해주세요.',
       code: 'DB_UNAVAILABLE',
+    });
+    return;
+  }
+  if (err instanceof EmailVerificationError || err instanceof OAuthServiceError) {
+    res.status(err.statusCode).json({
+      error: err.message,
+      code: err.code,
     });
     return;
   }

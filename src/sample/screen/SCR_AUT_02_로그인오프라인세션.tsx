@@ -3,14 +3,16 @@ import {
   ElmChk01,
   ElmInp01,
   ElmStt01,
-  ElmSwt01,
   ElmTyp01,
 } from '../../shared/ui';
 import {
   ArrowLeft,
   Home,
+  KeyRound,
   LogIn,
+  Search,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import type { OfflineAuthProvider, OfflineAuthSession } from '../../contracts';
 import { authRepository, offlineRepository } from '../../services/repositories';
@@ -41,10 +43,17 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
   const [password, setPassword] = useState('');
   const [keepOfflineSession, setKeepOfflineSession] = useState(true);
 
-  const [is2FAEnabled, setIs2FAEnabled] = useState(false);
   const [is2FAStep, setIs2FAStep] = useState(false);
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
+
+  const [recoveryMode, setRecoveryMode] = useState<'FIND_ID' | 'RESET_PW' | null>(null);
+  const [recoveryEmail, setRecoveryEmail] = useState('');
+  const [recoveryCode, setRecoveryCode] = useState('');
+  const [recoveryNewPassword, setRecoveryNewPassword] = useState('');
+  const [isResetCodeSent, setIsResetCodeSent] = useState(false);
+  const [recoveryFeedback, setRecoveryFeedback] = useState<AuthFeedbackState | null>(null);
+  const [isRecoverySubmitting, setIsRecoverySubmitting] = useState(false);
 
   const [internalOffline, setInternalOffline] = useState(
     typeof navigator !== 'undefined' ? !navigator.onLine : false
@@ -130,10 +139,23 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
       message: `[${provider}] 간편 로그인 진행 중... 서버 세션을 동기화합니다.`,
     });
     try {
+      const providerStatus = await authRepository
+        .getOAuthProviders()
+        .then((res) => res.providers.find((p) => p.provider === providerCode))
+        .catch(() => undefined);
+
+      if (providerStatus?.configured) {
+        window.location.assign(
+          `/api/v1/auth/oauth/${providerCode.toLowerCase()}/authorize?mode=LOGIN`,
+        );
+        return;
+      }
+
       const res = await authRepository.socialLogin({
         provider: providerCode,
-        nickname: `${provider} 사용자`,
-        email: `${providerCode.toLowerCase()}@moabogo.app`,
+        providerId: `${providerCode.toLowerCase()}_dev_user`,
+        nickname: `${provider} 회원`,
+        email: `${providerCode.toLowerCase()}_dev@moabogo.local`,
         keepOfflineSession,
       });
       if (res.user) {
@@ -222,7 +244,6 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
 
       if (res.requires2fa && res.challengeToken) {
         setChallengeToken(res.challengeToken);
-        setIs2FAEnabled(true);
         setIs2FAStep(true);
         setFeedback({
           type: 'info',
@@ -329,16 +350,6 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
                 placeholder="비밀번호 입력"
               />
 
-              <div className="pt-1">
-                <ElmSwt01
-                  checked={is2FAEnabled}
-                  onChange={setIs2FAEnabled}
-                  label="2단계 인증(2FA OTP) 보안 적용"
-                  description="로그인 시 인증기 앱(Google OTP 등) 6자리 코드를 추가 확인합니다."
-                  className="[&_span]:dark:text-zinc-200"
-                />
-              </div>
-
               <div className="pt-0.5">
                 <ElmChk01
                   checked={keepOfflineSession}
@@ -367,8 +378,6 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
                   <span>
                     {isOffline
                       ? '오프라인 캐시 로그인'
-                      : is2FAEnabled
-                      ? '다음 (2단계 OTP 인증)'
                       : '로그인'}
                   </span>
                 </button>
@@ -382,8 +391,7 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
                   <span>2단계 보안 인증 (2FA OTP)</span>
                 </div>
                 <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed break-keep">
-                  Google Authenticator 또는 OTP 보안 앱의 6자리 인증코드를 입력하세요. (테스트용:{' '}
-                  <strong className="font-mono text-indigo-600 dark:text-indigo-400">654321</strong>)
+                  계정에 등록된 OTP 보안 앱의 6자리 인증코드를 입력해주세요.
                 </p>
               </div>
 
@@ -425,12 +433,14 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
           <div className="flex items-center justify-center gap-2 text-[11px] flex-wrap">
             <button
               type="button"
-              onClick={() =>
-                setFeedback({
-                  type: 'info',
-                  message: '가입하신 이메일로 비밀번호 재설정 링크를 전송할 수 있습니다.',
-                })
-              }
+              onClick={() => {
+                setRecoveryMode('RESET_PW');
+                setRecoveryEmail(email.includes('@') ? email : '');
+                setRecoveryCode('');
+                setRecoveryNewPassword('');
+                setIsResetCodeSent(false);
+                setRecoveryFeedback(null);
+              }}
               className="min-h-[36px] px-2 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer whitespace-nowrap"
             >
               비밀번호 찾기
@@ -438,12 +448,11 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
             <span className="text-slate-300 dark:text-slate-700">·</span>
             <button
               type="button"
-              onClick={() =>
-                setFeedback({
-                  type: 'info',
-                  message: '가입 시 인증한 이메일 또는 휴대폰 번호로 아이디를 조회합니다.',
-                })
-              }
+              onClick={() => {
+                setRecoveryMode('FIND_ID');
+                setRecoveryEmail(email.includes('@') ? email : '');
+                setRecoveryFeedback(null);
+              }}
               className="min-h-[36px] px-2 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer whitespace-nowrap"
             >
               아이디 찾기
@@ -462,6 +471,175 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
           </div>
         </div>
       </div>
+
+      {/* 아이디 찾기 / 비밀번호 재설정 모달 */}
+      {recoveryMode && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={recoveryMode === 'FIND_ID' ? '아이디 찾기' : '비밀번호 재설정'}
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-[#1a1a1e] border border-slate-200 dark:border-[#27272a] shadow-2xl p-4 sm:p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#27272a] pb-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+                {recoveryMode === 'FIND_ID' ? (
+                  <Search className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                ) : (
+                  <KeyRound className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                )}
+                <span>{recoveryMode === 'FIND_ID' ? '아이디(계정) 찾기' : '비밀번호 재설정'}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRecoveryMode(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                aria-label="창 닫기"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <AuthFeedbackAlert feedback={recoveryFeedback} />
+
+            {recoveryMode === 'FIND_ID' ? (
+              <div className="space-y-3">
+                <ElmInp01
+                  label="가입 시 등록한 이메일 주소"
+                  value={recoveryEmail}
+                  onChange={setRecoveryEmail}
+                  placeholder="name@example.com"
+                />
+                <button
+                  type="button"
+                  disabled={isRecoverySubmitting || isOffline}
+                  onClick={async () => {
+                    setIsRecoverySubmitting(true);
+                    try {
+                      const res = await authRepository.findLoginId({ email: recoveryEmail.trim() });
+                      if (!res.found) {
+                        setRecoveryFeedback({
+                          type: 'error',
+                          message: '해당 이메일로 가입된 계정을 찾을 수 없습니다.',
+                        });
+                      } else if (res.provider && res.provider !== 'EMAIL') {
+                        setRecoveryFeedback({
+                          type: 'info',
+                          message: `[${res.provider}] 소셜 간편인증으로 가입된 계정(${res.maskedEmail || recoveryEmail})입니다.`,
+                        });
+                      } else {
+                        setRecoveryFeedback({
+                          type: 'success',
+                          message: `가입된 사용자 ID: ${res.maskedLoginId || '(이메일 로그인 전용)'} · 이메일: ${res.maskedEmail || recoveryEmail}`,
+                        });
+                      }
+                    } catch (err) {
+                      setRecoveryFeedback({
+                        type: 'error',
+                        message: err instanceof ApiError ? err.message : '계정 조회 중 오류가 발생했습니다.',
+                      });
+                    } finally {
+                      setIsRecoverySubmitting(false);
+                    }
+                  }}
+                  className="w-full min-h-[44px] rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                >
+                  {isRecoverySubmitting ? '조회중...' : '계정 조회'}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex items-end gap-2">
+                  <div className="flex-1 min-w-0">
+                    <ElmInp01
+                      label="가입 이메일 주소"
+                      value={recoveryEmail}
+                      onChange={setRecoveryEmail}
+                      placeholder="name@example.com"
+                      disabled={isResetCodeSent}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isRecoverySubmitting || isOffline}
+                    onClick={async () => {
+                      setIsRecoverySubmitting(true);
+                      try {
+                        const res = await authRepository.requestPasswordReset({ email: recoveryEmail.trim() });
+                        setIsResetCodeSent(true);
+                        setRecoveryFeedback({
+                          type: 'info',
+                          message:
+                            res.deliveryMode === 'DEV_CONSOLE'
+                              ? '개발 모드: 서버 콘솔 로그에서 6자리 재설정 인증번호를 확인해주세요.'
+                              : '비밀번호 재설정 인증번호 6자리를 이메일로 발송했습니다.',
+                        });
+                      } catch (err) {
+                        setRecoveryFeedback({
+                          type: 'error',
+                          message: err instanceof ApiError ? err.message : '인증번호 발송 중 오류가 발생했습니다.',
+                        });
+                      } finally {
+                        setIsRecoverySubmitting(false);
+                      }
+                    }}
+                    className="min-h-[44px] px-3.5 rounded-xl bg-slate-800 dark:bg-slate-700 hover:bg-slate-700 text-white text-xs font-semibold shrink-0 cursor-pointer"
+                  >
+                    {isResetCodeSent ? '재발송' : '인증요청'}
+                  </button>
+                </div>
+
+                {isResetCodeSent && (
+                  <>
+                    <ElmInp01
+                      label="이메일 인증번호 6자리"
+                      value={recoveryCode}
+                      onChange={setRecoveryCode}
+                      placeholder="6자리 숫자 입력"
+                    />
+                    <ElmInp01
+                      label="새 비밀번호"
+                      type="password"
+                      value={recoveryNewPassword}
+                      onChange={setRecoveryNewPassword}
+                      placeholder="8자 이상 영문/숫자/특수문자 조합"
+                    />
+                    <button
+                      type="button"
+                      disabled={isRecoverySubmitting || isOffline}
+                      onClick={async () => {
+                        setIsRecoverySubmitting(true);
+                        try {
+                          await authRepository.confirmPasswordReset({
+                            email: recoveryEmail.trim(),
+                            code: recoveryCode.trim(),
+                            newPassword: recoveryNewPassword,
+                          });
+                          setFeedback({
+                            type: 'success',
+                            message: '비밀번호가 재설정되었습니다. 새 비밀번호로 로그인해주세요.',
+                          });
+                          setRecoveryMode(null);
+                        } catch (err) {
+                          setRecoveryFeedback({
+                            type: 'error',
+                            message: err instanceof ApiError ? err.message : '비밀번호 재설정에 실패했습니다.',
+                          });
+                        } finally {
+                          setIsRecoverySubmitting(false);
+                        }
+                      }}
+                      className="w-full min-h-[44px] rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                    >
+                      {isRecoverySubmitting ? '변경중...' : '비밀번호 재설정 완료'}
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
