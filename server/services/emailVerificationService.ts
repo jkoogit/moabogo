@@ -44,33 +44,83 @@ function getSmtpConfig() {
   return { host, port, secure, user, pass, from };
 }
 
-function encodeSmtpLine(socket: net.Socket | tls.TLSSocket, line: string): Promise<string> {
+function extractEnvelopeAddress(fromValue: string): string {
+  const match = fromValue.match(/<([^>]+)>/);
+  return (match ? match[1] : fromValue).trim();
+}
+
+function readSmtpResponse(socket: net.Socket | tls.TLSSocket, timeoutMs = 8000): Promise<string> {
   return new Promise((resolve, reject) => {
-    const onData = (chunk: Buffer) => {
+    let buffer = '';
+    const timer = setTimeout(() => {
       cleanup();
-      resolve(chunk.toString('utf8'));
+      reject(new Error('SMTP response timeout'));
+    }, timeoutMs);
+
+    const onData = (chunk: Buffer) => {
+      buffer += chunk.toString('utf8');
+      const lines = buffer.split(/\r?\n/);
+      // 마지막 완전한 줄이 `NNN ...` (공백 구분) 형태일 때 SMTP 멀티라인 응답 완료
+      for (let i = lines.length - 1; i >= 0; i -= 1) {
+        const line = lines[i];
+        if (!line) continue;
+        if (/^\d{3} /.test(line)) {
+          cleanup();
+          resolve(buffer);
+          return;
+        }
+        break;
+      }
     };
     const onErr = (err: Error) => {
       cleanup();
       reject(err);
     };
     const cleanup = () => {
+      clearTimeout(timer);
       socket.off('data', onData);
       socket.off('error', onErr);
     };
     socket.on('data', onData);
     socket.on('error', onErr);
-    socket.write(`${line}\r\n`);
   });
 }
 
-async function sendViaSmtp(toEmail: string, code: string): Promise<void> {
+async function sendSmtpCommand(
+  socket: net.Socket | tls.TLSSocket,
+  command: string,
+  expectedPrefix?: string,
+): Promise<string> {
+  const waitResp = readSmtpResponse(socket);
+  socket.write(`${command}\r\n`);
+  const resp = await waitResp;
+  if (expectedPrefix && !resp.startsWith(expectedPrefix)) {
+    throw new Error(`SMTP command failed (${command.split(' ')[0]}): ${resp.trim()}`);
+  }
+  return resp;
+}
+
+function upgradeToTls(socket: net.Socket, host: string): Promise<tls.TLSSocket> {
+  return new Promise((resolve, reject) => {
+    const tlsSocket = tls.connect(
+      { socket, servername: host, rejectUnauthorized: true },
+      () => resolve(tlsSocket),
+    );
+    tlsSocket.once('error', reject);
+  });
+}
+
+async function sendViaSmtp(
+  toEmail: string,
+  code: string,
+  purpose: 'SIGNUP' | 'PASSWORD_RESET' = 'SIGNUP',
+): Promise<void> {
   const cfg = getSmtpConfig();
   if (!cfg.host) {
     throw new Error('SMTP_NOT_CONFIGURED');
   }
 
-  const socket: net.Socket | tls.TLSSocket = await new Promise((resolve, reject) => {
+  let socket: net.Socket | tls.TLSSocket = await new Promise((resolve, reject) => {
     const onErr = (err: Error) => reject(err);
     if (cfg.secure) {
       const s = tls.connect({ host: cfg.host, port: cfg.port, rejectUnauthorized: true }, () => {
@@ -88,47 +138,48 @@ async function sendViaSmtp(toEmail: string, code: string): Promise<void> {
   });
 
   try {
-    // Wait for server greeting
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('SMTP greeting timeout')), 5000);
-      socket.once('data', () => {
-        clearTimeout(timer);
-        resolve();
-      });
-      socket.once('error', (err) => {
-        clearTimeout(timer);
-        reject(err);
-      });
-    });
-
-    await encodeSmtpLine(socket, `EHLO moabogo.local`);
-    if (cfg.user && cfg.pass) {
-      await encodeSmtpLine(socket, 'AUTH LOGIN');
-      await encodeSmtpLine(socket, Buffer.from(cfg.user, 'utf8').toString('base64'));
-      const authRes = await encodeSmtpLine(socket, Buffer.from(cfg.pass, 'utf8').toString('base64'));
-      if (!authRes.startsWith('235')) {
-        throw new Error(`SMTP AUTH failed: ${authRes.trim()}`);
-      }
+    const greeting = await readSmtpResponse(socket, 5000);
+    if (!greeting.startsWith('220')) {
+      throw new Error(`SMTP greeting failed: ${greeting.trim()}`);
     }
-    await encodeSmtpLine(socket, `MAIL FROM:<${cfg.from}>`);
-    await encodeSmtpLine(socket, `RCPT TO:<${toEmail}>`);
-    await encodeSmtpLine(socket, 'DATA');
-    const subject = '=?UTF-8?B?' + Buffer.from('[모아보고] 이메일 인증번호 안내', 'utf8').toString('base64') + '?=';
+
+    const ehloRes = await sendSmtpCommand(socket, 'EHLO moabogo.local', '250');
+    if (!cfg.secure && ehloRes.toUpperCase().includes('STARTTLS')) {
+      await sendSmtpCommand(socket, 'STARTTLS', '220');
+      socket = await upgradeToTls(socket as net.Socket, cfg.host);
+      await sendSmtpCommand(socket, 'EHLO moabogo.local', '250');
+    }
+    if (cfg.user && cfg.pass) {
+      await sendSmtpCommand(socket, 'AUTH LOGIN', '334');
+      await sendSmtpCommand(socket, Buffer.from(cfg.user, 'utf8').toString('base64'), '334');
+      await sendSmtpCommand(socket, Buffer.from(cfg.pass, 'utf8').toString('base64'), '235');
+    }
+    const envelopeFrom = extractEnvelopeAddress(cfg.from);
+    await sendSmtpCommand(socket, `MAIL FROM:<${envelopeFrom}>`, '250');
+    await sendSmtpCommand(socket, `RCPT TO:<${toEmail}>`, '250');
+    await sendSmtpCommand(socket, 'DATA', '354');
+    const subjectText =
+      purpose === 'PASSWORD_RESET'
+        ? '[모아보고] 비밀번호 재설정 인증번호 안내'
+        : '[모아보고] 이메일 인증번호 안내';
+    const subject = '=?UTF-8?B?' + Buffer.from(subjectText, 'utf8').toString('base64') + '?=';
+    const bodyLead =
+      purpose === 'PASSWORD_RESET'
+        ? `모아보고 비밀번호 재설정 인증번호는 [${code}] 입니다.`
+        : `모아보고 회원가입 인증번호는 [${code}] 입니다.`;
     const body = [
       `From: ${cfg.from}`,
       `To: ${toEmail}`,
       `Subject: ${subject}`,
+      'MIME-Version: 1.0',
       'Content-Type: text/plain; charset=UTF-8',
       '',
-      `모아보고 회원가입 인증번호는 [${code}] 입니다.`,
+      bodyLead,
       '인증번호는 발송 후 3분 동안 유효합니다.',
       '.',
     ].join('\r\n');
-    const dataRes = await encodeSmtpLine(socket, body);
-    if (!dataRes.startsWith('250')) {
-      throw new Error(`SMTP DATA failed: ${dataRes.trim()}`);
-    }
-    await encodeSmtpLine(socket, 'QUIT');
+    await sendSmtpCommand(socket, body, '250');
+    await sendSmtpCommand(socket, 'QUIT');
   } finally {
     socket.end();
   }
@@ -149,7 +200,10 @@ export class EmailVerificationError extends Error {
  * - SMTP_HOST 환경변수 설정 시 실제 SMTP 발송
  * - 미설정 시 운영환경(production)에서는 503 가드, 개발/테스트 환경에서는 서버 콘솔 로그로만 출력
  */
-export async function sendEmailVerificationCode(rawEmail: string): Promise<EmailVerificationSendResult> {
+export async function sendEmailVerificationCode(
+  rawEmail: string,
+  purpose: 'SIGNUP' | 'PASSWORD_RESET' = 'SIGNUP',
+): Promise<EmailVerificationSendResult> {
   const email = rawEmail.trim().toLowerCase();
   if (!EMAIL_REGEX.test(email)) {
     throw new EmailVerificationError(400, 'INVALID_EMAIL', '유효한 이메일 주소를 입력해주세요.');
@@ -166,7 +220,7 @@ export async function sendEmailVerificationCode(rawEmail: string): Promise<Email
 
   let deliveryMode: 'SMTP' | 'DEV_CONSOLE' = 'DEV_CONSOLE';
   if (cfg.host) {
-    await sendViaSmtp(email, code);
+    await sendViaSmtp(email, code, purpose);
     deliveryMode = 'SMTP';
   } else if (process.env.NODE_ENV === 'production') {
     throw new EmailVerificationError(
@@ -175,7 +229,7 @@ export async function sendEmailVerificationCode(rawEmail: string): Promise<Email
       '이메일 발송 서버(SMTP)가 아직 설정되지 않았습니다.',
     );
   } else {
-    console.info(`[DEV][EmailVerification] email=${email} code=${code}`);
+    console.info(`[DEV][EmailVerification:${purpose}] email=${email} code=${code}`);
   }
 
   pendingCodes.set(email, {
@@ -239,6 +293,46 @@ export function verifyEmailVerificationCode(
     verified: true,
     verificationToken,
   };
+}
+
+/**
+ * [이메일 인증 완료 토큰 1회성 소비 검증]
+ * - 회원가입/비밀번호 재설정 시 발급된 verificationToken과 이메일 일치 및 만료 여부 확인
+ */
+export function consumeEmailVerificationToken(rawEmail: string, rawToken: string): void {
+  const email = rawEmail.trim().toLowerCase();
+  const token = rawToken.trim();
+  if (!token) {
+    throw new EmailVerificationError(
+      400,
+      'EMAIL_VERIFICATION_REQUIRED',
+      '이메일 인증을 먼저 완료해주세요.',
+    );
+  }
+  const entry = verifiedTokens.get(token);
+  if (!entry) {
+    throw new EmailVerificationError(
+      401,
+      'INVALID_VERIFICATION_TOKEN',
+      '유효하지 않거나 이미 사용된 이메일 인증 토큰입니다.',
+    );
+  }
+  if (Date.now() > entry.expiresAtMs) {
+    verifiedTokens.delete(token);
+    throw new EmailVerificationError(
+      401,
+      'VERIFICATION_TOKEN_EXPIRED',
+      '이메일 인증 유효시간이 만료되었습니다. 다시 인증해주세요.',
+    );
+  }
+  if (entry.email !== email) {
+    throw new EmailVerificationError(
+      401,
+      'VERIFICATION_EMAIL_MISMATCH',
+      '인증된 이메일 주소와 요청 이메일이 일치하지 않습니다.',
+    );
+  }
+  verifiedTokens.delete(token);
 }
 
 /** 테스트/개발용 내부 상태 초기화 */

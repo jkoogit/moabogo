@@ -12,6 +12,7 @@ import {
 } from './widgets/shell';
 import { useRepositories } from './app/RepositoryContext';
 import { MOBILE_NAV_ITEMS, renderScreenById, SCREEN_METAS } from './app/screenRegistry';
+import { authRepository, offlineRepository } from './services/repositories';
 
 function resolveInitialScreen(): string {
   if (typeof window === 'undefined') return 'SCR-GNT-01';
@@ -63,6 +64,49 @@ export default function App() {
   const [activeLedger, setActiveLedger] = useState<Ledger | undefined>(undefined);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    const oauthCode = sp.get('oauth_code');
+    const oauthError = sp.get('oauth_error');
+    if (!oauthCode && !oauthError) return;
+
+    const cleanUrl = () => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('oauth_code');
+      url.searchParams.delete('oauth_error');
+      window.history.replaceState({}, '', url.toString());
+    };
+
+    if (oauthError) {
+      cleanUrl();
+      setCurrentScreen('SCR-AUT-02');
+      return;
+    }
+
+    if (oauthCode) {
+      void authRepository
+        .exchangeOAuthCode(oauthCode)
+        .then((res) => {
+          if (res.user) {
+            offlineRepository.issueSession({
+              email: res.user.email,
+              nickname: res.user.nickname,
+              provider: (res.user.provider as 'KAKAO' | 'NAVER' | 'GOOGLE') || 'KAKAO',
+            });
+          }
+          cleanUrl();
+          setIsLoggedIn(true);
+          setCurrentScreen(pendingMenuScreenId || 'SCR-DSH-01');
+          if (pendingMenuScreenId) setPendingMenuScreenId(null);
+        })
+        .catch(() => {
+          cleanUrl();
+          setCurrentScreen('SCR-AUT-02');
+        });
+    }
+  }, [pendingMenuScreenId]);
 
   useEffect(() => {
     if (!activeLedger && ledgers.length > 0) {
