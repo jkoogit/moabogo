@@ -25,6 +25,7 @@ export interface RouletteControlPanelProps {
   isSpinning: boolean;
   isRoomClosed: boolean;
   isItemCountDisabled: boolean;
+  isGuestHome?: boolean;
   resolvedTheme: string;
   isDark: boolean;
   onApplyMembersToRoulette: () => void;
@@ -54,6 +55,7 @@ export const RouletteControlPanel: React.FC<RouletteControlPanelProps> = ({
   isSpinning,
   isRoomClosed,
   isItemCountDisabled,
+  isGuestHome = false,
   resolvedTheme,
   isDark,
   onApplyMembersToRoulette: handleApplyMembersToRoulette,
@@ -108,7 +110,8 @@ export const RouletteControlPanel: React.FC<RouletteControlPanelProps> = ({
           </div>
         </div>
 
-        {/* 2. 추천 프리셋 원터치 슬라이드 (룰렛 주제 바로 다음으로 위치 이동) */}
+        {/* 2. 추천 프리셋 원터치 슬라이드 (시스템/개인 프리셋 미등록 시 숨김) */}
+        {(systemPresets.length > 0 || (!isGuestHome && personalPresets.length > 0)) && (
         <div className="pt-2 border-t border-slate-200/60 dark:border-zinc-800/80 space-y-1.5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-slate-500 dark:text-zinc-400">
@@ -137,7 +140,10 @@ export const RouletteControlPanel: React.FC<RouletteControlPanelProps> = ({
             className="w-full"
             innerClassName="flex items-center gap-1.5 py-1 px-0.5"
           >
-            {[DEFAULT_FIVE_ITEMS_PRESET, ...personalPresets, ...systemPresets].map((preset) => {
+            {(isGuestHome
+              ? systemPresets
+              : [DEFAULT_FIVE_ITEMS_PRESET, ...personalPresets, ...systemPresets]
+            ).map((preset) => {
               const isSelected = roulettePresetTitle === preset.title;
               const userPreset = 'sourceType' in preset ? (preset as UserRoulettePreset) : undefined;
               const hasSource = Boolean(userPreset?.sourceType && userPreset.sourceType !== 'DIRECT');
@@ -180,6 +186,7 @@ export const RouletteControlPanel: React.FC<RouletteControlPanelProps> = ({
             })}
           </ElmSld03>
         </div>
+        )}
 
         {/* 3. 룰렛 항목 인디케이터 & 가중치 모드 토글 (사다리와 동일하게 가중치 OFF 다음에 우측 인원수 입력요소 연동) */}
         <div className="w-full pt-2 border-t border-slate-200/60 dark:border-zinc-800/80">

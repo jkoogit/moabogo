@@ -1,6 +1,10 @@
 import crypto from 'node:crypto';
 import type { AuthProvider, User } from '../../src/contracts/index';
 import {
+  validatePasswordAgainstPolicy,
+  type PasswordPolicyRule,
+} from '../../src/shared/lib/passwordPolicy';
+import {
   assertOptimisticLock,
   buildCreateAudit,
   buildUpdateAudit,
@@ -235,17 +239,27 @@ export async function signupEmailUser(
     email: string;
     password: string;
     nickname: string;
+    loginId?: string;
+    passwordPolicy?: PasswordPolicyRule;
     agreements: TermAgreementInput[];
   },
   actor?: AuditActor,
 ): Promise<PersistedUser> {
   const email = input.email.trim().toLowerCase();
   const nickname = input.nickname.trim();
+  const loginId = input.loginId?.trim() || '';
   if (!email || !email.includes('@')) {
     throw new RepositoryValidationError('유효한 이메일 주소를 입력해주세요.');
   }
-  if (!input.password || input.password.length < 8) {
-    throw new RepositoryValidationError('비밀번호는 8자 이상이어야 합니다.');
+  if (loginId && !/^[a-zA-Z0-9_-]{4,30}$/.test(loginId)) {
+    throw new RepositoryValidationError('사용자 ID는 4~30자의 영문, 숫자, _, - 만 사용할 수 있습니다.');
+  }
+  const pwCheck = validatePasswordAgainstPolicy(
+    input.password || '',
+    input.passwordPolicy ?? { minLength: 8 },
+  );
+  if (!pwCheck.valid) {
+    throw new RepositoryValidationError(pwCheck.message || '비밀번호 규칙을 확인해주세요.');
   }
   if (!nickname) {
     throw new RepositoryValidationError('사용자 닉네임을 입력해주세요.');
@@ -265,19 +279,37 @@ export async function signupEmailUser(
     if (existing.rows[0]) {
       throw new DomainConflictError('users', '이미 가입된 이메일 주소입니다.');
     }
+    if (loginId) {
+      const existingLoginId = await client.query<{ user_id: string }>(
+        `SELECT user_id::text FROM public.users WHERE provider_code = 'EMAIL' AND lower(provider_id) = lower($1) AND deleted_yn = FALSE LIMIT 1`,
+        [loginId],
+      );
+      if (existingLoginId.rows[0]) {
+        throw new DomainConflictError('users', '이미 사용 중인 사용자 ID입니다.');
+      }
+    }
 
     const audit = buildCreateAudit(actor ?? { by: 'AUTH_EMAIL_SIGNUP' });
     const pwHash = hashPassword(input.password);
     const inserted = await client.query<UserDbRow>(
       `INSERT INTO public.users (
-         email_text, password_hash, nickname_name, provider_code,
+         email_text, password_hash, nickname_name, provider_code, provider_id,
          email_verified_yn, last_login_at,
          created_sys, created_by, updated_sys, updated_by
-       ) VALUES ($1, $2, $3, 'EMAIL', TRUE, CURRENT_TIMESTAMP, $4, $5, $6, $7)
+       ) VALUES ($1, $2, $3, 'EMAIL', $4, TRUE, CURRENT_TIMESTAMP, $5, $6, $7, $8)
        RETURNING user_id::text, email_text, nickname_name, provider_code, provider_id,
                  role_code, status_code, two_factor_enabled_yn,
                  personal_ocr_key_masked, created_at, version`,
-      [email, pwHash, nickname, audit.created_sys, audit.created_by, audit.updated_sys, audit.updated_by],
+      [
+        email,
+        pwHash,
+        nickname,
+        loginId || null,
+        audit.created_sys,
+        audit.created_by,
+        audit.updated_sys,
+        audit.updated_by,
+      ],
     );
     const createdUser = mapUserRow(inserted.rows[0]);
 

@@ -139,6 +139,8 @@ interface StoreMenuItemModalProps {
   setItemFormCategory: (v: string) => void;
   itemFormDesc: string;
   setItemFormDesc: (v: string) => void;
+  itemFormMenuIntro?: boolean;
+  setItemFormMenuIntro?: (v: boolean) => void;
   onImageFileUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onRegisterUrlAsIcon: () => void;
   onClose: () => void;
@@ -164,6 +166,8 @@ export const StoreMenuItemModal: React.FC<StoreMenuItemModalProps> = ({
   setItemFormCategory,
   itemFormDesc,
   setItemFormDesc,
+  itemFormMenuIntro = false,
+  setItemFormMenuIntro,
   onImageFileUpload,
   onRegisterUrlAsIcon,
   onClose,
@@ -339,6 +343,19 @@ export const StoreMenuItemModal: React.FC<StoreMenuItemModalProps> = ({
               className="w-full h-9 px-3 rounded-lg border bg-slate-50 dark:bg-[#0E131F]"
             />
           </div>
+          {setItemFormMenuIntro && (
+            <label className="flex items-center gap-2 pt-1 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={itemFormMenuIntro}
+                onChange={(e) => setItemFormMenuIntro(e.target.checked)}
+                className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              <span className="font-bold text-slate-700 dark:text-zinc-200">
+                메뉴소개여부 (체크 시 비로그인 게스트 홈 메뉴 소개 영역에 노출)
+              </span>
+            </label>
+          )}
         </div>
         <div className="flex justify-end gap-2 pt-2 border-t">
           <button type="button" onClick={onClose} className="px-3 py-1.5 border rounded-lg text-xs cursor-pointer">취소</button>

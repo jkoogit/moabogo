@@ -2,19 +2,28 @@ import React, { useEffect, useState } from 'react';
 import {
   ElmChk01,
   ElmInp01,
+  ElmMkd01,
   ElmStt01,
   ElmTyp01,
 } from '../../shared/ui';
 import {
   CheckCircle2,
   Clock,
+  FileText,
   Home,
   UserPlus,
   WifiOff,
+  X,
 } from 'lucide-react';
-import type { OfflineAuthProvider } from '../../contracts';
+import type { OfflineAuthProvider, TermsDocument } from '../../contracts';
+import { useRepositories } from '../../app/RepositoryContext';
 import { authRepository, offlineRepository } from '../../services/repositories';
+import { fetchPublicSystemCatalog } from '../../services/repositories/governanceRepository';
 import { ApiError } from '../../services/apiClient';
+import {
+  validatePasswordAgainstPolicy,
+  type PasswordPolicyRule,
+} from '../../shared/lib/passwordPolicy';
 import {
   AuthFeedbackAlert,
   AuthFeedbackState,
@@ -34,6 +43,7 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
   onGoHome,
   isOffline: externalIsOffline,
 }) => {
+  const { dataSourceMode, repositories: { governance } } = useRepositories();
   const [internalOffline, setInternalOffline] = useState(
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
@@ -41,20 +51,62 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
     externalIsOffline !== undefined ? externalIsOffline : internalOffline;
 
   const [email, setEmail] = useState('');
+  const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
   const [nickname, setNickname] = useState('');
+  const [passwordPolicy, setPasswordPolicy] = useState<PasswordPolicyRule>(() =>
+    governance.getAuthSecurityConfig().passwordPolicy,
+  );
   const [emailCode, setEmailCode] = useState('');
   const [isCodeSent, setIsCodeSent] = useState(false);
+  const [isSendingCode, setIsSendingCode] = useState(false);
+  const [isVerifyingCode, setIsVerifyingCode] = useState(false);
   const [isEmailVerified, setIsEmailVerified] = useState(false);
   const [timerSeconds, setTimerSeconds] = useState(180);
   const [isTimerRunning, setIsTimerRunning] = useState(false);
 
-  const [agreeTerms, setAgreeTerms] = useState(true);
-  const [agreePrivacy, setAgreePrivacy] = useState(true);
-  const [agreeMarketing, setAgreeMarketing] = useState(false);
-  const [showTermsDetail, setShowTermsDetail] = useState(false);
+  const [managedTerms, setManagedTerms] = useState<TermsDocument[]>(() =>
+    governance.listManagedTerms()
+  );
+  const [agreedMap, setAgreedMap] = useState<Record<string, boolean>>({});
+  const [activeTermModal, setActiveTermModal] = useState<TermsDocument | null>(null);
   const [feedback, setFeedback] = useState<AuthFeedbackState | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchPublicSystemCatalog({ mode: dataSourceMode, isOffline })
+      .then((catalog) => {
+        if (cancelled) return;
+        const resolved =
+          catalog.terms.length > 0 ? catalog.terms : governance.listManagedTerms();
+        const sorted = [...resolved].sort(
+          (a, b) => (a.priority ?? 999) - (b.priority ?? 999),
+        );
+        setManagedTerms(sorted);
+        if (catalog.passwordPolicy) {
+          setPasswordPolicy(catalog.passwordPolicy);
+        }
+        setAgreedMap((prev) => {
+          const next = { ...prev };
+          for (const t of sorted) {
+            if (next[t.id] === undefined) {
+              const required = t.isRequired ?? t.type !== 'MARKETING';
+              next[t.id] = required;
+            }
+          }
+          return next;
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        const fallback = governance.listManagedTerms();
+        setManagedTerms(fallback);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dataSourceMode, isOffline, governance]);
 
   useEffect(() => {
     const onOnline = () => setInternalOffline(false);
@@ -91,15 +143,18 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
     return `${String(mins).padStart(2, '0')}:${String(remainderSecs).padStart(2, '0')}`;
   };
 
-  const isAllAgreed = agreeTerms && agreePrivacy && agreeMarketing;
+  const isAllAgreed =
+    managedTerms.length > 0 && managedTerms.every((t) => Boolean(agreedMap[t.id]));
   const handleToggleAllAgreed = () => {
     const nextVal = !isAllAgreed;
-    setAgreeTerms(nextVal);
-    setAgreePrivacy(nextVal);
-    setAgreeMarketing(nextVal);
+    const nextMap: Record<string, boolean> = {};
+    for (const t of managedTerms) {
+      nextMap[t.id] = nextVal;
+    }
+    setAgreedMap(nextMap);
   };
 
-  const handleSendCode = () => {
+  const handleSendCode = async () => {
     if (isOffline) {
       setFeedback({
         type: 'error',
@@ -107,25 +162,38 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
       });
       return;
     }
-    if (!email || !email.includes('@')) {
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !trimmedEmail.includes('@')) {
       setFeedback({
         type: 'error',
         message: '유효한 이메일 주소를 입력해주세요.',
       });
       return;
     }
-    setIsCodeSent(true);
-    setTimerSeconds(180);
-    setIsTimerRunning(true);
-    setEmailCode('');
-    setIsEmailVerified(false);
-    setFeedback({
-      type: 'info',
-      message: `인증번호가 ${email}로 발송되었습니다. (테스트용 인증번호: 123456)`,
-    });
+    setIsSendingCode(true);
+    try {
+      await authRepository.sendEmailVerification({ email: trimmedEmail });
+      setIsCodeSent(true);
+      setTimerSeconds(180);
+      setIsTimerRunning(true);
+      setEmailCode('');
+      setIsEmailVerified(false);
+      setFeedback({
+        type: 'info',
+        message: `인증번호가 ${trimmedEmail}로 발송되었습니다.`,
+      });
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? err.message
+          : '인증번호 발송 중 오류가 발생했습니다.';
+      setFeedback({ type: 'error', message });
+    } finally {
+      setIsSendingCode(false);
+    }
   };
 
-  const handleVerifyCode = () => {
+  const handleVerifyCode = async () => {
     if (timerSeconds === 0) {
       setFeedback({
         type: 'error',
@@ -133,21 +201,34 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
       });
       return;
     }
-    if (
-      emailCode.trim() === '123456' ||
-      (emailCode.trim().length === 6 && /^\d+$/.test(emailCode.trim()))
-    ) {
+    const trimmedCode = emailCode.trim();
+    if (!/^\d{6}$/.test(trimmedCode)) {
+      setFeedback({
+        type: 'error',
+        message: '6자리 숫자 인증번호를 정확히 입력해주세요.',
+      });
+      return;
+    }
+    setIsVerifyingCode(true);
+    try {
+      await authRepository.verifyEmailVerification({
+        email: email.trim(),
+        code: trimmedCode,
+      });
       setIsEmailVerified(true);
       setIsTimerRunning(false);
       setFeedback({
         type: 'success',
         message: '이메일 본인 인증이 성공적으로 완료되었습니다.',
       });
-    } else {
-      setFeedback({
-        type: 'error',
-        message: '인증번호 6자리가 일치하지 않습니다. (테스트용: 123456)',
-      });
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? err.message
+          : '인증번호가 일치하지 않습니다.';
+      setFeedback({ type: 'error', message });
+    } finally {
+      setIsVerifyingCode(false);
     }
   };
 
@@ -209,33 +290,49 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
       setFeedback({ type: 'error', message: '사용자 닉네임을 입력해주세요.' });
       return;
     }
+    const trimmedLoginId = loginId.trim();
+    if (!trimmedLoginId || !/^[a-zA-Z0-9_-]{4,30}$/.test(trimmedLoginId)) {
+      setFeedback({
+        type: 'error',
+        message: '사용자 ID는 4~30자의 영문, 숫자, _, - 만 사용할 수 있습니다.',
+      });
+      return;
+    }
     if (!isEmailVerified) {
       setFeedback({ type: 'error', message: '이메일 인증을 완료해주세요.' });
       return;
     }
-    if (password.length < 8) {
-      setFeedback({ type: 'error', message: '비밀번호는 8자 이상이어야 합니다.' });
+    const pwCheck = validatePasswordAgainstPolicy(password, passwordPolicy);
+    if (!pwCheck.valid) {
+      setFeedback({ type: 'error', message: pwCheck.message || '비밀번호 규칙을 확인해주세요.' });
       return;
     }
     if (passwordConfirm && password !== passwordConfirm) {
       setFeedback({ type: 'error', message: '비밀번호와 비밀번호 확인이 일치하지 않습니다.' });
       return;
     }
-    if (!agreeTerms || !agreePrivacy) {
+    const missingRequired = managedTerms.some((t) => {
+      const required = t.isRequired ?? t.type !== 'MARKETING';
+      return required && !agreedMap[t.id];
+    });
+    if (missingRequired) {
       setFeedback({ type: 'error', message: '필수 이용약관 및 개인정보 수집에 동의해주세요.' });
       return;
     }
+
+    const agreementsPayload = managedTerms.map((t) => ({
+      termTypeCode: t.type,
+      termVersionCode: t.version || 'v1.0',
+      agreed: Boolean(agreedMap[t.id]),
+    }));
 
     try {
       const res = await authRepository.signupEmail({
         email: email.trim(),
         password,
         nickname: nickname.trim(),
-        agreements: [
-          { termTypeCode: 'SERVICE', termVersionCode: 'v1.0', agreed: agreeTerms },
-          { termTypeCode: 'PRIVACY', termVersionCode: 'v1.0', agreed: agreePrivacy },
-          { termTypeCode: 'MARKETING', termVersionCode: 'v1.0', agreed: agreeMarketing },
-        ],
+        loginId: trimmedLoginId,
+        agreements: agreementsPayload,
         keepOfflineSession: true,
       });
 
@@ -275,7 +372,6 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
           </div>
           <ElmTyp01
             title="모아보고 회원가입"
-            subtitle="1인 다중 가계부와 스마트 모임 라이프 서비스를 시작하세요"
             className="items-center text-center"
           />
         </div>
@@ -313,8 +409,6 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
           <div className="h-px bg-slate-200 dark:bg-slate-800 flex-1" />
         </div>
 
-        <AuthFeedbackAlert feedback={feedback} />
-
         {/* 회원가입 폼 */}
         <form onSubmit={handleSubmit} className="space-y-3.5">
           <ElmInp01
@@ -324,10 +418,17 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
             placeholder="예: 구본영"
           />
 
+          <ElmInp01
+            label="사용자 ID"
+            value={loginId}
+            onChange={setLoginId}
+            placeholder="4~30자 영문/숫자/_/- 조합"
+          />
+
           {/* 이메일 주소 및 인증번호 발송 (360px min-w-0 보정) */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 leading-none">
-              이메일 주소 (시스템 설정 시 필수 인증)
+              이메일 주소
             </label>
             <div className="flex items-stretch gap-2">
               <div className="flex-1 min-w-0">
@@ -341,10 +442,10 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
               <button
                 type="button"
                 onClick={handleSendCode}
-                disabled={isEmailVerified || isOffline}
+                disabled={isEmailVerified || isOffline || isSendingCode}
                 className="min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl bg-slate-800 dark:bg-slate-700 hover:bg-slate-700 dark:hover:bg-slate-600 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-white text-xs font-semibold shrink-0 transition-colors whitespace-nowrap cursor-pointer flex items-center justify-center"
               >
-                {isEmailVerified ? '인증완료' : isCodeSent ? '재발송' : '인증요청'}
+                {isEmailVerified ? '인증완료' : isSendingCode ? '발송중...' : isCodeSent ? '재발송' : '인증요청'}
               </button>
             </div>
           </div>
@@ -354,7 +455,6 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="text-[11px] font-semibold text-indigo-950 dark:text-indigo-200 flex items-center gap-1 flex-wrap">
                   <span>6자리 인증번호 입력</span>
-                  <span className="text-slate-400 font-normal">(테스트: 123456)</span>
                 </span>
                 <span className="text-xs font-mono font-bold text-rose-600 dark:text-rose-400 flex items-center gap-1 whitespace-nowrap">
                   <Clock className="w-3.5 h-3.5 shrink-0" />
@@ -372,13 +472,16 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
                 <button
                   type="button"
                   onClick={handleVerifyCode}
-                  className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white text-xs font-bold shrink-0 transition-all shadow-xs cursor-pointer whitespace-nowrap flex items-center justify-center"
+                  disabled={isVerifyingCode}
+                  className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] disabled:opacity-50 text-white text-xs font-bold shrink-0 transition-all shadow-xs cursor-pointer whitespace-nowrap flex items-center justify-center"
                 >
-                  확인
+                  {isVerifyingCode ? '확인중...' : '확인'}
                 </button>
               </div>
             </div>
           )}
+
+          <AuthFeedbackAlert feedback={feedback} />
 
           {isEmailVerified && (
             <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/80 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2 font-medium">
@@ -415,38 +518,32 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
             </div>
 
             <div className="pl-1 space-y-1.5">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <ElmChk01
-                  checked={agreeTerms}
-                  onChange={setAgreeTerms}
-                  label="[필수] 모아보고 서비스 이용약관 동의"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowTermsDetail(!showTermsDetail)}
-                  className="min-h-[36px] px-2 text-[11px] text-slate-500 dark:text-slate-400 hover:text-indigo-600 underline whitespace-nowrap cursor-pointer shrink-0"
-                >
-                  {showTermsDetail ? '약관 접기' : '약관 전문'}
-                </button>
-              </div>
-
-              {showTermsDetail && (
-                <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-[#232328] text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed max-h-24 overflow-y-auto border border-slate-200 dark:border-slate-700 break-keep">
-                  모아보고는 개인 및 모임 회원을 위한 분산형 가계부 관리 및 라이프 서비스를 제공하며, 오프라인 우선(IndexedDB) 보장과 단일 귀속성 자산관리를 준수합니다.
-                </div>
-              )}
-
-              <ElmChk01
-                checked={agreePrivacy}
-                onChange={setAgreePrivacy}
-                label="[필수] 개인정보 수집 및 이용 동의"
-              />
-
-              <ElmChk01
-                checked={agreeMarketing}
-                onChange={setAgreeMarketing}
-                label="[선택] 이벤트 알림 및 라이프 혜택 정보 수신 동의"
-              />
+              {managedTerms.map((term) => {
+                const isRequired = term.isRequired ?? term.type !== 'MARKETING';
+                const prefix = isRequired ? '[필수]' : '[선택]';
+                return (
+                  <div
+                    key={term.id}
+                    className="flex items-center justify-between gap-2 flex-wrap"
+                  >
+                    <ElmChk01
+                      checked={Boolean(agreedMap[term.id])}
+                      onChange={(checked) =>
+                        setAgreedMap((prev) => ({ ...prev, [term.id]: checked }))
+                      }
+                      label={`${prefix} ${term.title}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setActiveTermModal(term)}
+                      className="min-h-[36px] px-2 text-[11px] text-slate-500 dark:text-slate-400 hover:text-indigo-600 underline whitespace-nowrap cursor-pointer shrink-0 inline-flex items-center gap-1"
+                    >
+                      <FileText className="w-3 h-3" />
+                      <span>내용 확인</span>
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -486,6 +583,53 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
           </button>
         </div>
       </div>
+
+      {/* 시스템 설정 약관 Markdown 상세 팝업 */}
+      {activeTermModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${activeTermModal.title} 전문`}
+            className="w-full max-w-lg max-h-[80vh] rounded-2xl bg-white dark:bg-[#1a1a1e] border border-slate-200 dark:border-[#27272a] shadow-2xl flex flex-col overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-[#27272a] shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                  {activeTermModal.title}
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  버전 {activeTermModal.version} · 시행일 {activeTermModal.effectiveDate}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTermModal(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                aria-label="약관 팝업 닫기"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 text-xs">
+              <ElmMkd01
+                value={activeTermModal.contentMarkdown}
+                readOnly
+                defaultMode="preview"
+              />
+            </div>
+            <div className="px-4 py-3 border-t border-slate-200 dark:border-[#27272a] flex justify-end shrink-0">
+              <button
+                type="button"
+                onClick={() => setActiveTermModal(null)}
+                className="min-h-[40px] px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+              >
+                확인
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

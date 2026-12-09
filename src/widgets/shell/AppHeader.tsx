@@ -139,7 +139,9 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                     : 'bg-slate-50 border-slate-200 text-slate-900 hover:border-slate-300'
               }`}
             >
-              {screens.map((s) => (
+              {screens
+                .filter((s) => s.id !== 'SCR-DUT-02' && s.id !== 'SCR-GOL-02')
+                .map((s) => (
                 <option key={s.id} value={s.id}>
                   [{s.id}] {s.name} ({s.category})
                 </option>

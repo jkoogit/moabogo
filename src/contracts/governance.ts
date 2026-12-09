@@ -34,7 +34,7 @@ export interface SystemNoticeItem {
   createdAt: string;
 }
 
-/** [RBAC 메뉴 항목] GNB·사이드바 메뉴 구성 계약 */
+/** [RBAC 메뉴 항목] GNB·사이드바 및 비로그인 서비스 배너 메뉴 구성 계약 */
 export interface MenuItem {
   id: string;
   name: string;
@@ -44,6 +44,16 @@ export interface MenuItem {
   order: number;
   icon?: string;
   requiredRole?: string;
+  /** [서비스 배너 노출 여부] SCR-GNT-01 핵심 회원 서비스 배너 노출 여부 */
+  isBannerVisible?: boolean;
+  /** [배너 라벨] 우측 상단 배지 라벨 (예: 1인 다중 가계부) */
+  bannerLabel?: string;
+  /** [배너 설명] 카드 본문 설명 문구 */
+  bannerDescription?: string;
+  /** [배너 대상 화면 ID] 로그인 후 이동할 화면 ID (예: SCR-LED-01) */
+  targetScreenId?: string;
+  /** [배너 테마] emerald | indigo | amber */
+  bannerTheme?: 'emerald' | 'indigo' | 'amber';
 }
 
 /** [RBAC 화면 항목] 화면별 라우트·권한·Markdown 설명 계약 */
@@ -125,6 +135,10 @@ export interface TermsDocument {
   version: string;
   effectiveDate: string;
   isCurrent: boolean;
+  /** [표시 우선순위] 낮을수록 먼저 표시 */
+  priority?: number;
+  /** [필수 동의 여부] true: 필수, false: 선택 */
+  isRequired?: boolean;
   contentMarkdown: string;
   history: TermsHistoryItem[];
 }

@@ -97,3 +97,41 @@ export async function listGovernanceConfigs(
   );
   return res.rows;
 }
+
+export async function upsertGovernanceConfig(
+  executor: QueryExecutor,
+  input: {
+    keyCode: string;
+    categoryCode: string;
+    payload: Record<string, unknown>;
+    description?: string;
+    actorId?: string;
+  },
+): Promise<GovernanceConfigRow> {
+  const actor = input.actorId || 'SYSTEM_ADMIN';
+  const res = await executor.query<GovernanceConfigRow>(
+    `INSERT INTO public.system_governance_configs (
+       config_key_code, config_category_code, config_payload_json, description_text,
+       use_yn, created_sys, created_by, updated_sys, updated_by
+     ) VALUES ($1, $2, $3::jsonb, $4, TRUE, 'WEB_APP', $5, 'WEB_APP', $5)
+     ON CONFLICT (config_key_code) DO UPDATE SET
+       config_category_code = EXCLUDED.config_category_code,
+       config_payload_json = EXCLUDED.config_payload_json,
+       description_text = COALESCE(EXCLUDED.description_text, public.system_governance_configs.description_text),
+       use_yn = TRUE,
+       deleted_yn = FALSE,
+       updated_at = CURRENT_TIMESTAMP,
+       updated_by = EXCLUDED.updated_by,
+       version = public.system_governance_configs.version + 1
+     RETURNING config_id::text, config_key_code, config_category_code,
+               config_payload_json, description_text, use_yn, version`,
+    [
+      input.keyCode,
+      input.categoryCode,
+      JSON.stringify(input.payload),
+      input.description ?? null,
+      actor,
+    ],
+  );
+  return res.rows[0];
+}

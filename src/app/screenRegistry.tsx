@@ -177,6 +177,8 @@ export interface ScreenRenderArgs {
     presetType?: 'CELEBRATION' | 'PENALTY';
   } | null;
   setGameParams: (params: ScreenRenderArgs['gameParams']) => void;
+  pendingMenuScreenId?: string | null;
+  setPendingMenuScreenId?: (id: string | null) => void;
 }
 
 export function renderScreenById(args: ScreenRenderArgs): React.ReactNode {
@@ -197,6 +199,8 @@ export function renderScreenById(args: ScreenRenderArgs): React.ReactNode {
     setSelectedGoalId,
     gameParams,
     setGameParams,
+    pendingMenuScreenId,
+    setPendingMenuScreenId,
   } = args;
 
   switch (currentScreen) {
@@ -210,7 +214,12 @@ export function renderScreenById(args: ScreenRenderArgs): React.ReactNode {
           onOpenOfflineViewer={() => setCurrentScreen('SCR-OFF-01')}
           onSuccessLogin={() => {
             setLoggedIn(true);
-            setCurrentScreen('SCR-DSH-01');
+            const targetScreen = pendingMenuScreenId || 'SCR-DSH-01';
+            setPendingMenuScreenId?.(null);
+            if (typeof window !== 'undefined' && window.location.search.includes('menuId=')) {
+              window.history.replaceState({}, '', '/');
+            }
+            setCurrentScreen(targetScreen);
           }}
         />
       );
@@ -377,7 +386,19 @@ export function renderScreenById(args: ScreenRenderArgs): React.ReactNode {
     default:
       return (
         <SCR_GNT_01
-          onGoLogin={() => setCurrentScreen('SCR-AUT-02')}
+          onGoLogin={(menuId) => {
+            if (menuId) {
+              setPendingMenuScreenId?.(menuId);
+              if (typeof window !== 'undefined') {
+                const url = new URL(window.location.href);
+                url.searchParams.set('menuId', menuId);
+                window.history.replaceState({}, '', url.toString());
+              }
+            } else {
+              setPendingMenuScreenId?.(null);
+            }
+            setCurrentScreen('SCR-AUT-02');
+          }}
           onGoSignup={() => setCurrentScreen('SCR-AUT-01')}
         />
       );

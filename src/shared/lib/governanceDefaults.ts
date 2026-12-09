@@ -24,7 +24,10 @@ export const DEFAULT_AUTH_SECURITY_CONFIG: SystemAuthSecurityConfig = {
   requireEmailVerification: true,
   passwordPolicy: {
     minLength: 8,
-    requireSpecialChar: true,
+    requireSpecialChar: false,
+    requireUppercase: false,
+    requireLowercase: false,
+    allowedSpecialChars: '!@#$%^&*_-',
     expireDays: 90,
   },
 };

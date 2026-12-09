@@ -47,13 +47,8 @@ export const SocialAuthButtons: React.FC<SocialAuthButtonsProps> = ({
   disabled = false,
   onSelect,
 }) => {
-  const actionLabel = mode === 'SIGNUP' ? '간편 소셜 3초 가입' : '간편인증';
-  const hintLabel =
-    disabled
-      ? '오프라인 중 소셜 인증 차단'
-      : mode === 'SIGNUP'
-      ? '인증 불필요 즉시 시작'
-      : null;
+  const actionLabel = '간편인증';
+  const hintLabel = disabled ? '오프라인 중 소셜 인증 차단' : null;
 
   return (
     <div className="space-y-2">

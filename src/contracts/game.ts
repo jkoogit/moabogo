@@ -18,6 +18,8 @@ export interface StoreMenuItem {
   categoryName: string;
   /** [대표 메뉴 여부] 시그니처 메뉴 여부 */
   isSignature?: boolean;
+  /** [메뉴 소개 여부] 비로그인 게스트 홈 등 메뉴 소개 영역 노출 여부 */
+  isMenuIntro?: boolean;
   /** [배지] 인기/추천 등 배지 문자열 */
   badge?: string;
   /** [온도 옵션] HOT | ICE | BOTH */

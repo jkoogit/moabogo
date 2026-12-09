@@ -259,10 +259,13 @@ export interface SystemAuthSecurityConfig {
   enable2FA: boolean;
   /** [이메일 인증 필수 여부] 미인증 계정 제한 여부 */
   requireEmailVerification: boolean;
-  /** [비밀번호 정책] 최소 길이·특수문자·만료 주기 */
+  /** [비밀번호 정책] 최소 길이·대소문자·허용 특수문자·만료 주기 */
   passwordPolicy: {
     minLength: number;
     requireSpecialChar: boolean;
+    requireUppercase?: boolean;
+    requireLowercase?: boolean;
+    allowedSpecialChars?: string;
     expireDays: number;
   };
 }

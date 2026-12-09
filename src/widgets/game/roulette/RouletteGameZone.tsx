@@ -15,6 +15,7 @@ import {
 import { LadderShareModal } from '../ladder/LadderModals';
 import type { RoulettePreset, UserRoulettePreset } from '../../../contracts';
 import { useRepositories } from '../../../app/RepositoryContext';
+import { fetchPublicSystemCatalog } from '../../../services/repositories/governanceRepository';
 import { useRouletteRoomSync } from './useRouletteRoomSync';
 import { useRouletteSpinAndItems } from './useRouletteSpinAndItems';
 import { useRoulettePresetsAndExport } from './useRoulettePresetsAndExport';
@@ -49,6 +50,7 @@ export interface RouletteGameZoneProps {
   onNavigateGameTab?: (targetTab: 'SPLIT' | 'LADDER' | 'ROULETTE') => void;
   onRegisterBroadcastTab?: (broadcaster: (tab: 'SPLIT' | 'LADDER' | 'ROULETTE') => void) => void;
   isItemCountDisabled?: boolean;
+  isGuestHome?: boolean;
   onAssignToDuty?: () => void;
 }
 
@@ -77,9 +79,10 @@ export const RouletteGameZone: React.FC<RouletteGameZoneProps> = ({
   onNavigateGameTab,
   onRegisterBroadcastTab,
   isItemCountDisabled = false,
+  isGuestHome = false,
   onAssignToDuty,
 }) => {
-  const { repositories: { gamePreset, governance } } = useRepositories();
+  const { dataSourceMode, repositories: { gamePreset, governance } } = useRepositories();
   const [rouletteRotation, setRouletteRotation] = useState<number>(0);
   const [rouletteTransitionDuration, setRouletteTransitionDuration] = useState<number>(3500);
   const [isSpinning, setIsSpinning] = useState<boolean>(false);
@@ -88,20 +91,39 @@ export const RouletteGameZone: React.FC<RouletteGameZoneProps> = ({
   const [maxItemLimit, setMaxItemLimit] = useState<number>(20);
 
   const [systemPresets, setSystemPresets] = useState<RoulettePreset[]>(() =>
-    governance.listSystemRoulettePresets()
+    dataSourceMode === 'LOCAL_ONLY' ? governance.listSystemRoulettePresets() : []
   );
   const [personalPresets, setPersonalPresets] = useState<UserRoulettePreset[]>(() =>
-    gamePreset.getUserPersonalRoulettePresets()
+    isGuestHome ? [] : gamePreset.getUserPersonalRoulettePresets()
   );
 
   useEffect(() => {
+    let cancelled = false;
+    fetchPublicSystemCatalog({ mode: dataSourceMode })
+      .then((catalog) => {
+        if (!cancelled) {
+          setSystemPresets(catalog.roulettePresets);
+        }
+      })
+      .catch(() => {
+        if (!cancelled && dataSourceMode === 'LOCAL_ONLY') {
+          setSystemPresets(governance.listSystemRoulettePresets());
+        }
+      });
     const handleStorageChange = () => {
-      setSystemPresets(governance.listSystemRoulettePresets());
-      setPersonalPresets(gamePreset.getUserPersonalRoulettePresets());
+      if (dataSourceMode === 'LOCAL_ONLY') {
+        setSystemPresets(governance.listSystemRoulettePresets());
+      }
+      if (!isGuestHome) {
+        setPersonalPresets(gamePreset.getUserPersonalRoulettePresets());
+      }
     };
     window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
-  }, [governance, gamePreset]);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('storage', handleStorageChange);
+    };
+  }, [dataSourceMode, governance, gamePreset, isGuestHome]);
 
   const [isHelpOpen, setIsHelpOpen] = useState<boolean>(false);
   const [isSettingModalOpen, setIsSettingModalOpen] = useState<boolean>(false);
@@ -280,6 +302,7 @@ export const RouletteGameZone: React.FC<RouletteGameZoneProps> = ({
         isSpinning={isSpinning}
         isRoomClosed={sync.isRoomClosed}
         isItemCountDisabled={isItemCountDisabled}
+        isGuestHome={isGuestHome}
         resolvedTheme={resolvedTheme}
         isDark={isDark}
         onApplyMembersToRoulette={presetsAndExport.handleApplyMembersToRoulette}
