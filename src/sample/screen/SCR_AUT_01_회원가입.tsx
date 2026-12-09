@@ -73,6 +73,39 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
   const [agreedMap, setAgreedMap] = useState<Record<string, boolean>>({});
   const [activeTermModal, setActiveTermModal] = useState<TermsDocument | null>(null);
   const [feedback, setFeedback] = useState<AuthFeedbackState | null>(null);
+  const [socialSignupState, setSocialSignupState] = useState<{
+    token: string;
+    provider: OfflineAuthProvider;
+  } | null>(null);
+
+  useEffect(() => {
+    try {
+      if (typeof sessionStorage === 'undefined') return;
+      const signupToken = sessionStorage.getItem('moabogo_oauth_signup_token');
+      if (!signupToken) return;
+      sessionStorage.removeItem('moabogo_oauth_signup_token');
+      void authRepository
+        .getOAuthSignupProfile(signupToken)
+        .then((res) => {
+          const p = res.profile;
+          setSocialSignupState({ token: signupToken, provider: p.provider });
+          if (p.nickname) setNickname(p.nickname);
+          if (p.email) setEmail(p.email);
+          setFeedback({
+            type: 'success',
+            message: `[${p.provider}] 본인인증이 완료되었습니다. 아래 회원 정보와 약관을 확인한 뒤 [회원가입]을 완료해주세요.`,
+          });
+        })
+        .catch((err) => {
+          setFeedback({
+            type: 'error',
+            message: err instanceof ApiError ? err.message : '소셜 인증 정보를 불러오지 못했습니다.',
+          });
+        });
+    } catch {
+      // ignore
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -321,6 +354,55 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
       setFeedback({ type: 'error', message: '사용자 닉네임을 입력해주세요.' });
       return;
     }
+
+    const missingRequired = managedTerms.some((t) => {
+      const required = t.isRequired ?? t.type !== 'MARKETING';
+      return required && !agreedMap[t.id];
+    });
+    if (missingRequired) {
+      setFeedback({ type: 'error', message: '필수 이용약관 및 개인정보 수집에 동의해주세요.' });
+      return;
+    }
+
+    const agreementsPayload = managedTerms.map((t) => ({
+      termTypeCode: t.type,
+      termVersionCode: t.version || 'v1.0',
+      agreed: Boolean(agreedMap[t.id]),
+    }));
+
+    if (socialSignupState) {
+      try {
+        const res = await authRepository.signupSocial({
+          oauthSignupToken: socialSignupState.token,
+          nickname: nickname.trim(),
+          email: email.trim() || undefined,
+          agreements: agreementsPayload,
+          keepOfflineSession: true,
+        });
+        if (res.user) {
+          offlineRepository.issueSession({
+            email: res.user.email,
+            nickname: res.user.nickname,
+            provider: socialSignupState.provider,
+          });
+        }
+        setFeedback({
+          type: 'success',
+          message: `[${socialSignupState.provider}] 회원가입이 완료되었습니다! 대시보드로 이동합니다.`,
+        });
+        window.setTimeout(() => {
+          onSuccessSignup?.();
+        }, 450);
+      } catch (err) {
+        const message =
+          err instanceof ApiError
+            ? err.message
+            : '소셜 회원가입 처리 중 오류가 발생했습니다.';
+        setFeedback({ type: 'error', message });
+      }
+      return;
+    }
+
     const trimmedLoginId = loginId.trim();
     if (!trimmedLoginId || !/^[a-zA-Z0-9_-]{4,30}$/.test(trimmedLoginId)) {
       setFeedback({
@@ -342,20 +424,6 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
       setFeedback({ type: 'error', message: '비밀번호와 비밀번호 확인이 일치하지 않습니다.' });
       return;
     }
-    const missingRequired = managedTerms.some((t) => {
-      const required = t.isRequired ?? t.type !== 'MARKETING';
-      return required && !agreedMap[t.id];
-    });
-    if (missingRequired) {
-      setFeedback({ type: 'error', message: '필수 이용약관 및 개인정보 수집에 동의해주세요.' });
-      return;
-    }
-
-    const agreementsPayload = managedTerms.map((t) => ({
-      termTypeCode: t.type,
-      termVersionCode: t.version || 'v1.0',
-      agreed: Boolean(agreedMap[t.id]),
-    }));
 
     try {
       const res = await authRepository.signupEmail({
@@ -429,17 +497,35 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
           </div>
         )}
 
-        {/* 3대 소셜 간편가입 */}
-        <SocialAuthButtons mode="SIGNUP" disabled={isOffline} onSelect={handleSocialSignup} />
+        {/* 3대 소셜 간편가입 또는 소셜 인증 완료 배지 */}
+        {socialSignupState ? (
+          <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-semibold">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span>[{socialSignupState.provider}] 소셜 본인인증 완료</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSocialSignupState(null)}
+              className="text-[11px] underline text-slate-500 hover:text-slate-700 dark:text-slate-400 cursor-pointer"
+            >
+              초기화
+            </button>
+          </div>
+        ) : (
+          <>
+            <SocialAuthButtons mode="SIGNUP" disabled={isOffline} onSelect={handleSocialSignup} />
 
-        {/* 구분선 */}
-        <div className="flex items-center gap-2 my-2">
-          <div className="h-px bg-slate-200 dark:bg-slate-800 flex-1" />
-          <span className="text-[11px] text-slate-400 dark:text-slate-500 font-medium whitespace-nowrap">
-            또는 이메일 ID/PW 가입
-          </span>
-          <div className="h-px bg-slate-200 dark:bg-slate-800 flex-1" />
-        </div>
+            {/* 구분선 */}
+            <div className="flex items-center gap-2 my-2">
+              <div className="h-px bg-slate-200 dark:bg-slate-800 flex-1" />
+              <span className="text-[11px] text-slate-400 dark:text-slate-500 font-medium whitespace-nowrap">
+                또는 이메일 ID/PW 가입
+              </span>
+              <div className="h-px bg-slate-200 dark:bg-slate-800 flex-1" />
+            </div>
+          </>
+        )}
 
         {/* 회원가입 폼 */}
         <form onSubmit={handleSubmit} className="space-y-3.5">
@@ -447,15 +533,24 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
             label="사용자 닉네임"
             value={nickname}
             onChange={setNickname}
-            placeholder="예: 구본영"
+            placeholder="사용할 닉네임을 입력해주세요"
           />
 
-          <ElmInp01
-            label="사용자 ID"
-            value={loginId}
-            onChange={setLoginId}
-            placeholder="4~30자 영문/숫자/_/- 조합"
-          />
+          {socialSignupState ? (
+            <ElmInp01
+              label="이메일 주소 (선택)"
+              value={email}
+              onChange={setEmail}
+              placeholder="name@example.com"
+            />
+          ) : (
+            <>
+              <ElmInp01
+                label="사용자 ID"
+                value={loginId}
+                onChange={setLoginId}
+                placeholder="4~30자 영문/숫자/_/- 조합"
+              />
 
           {/* 이메일 주소 및 인증번호 발송 (360px min-w-0 보정) */}
           <div>
@@ -513,8 +608,6 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
             </div>
           )}
 
-          <AuthFeedbackAlert feedback={feedback} />
-
           {isEmailVerified && (
             <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/80 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2 font-medium">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -537,6 +630,10 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
             onChange={setPasswordConfirm}
             placeholder="비밀번호 다시 입력"
           />
+          </>
+          )}
+
+          <AuthFeedbackAlert feedback={feedback} />
 
           {/* 약관 동의 (360px flex-wrap & 터치 타깃 보강) */}
           <div className="pt-2.5 space-y-2 border-t border-slate-100 dark:border-[#27272a]">

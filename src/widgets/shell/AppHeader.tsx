@@ -7,6 +7,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle,
   ChevronDown,
+  LogIn,
+  LogOut,
   Menu,
   Monitor,
   Smartphone,
@@ -170,17 +172,24 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           <button
             type="button"
             onClick={onToggleAuth}
-            className={`hidden md:flex items-center gap-1 px-2.5 h-8 rounded-full text-[10px] font-bold border transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+            className={`flex items-center gap-1.5 px-2.5 h-8 rounded-full text-[11px] font-bold border transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
               isLoggedIn
-                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20'
-                : 'bg-slate-500/10 text-slate-500 dark:text-slate-400 border-slate-500/20 hover:bg-slate-500/20'
+                ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30 hover:bg-rose-500/20'
+                : 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/30 hover:bg-indigo-500/20'
             }`}
-            title="클릭하여 회원 로그인 / 게스트 상태 시뮬레이션 전환"
+            title={isLoggedIn ? '로그아웃 후 로그인 화면으로 이동' : '로그인 화면으로 이동'}
           >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${isLoggedIn ? 'bg-emerald-500' : 'bg-slate-400'}`}
-            />
-            <span>{isLoggedIn ? '회원 로그인됨' : '게스트(비로그인)'}</span>
+            {isLoggedIn ? (
+              <>
+                <LogOut className="w-3.5 h-3.5 shrink-0" />
+                <span>로그아웃</span>
+              </>
+            ) : (
+              <>
+                <LogIn className="w-3.5 h-3.5 shrink-0" />
+                <span>로그인</span>
+              </>
+            )}
           </button>
         </div>
 

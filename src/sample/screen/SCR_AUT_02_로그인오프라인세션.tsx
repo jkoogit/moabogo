@@ -67,7 +67,20 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
   const [pendingQueueCount, setPendingQueueCount] = useState<number>(() =>
     offlineRepository.getPendingCount()
   );
-  const [feedback, setFeedback] = useState<AuthFeedbackState | null>(null);
+  const [feedback, setFeedback] = useState<AuthFeedbackState | null>(() => {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        const oauthErr = sessionStorage.getItem('moabogo_oauth_error');
+        if (oauthErr) {
+          sessionStorage.removeItem('moabogo_oauth_error');
+          return { type: 'error', message: oauthErr };
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
 
   useEffect(() => {
     void offlineRepository.hydrateSession().then((session) => {

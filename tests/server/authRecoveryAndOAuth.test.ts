@@ -15,9 +15,12 @@ import {
   __resetOAuthStoreForTests,
   buildOAuthAuthorizeUrl,
   consumeOAuthExchangeCode,
+  consumeOAuthSignupToken,
   getOAuthProvidersStatus,
   issueOAuthExchangeCode,
+  issueOAuthSignupToken,
   OAuthServiceError,
+  peekOAuthSignupProfile,
 } from '../../server/services/oauthService';
 import { registerCoreV1Routes } from '../../server/routes/coreV1Routes';
 
@@ -104,6 +107,23 @@ test('OAuth 서비스: 공급자 키 상태 조회, 인가 URL 생성 및 단기
     const authorizeUrl = buildOAuthAuthorizeUrl('KAKAO', 'http://localhost:3000', 'SIGNUP');
     assert.ok(authorizeUrl.startsWith('https://kauth.kakao.com/oauth/authorize?'));
     assert.ok(authorizeUrl.includes('client_id=test-kakao-rest-key'));
+    assert.ok(authorizeUrl.includes('lang=ko'));
+    assert.ok(authorizeUrl.includes('prompt=login'));
+
+    const signupToken = issueOAuthSignupToken({
+      provider: 'KAKAO',
+      providerId: 'kakao-12345',
+      email: 'kakao@moabogo.local',
+      nickname: '카카오회원',
+    });
+    const peeked = peekOAuthSignupProfile(signupToken);
+    assert.equal(peeked.providerId, 'kakao-12345');
+    const consumedSignup = consumeOAuthSignupToken(signupToken);
+    assert.equal(consumedSignup.nickname, '카카오회원');
+    assert.throws(
+      () => consumeOAuthSignupToken(signupToken),
+      (err: unknown) => err instanceof OAuthServiceError && err.statusCode === 401,
+    );
 
     const code = issueOAuthExchangeCode({
       success: true,

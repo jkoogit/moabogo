@@ -222,6 +222,38 @@ export const authRepository = {
     return res;
   },
 
+  async getOAuthSignupProfile(
+    token: string,
+    ctx?: RepositoryContext,
+  ): Promise<{ success: boolean; profile: { provider: 'KAKAO' | 'NAVER' | 'GOOGLE'; providerId: string; email?: string; nickname: string } }> {
+    return apiClient.get<{
+      success: boolean;
+      profile: { provider: 'KAKAO' | 'NAVER' | 'GOOGLE'; providerId: string; email?: string; nickname: string };
+    }>(`/api/v1/auth/oauth/signup-profile?token=${encodeURIComponent(token)}`, {
+      skipAuth: true,
+      signal: ctx?.signal,
+    });
+  },
+
+  async signupSocial(
+    input: {
+      oauthSignupToken: string;
+      nickname: string;
+      email?: string;
+      agreements: TermAgreementRequest[];
+      keepOfflineSession?: boolean;
+      deviceHash?: string;
+    },
+    ctx?: RepositoryContext,
+  ): Promise<AuthSuccessDto> {
+    const res = await apiClient.post<AuthSuccessDto>('/api/v1/auth/social-signup', input, {
+      skipAuth: true,
+      signal: ctx?.signal,
+    });
+    if (res.token) setAuthAccessToken(res.token);
+    return res;
+  },
+
   async findLoginId(
     input: { email: string },
     ctx?: RepositoryContext,
@@ -253,6 +285,16 @@ export const authRepository = {
       input,
       { skipAuth: true, signal: ctx?.signal },
     );
+  },
+
+  async withdrawMe(ctx?: RepositoryContext): Promise<{ success: boolean; message: string }> {
+    // TODO(개인정보 파기 고도화): 추후 탈퇴 시 개인정보 정리 프로세스 보완 필요 (현재는 테스트 목적 심플 삭제)
+    const res = await apiClient.delete<{ success: boolean; message: string }>(
+      '/api/v1/user/me',
+      { signal: ctx?.signal },
+    );
+    setAuthAccessToken(null);
+    return res;
   },
 
   async listOfflineSessions(ctx?: RepositoryContext): Promise<OfflineSessionDto[]> {

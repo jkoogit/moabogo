@@ -35,11 +35,12 @@ import {
   Eye,
   EyeOff,
   Users,
+  UserX,
 } from 'lucide-react';
 import { ElmTyp01, ElmToast01, ElmInp01, ElmSel01 } from '../../shared/ui';
 import type { UserBankAccount } from '../../contracts';
 import { useRepositories } from '../../app/RepositoryContext';
-import { authRepository } from '../../services/repositories';
+import { authRepository, offlineRepository } from '../../services/repositories';
 import { maskAccountNumber } from '../../shared/lib/securityGuards';
 
 export interface SCR_MYP_01_Props {
@@ -49,6 +50,7 @@ export interface SCR_MYP_01_Props {
   onNavigateToRoutine?: () => void;
   onNavigateToDuty?: () => void;
   onNavigateToGoal?: () => void;
+  onWithdrawSuccess?: () => void;
 }
 
 export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
@@ -58,6 +60,7 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
   onNavigateToRoutine,
   onNavigateToDuty,
   onNavigateToGoal,
+  onWithdrawSuccess,
 }) => {
   const { dataSourceMode, repositories: { preferences } } = useRepositories();
   // 1. 계좌 상태 (실 DB user_accounts 우선, LOCAL_ONLY 시 로컬 어댑터)
@@ -133,6 +136,8 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
   }, [dataSourceMode, preferences]);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [isConfirmingWithdraw, setIsConfirmingWithdraw] = useState(false);
+  const [isWithdrawing, setIsWithdrawing] = useState(false);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -642,6 +647,71 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
               98.5%
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* 7. 회원 탈퇴 (테스트 목적 심플 삭제 — TODO: 추후 개인정보 파기 프로세스 보완) */}
+      <section className="bg-white dark:bg-[#131926] border border-rose-200/80 dark:border-rose-900/50 rounded-xl p-4 sm:p-5 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="text-xs font-bold text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
+              <UserX className="w-4 h-4 shrink-0" />
+              <span>회원 탈퇴</span>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+              테스트 목적으로 현재 로그인 계정을 탈퇴(비활성 삭제) 처리하고 세션을 종료합니다.
+            </p>
+          </div>
+          {!isConfirmingWithdraw ? (
+            <button
+              type="button"
+              onClick={() => setIsConfirmingWithdraw(true)}
+              className="min-h-[40px] px-4 rounded-xl border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              탈퇴하기
+            </button>
+          ) : (
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={isWithdrawing}
+                onClick={() => setIsConfirmingWithdraw(false)}
+                className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 text-xs font-semibold cursor-pointer"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                disabled={isWithdrawing}
+                onClick={async () => {
+                  if (!authRepository.getAccessToken()) {
+                    setToastMessage('로그인 인증 토큰이 없습니다. 다시 로그인한 뒤 탈퇴를 진행해주세요.');
+                    setIsConfirmingWithdraw(false);
+                    return;
+                  }
+                  setIsWithdrawing(true);
+                  try {
+                    // TODO(개인정보 파기 고도화): 추후 탈퇴 시 개인정보 정리 프로세스 보완 필요 (현재는 테스트 목적 심플 삭제)
+                    await authRepository.withdrawMe();
+                    offlineRepository.revokeSession();
+                    setToastMessage('회원 탈퇴 처리가 완료되었습니다.');
+                    window.setTimeout(() => {
+                      onWithdrawSuccess?.();
+                    }, 350);
+                  } catch (err) {
+                    setToastMessage(
+                      err instanceof Error ? err.message : '회원 탈퇴 처리 중 오류가 발생했습니다.',
+                    );
+                  } finally {
+                    setIsWithdrawing(false);
+                  }
+                }}
+                className="min-h-[40px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
+              >
+                {isWithdrawing ? '처리중...' : '탈퇴 확인'}
+              </button>
+            </div>
+          )}
         </div>
       </section>
 

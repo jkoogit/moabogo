@@ -64,24 +64,44 @@ export default function App() {
   const [activeLedger, setActiveLedger] = useState<Ledger | undefined>(undefined);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
+  const handledOAuthParamRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const sp = new URLSearchParams(window.location.search);
     const oauthCode = sp.get('oauth_code');
+    const oauthSignup = sp.get('oauth_signup');
     const oauthError = sp.get('oauth_error');
-    if (!oauthCode && !oauthError) return;
+    const key = oauthCode || oauthSignup || oauthError;
+    if (!key || handledOAuthParamRef.current === key) return;
+    handledOAuthParamRef.current = key;
 
     const cleanUrl = () => {
       const url = new URL(window.location.href);
       url.searchParams.delete('oauth_code');
+      url.searchParams.delete('oauth_signup');
       url.searchParams.delete('oauth_error');
       window.history.replaceState({}, '', url.toString());
     };
+    cleanUrl();
 
     if (oauthError) {
-      cleanUrl();
+      try {
+        sessionStorage.setItem('moabogo_oauth_error', oauthError);
+      } catch {
+        // ignore
+      }
       setCurrentScreen('SCR-AUT-02');
+      return;
+    }
+
+    if (oauthSignup) {
+      try {
+        sessionStorage.setItem('moabogo_oauth_signup_token', oauthSignup);
+      } catch {
+        // ignore
+      }
+      setCurrentScreen('SCR-AUT-01');
       return;
     }
 
@@ -96,13 +116,19 @@ export default function App() {
               provider: (res.user.provider as 'KAKAO' | 'NAVER' | 'GOOGLE') || 'KAKAO',
             });
           }
-          cleanUrl();
           setIsLoggedIn(true);
           setCurrentScreen(pendingMenuScreenId || 'SCR-DSH-01');
           if (pendingMenuScreenId) setPendingMenuScreenId(null);
         })
-        .catch(() => {
-          cleanUrl();
+        .catch((err) => {
+          try {
+            sessionStorage.setItem(
+              'moabogo_oauth_error',
+              err instanceof Error ? err.message : '소셜 로그인 인증 처리에 실패했습니다.',
+            );
+          } catch {
+            // ignore
+          }
           setCurrentScreen('SCR-AUT-02');
         });
     }
@@ -145,14 +171,24 @@ export default function App() {
   }, [currentScreen]);
 
   const handleToggleAuth = () => {
-    const nextState = !isLoggedIn;
-    setIsLoggedIn(nextState);
-    if (nextState) {
-      setCurrentScreen('SCR-DSH-01');
-    } else {
-      setCurrentScreen('SCR-GNT-01');
+    if (isLoggedIn) {
+      authRepository.clearAccessToken();
+      offlineRepository.revokeSession();
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.removeItem('moabogo_oauth_error');
+          sessionStorage.removeItem('moabogo_oauth_signup_token');
+        }
+      } catch {
+        // ignore storage errors
+      }
+      setIsLoggedIn(false);
+      setActiveLedger(undefined);
       setIsDrawerOpen(false);
+      setCurrentScreen('SCR-AUT-02');
+      return;
     }
+    setCurrentScreen('SCR-AUT-02');
   };
 
   const currentScreenMeta =

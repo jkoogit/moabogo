@@ -34,9 +34,11 @@ interface PendingOAuthState {
 
 const STATE_TTL_MS = 5 * 60_000;
 const EXCHANGE_TTL_MS = 60_000;
+const SIGNUP_TOKEN_TTL_MS = 10 * 60_000;
 
 const pendingStates = new Map<string, PendingOAuthState>();
 const pendingExchanges = new Map<string, { payload: OAuthExchangePayload; expiresAtMs: number }>();
+const pendingSignupProfiles = new Map<string, { profile: OAuthUserProfile; expiresAtMs: number }>();
 
 export class OAuthServiceError extends Error {
   statusCode: number;
@@ -127,6 +129,8 @@ export function buildOAuthAuthorizeUrl(
     url.searchParams.set('client_id', cfg.clientId);
     url.searchParams.set('redirect_uri', redirectUri);
     url.searchParams.set('state', state);
+    url.searchParams.set('lang', 'ko');
+    url.searchParams.set('prompt', 'login');
     return url.toString();
   }
 
@@ -304,7 +308,36 @@ export function consumeOAuthExchangeCode(rawCode: string): OAuthExchangePayload 
   return entry.payload;
 }
 
+export function issueOAuthSignupToken(profile: OAuthUserProfile): string {
+  const token = crypto.randomBytes(24).toString('hex');
+  pendingSignupProfiles.set(token, {
+    profile,
+    expiresAtMs: Date.now() + SIGNUP_TOKEN_TTL_MS,
+  });
+  return token;
+}
+
+export function peekOAuthSignupProfile(rawToken: string): OAuthUserProfile {
+  const token = rawToken.trim();
+  const entry = pendingSignupProfiles.get(token);
+  if (!entry) {
+    throw new OAuthServiceError(401, 'INVALID_OAUTH_SIGNUP', '소셜 회원가입 인증 정보가 유효하지 않거나 만료되었습니다.');
+  }
+  if (Date.now() > entry.expiresAtMs) {
+    pendingSignupProfiles.delete(token);
+    throw new OAuthServiceError(401, 'EXPIRED_OAUTH_SIGNUP', '소셜 회원가입 인증 시간이 만료되었습니다. 다시 인증해주세요.');
+  }
+  return entry.profile;
+}
+
+export function consumeOAuthSignupToken(rawToken: string): OAuthUserProfile {
+  const profile = peekOAuthSignupProfile(rawToken);
+  pendingSignupProfiles.delete(rawToken.trim());
+  return profile;
+}
+
 export function __resetOAuthStoreForTests(): void {
   pendingStates.clear();
   pendingExchanges.clear();
+  pendingSignupProfiles.clear();
 }
