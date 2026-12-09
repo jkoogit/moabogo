@@ -83,7 +83,15 @@ export function configureApiClient(partial: Partial<ApiClientRuntimeConfig>): vo
 }
 
 export function registerSessionTokenProvider(provider: ISessionTokenProvider | null): void {
-  runtimeConfig.sessionTokenProvider = provider;
+  if (!provider) {
+    runtimeConfig.sessionTokenProvider = null;
+    return;
+  }
+  const prevGetAccessToken = runtimeConfig.sessionTokenProvider?.getAccessToken;
+  runtimeConfig.sessionTokenProvider = {
+    ...provider,
+    getAccessToken: provider.getAccessToken ?? prevGetAccessToken,
+  };
 }
 
 export function registerOfflineMutationHook(hook: OfflineMutationHook | null): void {

@@ -202,6 +202,176 @@ export async function findOrCreateSocialUser(
 }
 
 /**
+ * [소셜 로그인 전용] 시스템에 등록된 소셜 사용자만 조회·검증한다. 미등록 시 null 반환.
+ */
+export async function findRegisteredSocialUser(
+  pool: Pool,
+  input: {
+    provider: string;
+    providerId?: string;
+    email?: string;
+  },
+  actor?: AuditActor,
+): Promise<PersistedUser | null> {
+  return withTransaction(pool, async (client) => {
+    await client.query(`SELECT set_config('app.auth_flow', 'social_login', true)`);
+    const provider = (input.provider || 'KAKAO').toUpperCase();
+    const providerIdInput = input.providerId?.trim() || null;
+    const email = input.email?.trim().toLowerCase() || null;
+
+    let existing = providerIdInput
+      ? await client.query<UserDbRow>(
+          `SELECT user_id::text, email_text, nickname_name, provider_code, provider_id,
+                  role_code, status_code, two_factor_enabled_yn,
+                  personal_ocr_key_masked, created_at, version
+             FROM public.users
+            WHERE provider_code = $1 AND provider_id = $2 AND deleted_yn = FALSE
+            LIMIT 1`,
+          [provider, providerIdInput],
+        )
+      : { rows: [] as UserDbRow[] };
+
+    if (!existing.rows[0] && email) {
+      existing = await client.query<UserDbRow>(
+        `SELECT user_id::text, email_text, nickname_name, provider_code, provider_id,
+                role_code, status_code, two_factor_enabled_yn,
+                personal_ocr_key_masked, created_at, version
+           FROM public.users
+          WHERE provider_code = $1 AND lower(email_text) = $2 AND deleted_yn = FALSE
+          LIMIT 1`,
+        [provider, email],
+      );
+    }
+
+    const row = existing.rows[0];
+    if (!row) return null;
+    if (row.status_code && row.status_code !== 'ACTIVE') {
+      throw new UnauthorizedError('비활성화된 계정입니다. 관리자에게 문의해주세요.');
+    }
+
+    const audit = buildUpdateAudit(actor ?? { by: row.user_id });
+    const updated = await client.query<UserDbRow>(
+      `UPDATE public.users
+          SET last_login_at = CURRENT_TIMESTAMP,
+              updated_sys = $1,
+              updated_by = $2,
+              version = version + 1
+        WHERE user_id = $3 AND deleted_yn = FALSE
+      RETURNING user_id::text, email_text, nickname_name, provider_code, provider_id,
+                role_code, status_code, two_factor_enabled_yn,
+                personal_ocr_key_masked, created_at, version`,
+      [audit.updated_sys, audit.updated_by, row.user_id],
+    );
+    return mapUserRow(updated.rows[0]);
+  });
+}
+
+/**
+ * [소셜 회원가입 전용] OAuth 인증 완료 후 폼/약관과 함께 신규 사용자를 시스템에 등록한다.
+ */
+export async function registerSocialUser(
+  pool: Pool,
+  input: {
+    provider: string;
+    providerId: string;
+    email?: string;
+    nickname: string;
+    agreements: TermAgreementInput[];
+  },
+  actor?: AuditActor,
+): Promise<PersistedUser> {
+  const provider = (input.provider || 'KAKAO').toUpperCase();
+  const providerId = input.providerId.trim();
+  const nickname = input.nickname.trim();
+  const email = input.email?.trim().toLowerCase() || `${provider.toLowerCase()}_${providerId}@moabogo.local`;
+
+  if (!nickname) {
+    throw new RepositoryValidationError('사용자 닉네임을 입력해주세요.');
+  }
+  const hasService = input.agreements.some((a) => a.termTypeCode === 'SERVICE' && a.agreed);
+  const hasPrivacy = input.agreements.some((a) => a.termTypeCode === 'PRIVACY' && a.agreed);
+  if (!hasService || !hasPrivacy) {
+    throw new RepositoryValidationError('필수 이용약관(SERVICE, PRIVACY)에 동의해야 합니다.');
+  }
+
+  return withTransaction(pool, async (client) => {
+    await client.query(`SELECT set_config('app.auth_flow', 'social_login', true)`);
+
+    const dupProvider = await client.query<{ user_id: string }>(
+      `SELECT user_id::text FROM public.users WHERE provider_code = $1 AND provider_id = $2 AND deleted_yn = FALSE LIMIT 1`,
+      [provider, providerId],
+    );
+    if (dupProvider.rows[0]) {
+      throw new DomainConflictError('users', `이미 가입된 ${provider} 계정입니다. 로그인 화면에서 로그인해주세요.`);
+    }
+
+    const dupEmail = await client.query<{ user_id: string }>(
+      `SELECT user_id::text FROM public.users WHERE lower(email_text) = $1 AND deleted_yn = FALSE LIMIT 1`,
+      [email],
+    );
+    if (dupEmail.rows[0]) {
+      throw new DomainConflictError('users', '이미 가입된 이메일 주소입니다. 로그인 화면으로 이동해주세요.');
+    }
+
+    const audit = buildCreateAudit(actor ?? { by: `AUTH_SOCIAL_${provider}` });
+    const inserted = await client.query<UserDbRow>(
+      `INSERT INTO public.users (
+         email_text, nickname_name, provider_code, provider_id,
+         email_verified_yn, last_login_at,
+         created_sys, created_by, updated_sys, updated_by
+       ) VALUES ($1, $2, $3, $4, TRUE, CURRENT_TIMESTAMP, $5, $6, $7, $8)
+       RETURNING user_id::text, email_text, nickname_name, provider_code, provider_id,
+                 role_code, status_code, two_factor_enabled_yn,
+                 personal_ocr_key_masked, created_at, version`,
+      [
+        email,
+        nickname,
+        provider,
+        providerId,
+        audit.created_sys,
+        audit.created_by,
+        audit.updated_sys,
+        audit.updated_by,
+      ],
+    );
+    const createdUser = mapUserRow(inserted.rows[0]);
+
+    await setRlsUserContext(client, createdUser.user_id);
+
+    for (const ag of input.agreements) {
+      await client.query(
+        `INSERT INTO public.user_term_agreements (
+           owner_user_id, term_type_code, term_version_code, agreed_yn,
+           agreed_at, revoked_at,
+           created_sys, created_by, updated_sys, updated_by
+         ) VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, $5, $6, $7, $8, $9)`,
+        [
+          createdUser.user_id,
+          ag.termTypeCode,
+          ag.termVersionCode || 'v1.0',
+          ag.agreed,
+          ag.agreed ? null : new Date(),
+          audit.created_sys,
+          createdUser.user_id,
+          audit.updated_sys,
+          createdUser.user_id,
+        ],
+      );
+    }
+
+    await client.query(
+      `INSERT INTO public.user_settings (
+         owner_user_id, created_sys, created_by, updated_sys, updated_by
+       ) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (owner_user_id) DO NOTHING`,
+      [createdUser.user_id, audit.created_sys, createdUser.user_id, audit.updated_sys, createdUser.user_id],
+    );
+
+    return createdUser;
+  });
+}
+
+/**
  * @concurrency OPTIMISTIC_LOCK (table: users)
  */
 export async function updateUserOcrKey(
@@ -719,4 +889,45 @@ export async function revokeOfflineSessionRecord(
     ),
   );
   return (res.rowCount ?? 0) > 0;
+}
+
+/**
+ * [회원 탈퇴(사용자 삭제) - 테스트 목적 심플 Soft-Delete]
+ * - TODO(개인정보 파기 고도화): 추후 정식 탈퇴 시 이메일/닉네임/계좌 등 개인정보(PII) 익명화·파기,
+ *   소셜 연동 해제(Unlink), 참여 가계부/약관 이력 정리 프로세스를 별도로 보완해야 합니다.
+ *   현재는 회원가입/로그인 반복 테스트 목적으로 users.deleted_yn=TRUE 및 오프라인 세션 폐기만 심플하게 처리합니다.
+ */
+export async function softDeleteUserAccount(
+  pool: Pool,
+  userId: string,
+  actor?: AuditActor,
+): Promise<boolean> {
+  if (!UUID_REGEX.test(userId)) {
+    throw new RepositoryValidationError('유효한 사용자 ID가 아닙니다.');
+  }
+  const audit = buildUpdateAudit(actor ?? { by: userId });
+  return withTransaction(pool, async (client) => {
+    await setRlsUserContext(client, userId);
+    await client.query(
+      `UPDATE public.offline_auth_sessions
+          SET active_yn = FALSE,
+              revoked_at = CURRENT_TIMESTAMP,
+              updated_sys = $1,
+              updated_by = $2,
+              version = version + 1
+        WHERE owner_user_id = $3 AND deleted_yn = FALSE AND active_yn = TRUE`,
+      [audit.updated_sys, audit.updated_by, userId],
+    );
+    const res = await client.query(
+      `UPDATE public.users
+          SET deleted_yn = TRUE,
+              status_code = 'WITHDRAWN',
+              updated_sys = $1,
+              updated_by = $2,
+              version = version + 1
+        WHERE user_id = $3 AND deleted_yn = FALSE`,
+      [audit.updated_sys, audit.updated_by, userId],
+    );
+    return (res.rowCount ?? 0) > 0;
+  });
 }

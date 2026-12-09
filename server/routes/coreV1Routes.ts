@@ -32,23 +32,29 @@ import {
 import {
   buildOAuthAuthorizeUrl,
   consumeOAuthExchangeCode,
+  consumeOAuthSignupToken,
   exchangeOAuthCodeForProfile,
   getOAuthProvidersStatus,
   issueOAuthExchangeCode,
+  issueOAuthSignupToken,
   normalizeOAuthProvider,
+  peekOAuthSignupProfile,
   resolveOAuthBaseUrl,
 } from '../services/oauthService';
 import {
   assertEmailAccountExists,
   findAccountSummaryByEmail,
   findOrCreateSocialUser,
+  findRegisteredSocialUser,
   getUserById,
   issueOfflineSessionRecord,
   listOfflineSessions,
   loginEmailUser,
+  registerSocialUser,
   resetEmailUserPassword,
   revokeOfflineSessionRecord,
   signupEmailUser,
+  softDeleteUserAccount,
   updateUserOcrKey,
   updateUserProfile,
   verifyOfflineSessionToken,
@@ -438,13 +444,37 @@ export function registerCoreV1Routes(
         res.redirect(302, `${baseUrl}/?oauth_error=${encodeURIComponent('소셜 인증 코드가 누락되었습니다.')}`);
         return;
       }
-      const { profile } = await exchangeOAuthCodeForProfile(provider, code, state);
-      const user = await findOrCreateSocialUser(pool, {
+      const { profile, mode } = await exchangeOAuthCodeForProfile(provider, code, state);
+      if (mode === 'SIGNUP') {
+        const alreadyUser = await findRegisteredSocialUser(pool, {
+          provider: profile.provider,
+          providerId: profile.providerId,
+          email: profile.email,
+        });
+        if (alreadyUser) {
+          res.redirect(
+            302,
+            `${baseUrl}/?oauth_error=${encodeURIComponent(`이미 가입된 ${provider} 계정입니다. 로그인 화면에서 로그인해주세요.`)}`,
+          );
+          return;
+        }
+        const signupToken = issueOAuthSignupToken(profile);
+        res.redirect(302, `${baseUrl}/?oauth_signup=${encodeURIComponent(signupToken)}`);
+        return;
+      }
+
+      const user = await findRegisteredSocialUser(pool, {
         provider: profile.provider,
         providerId: profile.providerId,
         email: profile.email,
-        nickname: profile.nickname,
       });
+      if (!user) {
+        res.redirect(
+          302,
+          `${baseUrl}/?oauth_error=${encodeURIComponent(`등록되지 않은 ${provider} 계정입니다. 먼저 회원가입을 진행해주세요.`)}`,
+        );
+        return;
+      }
       const role = resolveUserRoleFromEnv(user.email, user.user_id);
       const token = signAuthToken({ userId: user.user_id, role });
       const offlineSession = await issueOfflineSessionRecord(pool, user.user_id, user.provider || provider);
@@ -460,6 +490,60 @@ export function registerCoreV1Routes(
     } catch (err) {
       const msg = err instanceof Error ? err.message : '소셜 인증 처리 중 오류가 발생했습니다.';
       res.redirect(302, `${baseUrl}/?oauth_error=${encodeURIComponent(msg)}`);
+    }
+  }));
+
+  app.get('/api/v1/auth/oauth/signup-profile', (req, res) => {
+    try {
+      const token = String(req.query.token || '');
+      const profile = peekOAuthSignupProfile(token);
+      res.json({ success: true, profile });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  });
+
+  app.post('/api/v1/auth/social-signup', requireDb, asyncHandler(async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    try {
+      const {
+        oauth_signup_token = '',
+        nickname = '',
+        email = '',
+        agreements = [],
+        keep_offline_session = true,
+        device_hash,
+      } = req.body ?? {};
+      const profile = consumeOAuthSignupToken(String(oauth_signup_token));
+      const normalizedAgreements = Array.isArray(agreements)
+        ? agreements.map((a: Record<string, unknown>) => ({
+            termTypeCode: String(a?.termTypeCode ?? a?.term_type_code ?? '') as 'SERVICE' | 'PRIVACY' | 'MARKETING',
+            termVersionCode: String(a?.termVersionCode ?? a?.term_version_code ?? 'v1.0'),
+            agreed: Boolean(a?.agreed),
+          }))
+        : [];
+      const user = await registerSocialUser(pool, {
+        provider: profile.provider,
+        providerId: profile.providerId,
+        email: String(email || profile.email || ''),
+        nickname: String(nickname || profile.nickname || ''),
+        agreements: normalizedAgreements,
+      });
+      const role = resolveUserRoleFromEnv(user.email, user.user_id);
+      const token = signAuthToken({ userId: user.user_id, role });
+      const offlineSession = keep_offline_session
+        ? await issueOfflineSessionRecord(pool, user.user_id, user.provider || profile.provider, device_hash)
+        : undefined;
+      res.status(201).json({
+        success: true,
+        user,
+        role,
+        token,
+        ...(offlineSession ? { offline_session: offlineSession } : {}),
+        message: '소셜 회원가입이 완료되었습니다.',
+      });
+    } catch (err) {
+      handleRouteError(res, err);
     }
   }));
 
@@ -599,6 +683,26 @@ export function registerCoreV1Routes(
     }
   }));
 
+  app.delete('/api/v1/user/me', requireAuth, requireDb, asyncHandler(async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    try {
+      const userId = resolveRequestUserId(req, res);
+      if (!userId) {
+        res.status(401).json({ error: '로그인이 필요합니다.', code: 'UNAUTHORIZED' });
+        return;
+      }
+      // TODO(개인정보 파기 고도화): 추후 탈퇴 시 개인정보(PII) 익명화·파기 및 연관 데이터 정리 프로세스 보완 필요 (현재는 테스트 목적 심플 삭제)
+      const deleted = await softDeleteUserAccount(pool, userId);
+      if (!deleted) {
+        res.status(404).json({ error: '탈퇴 처리할 활성 사용자 계정을 찾을 수 없습니다.', code: 'USER_NOT_FOUND' });
+        return;
+      }
+      res.json({ success: true, message: '회원 탈퇴(사용자 삭제) 처리가 완료되었습니다.' });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  }));
+
   app.get('/api/v1/user/settings', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
@@ -633,6 +737,26 @@ export function registerCoreV1Routes(
         version: typeof body.version === 'number' ? body.version : undefined,
       });
       res.json(updated);
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  }));
+
+  app.delete('/api/v1/user/me', requireAuth, requireDb, asyncHandler(async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    try {
+      const userId = resolveRequestUserId(req, res);
+      if (!userId) {
+        res.status(401).json({ error: '로그인이 필요합니다.', code: 'UNAUTHORIZED' });
+        return;
+      }
+      // TODO(개인정보 파기 고도화): 추후 탈퇴 시 개인정보(PII) 익명화·파기 및 연관 데이터 정리 프로세스 보완 필요 (현재는 테스트 목적 심플 삭제)
+      const deleted = await softDeleteUserAccount(pool, userId);
+      if (!deleted) {
+        res.status(404).json({ error: '탈퇴 처리할 활성 사용자 계정을 찾을 수 없습니다.', code: 'USER_NOT_FOUND' });
+        return;
+      }
+      res.json({ success: true, message: '회원 탈퇴(사용자 삭제) 처리가 완료되었습니다.' });
     } catch (err) {
       handleRouteError(res, err);
     }

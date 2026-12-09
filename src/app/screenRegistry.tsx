@@ -364,6 +364,10 @@ export function renderScreenById(args: ScreenRenderArgs): React.ReactNode {
           onNavigateToRoutine={() => setCurrentScreen('SCR-ROU-01')}
           onNavigateToDuty={() => setCurrentScreen('SCR-DUT-01')}
           onNavigateToGoal={() => setCurrentScreen('SCR-GOL-01')}
+          onWithdrawSuccess={() => {
+            setLoggedIn?.(false);
+            setCurrentScreen('SCR-AUT-01');
+          }}
         />
       );
     case 'SCR-SET-01':
