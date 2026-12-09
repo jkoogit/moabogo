@@ -78,6 +78,26 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     root.classList.remove('light', 'dark', 'dawn', 'theme-dark', 'theme-dawn', 'theme-light');
     root.classList.add(resolvedTheme);
     root.classList.add(`theme-${resolvedTheme}`);
+
+    // 브라우저 탭 theme-color 및 동적 파비콘 테마 동기화 (light / dark / dawn)
+    const themeColorMap = {
+      light: '#ffffff',
+      dark: '#0f172a',
+      dawn: '#1e293b',
+    } as const;
+    const iconHrefMap = {
+      light: '/images/brand/favicon-light-32.png',
+      dark: '/images/brand/favicon-32.png',
+      dawn: '/images/brand/favicon-32.png',
+    } as const;
+    const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.content = themeColorMap[resolvedTheme];
+    }
+    const primaryIcon = document.querySelector<HTMLLinkElement>('link[rel="icon"]:not([media])');
+    if (primaryIcon) {
+      primaryIcon.href = iconHrefMap[resolvedTheme];
+    }
     root.setAttribute('data-theme', resolvedTheme);
   }, [resolvedTheme]);
 
