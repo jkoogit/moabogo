@@ -20,7 +20,8 @@
     "db:backup-record": "node --import tsx agentwork/db-ops/cli.ts backup-record",
     "db:gfs-prune": "node --import tsx agentwork/db-ops/cli.ts gfs-prune",
     "db:pii-mask": "node --import tsx agentwork/db-ops/cli.ts pii-mask",
-    "db:restore-drill": "node --import tsx agentwork/db-ops/cli.ts restore-drill"
+    "db:restore-drill": "node --import tsx agentwork/db-ops/cli.ts restore-drill",
+    "db:seed-dev": "node --import tsx agentwork/db-ops/seed-dev-catalog.ts"
   },
   "dependencies": {
     "express": "^4.21.2",

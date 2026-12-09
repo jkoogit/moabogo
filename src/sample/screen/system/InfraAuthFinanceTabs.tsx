@@ -15,6 +15,10 @@ import type {
   SystemRetentionPolicy,
 } from '../../../contracts';
 import { useRepositories } from '../../../app/RepositoryContext';
+import {
+  fetchPublicSystemCatalog,
+  saveGovernanceConfigToServer,
+} from '../../../services/repositories/governanceRepository';
 import { RetentionPolicyPanel } from './RetentionPolicyPanel';
 import { DbOpsMonitoringPanel } from './DbOpsMonitoringPanel';
 
@@ -136,14 +140,49 @@ export const InfraSettingsTab: React.FC<SystemTabProps> = ({ onToast, refreshTic
    Tab 2: 로그인 및 보안 설정
    ========================================================================= */
 export const AuthSecurityTab: React.FC<SystemTabProps> = ({ onToast }) => {
-  const { repositories: { governance } } = useRepositories();
+  const { dataSourceMode, repositories: { governance } } = useRepositories();
   const [authSec, setAuthSec] = useState<SystemAuthSecurityConfig>(() =>
     governance.getAuthSecurityConfig()
   );
 
-  const handleSaveAuthSec = () => {
+  React.useEffect(() => {
+    if (dataSourceMode === 'LOCAL_ONLY') return;
+    let cancelled = false;
+    fetchPublicSystemCatalog({ mode: dataSourceMode })
+      .then((catalog) => {
+        if (!cancelled && catalog.passwordPolicy) {
+          setAuthSec((prev) => ({
+            ...prev,
+            passwordPolicy: {
+              ...prev.passwordPolicy,
+              ...catalog.passwordPolicy,
+            },
+          }));
+        }
+      })
+      .catch(() => {
+        // fallback to default
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dataSourceMode]);
+
+  const handleSaveAuthSec = async () => {
     governance.saveAuthSecurityConfig(authSec);
-    onToast('로그인 인증 및 보안 설정이 저장되었습니다.');
+    if (dataSourceMode !== 'LOCAL_ONLY') {
+      try {
+        await saveGovernanceConfigToServer(
+          'AUTH_PASSWORD_POLICY',
+          'SECURITY',
+          authSec.passwordPolicy as unknown as Record<string, unknown>,
+          '시스템 비밀번호 규칙 정책',
+        );
+      } catch {
+        // 비인증 또는 오프라인 시 로컬 저장 유지
+      }
+    }
+    onToast('로그인 인증 및 비밀번호 보안 정책이 저장되었습니다.');
   };
 
   return (
@@ -294,6 +333,90 @@ export const AuthSecurityTab: React.FC<SystemTabProps> = ({ onToast }) => {
             label="이메일 인증 필수 여부 설정"
             description="이메일 인증이 완료되지 않은 계정은 가계부 생성 및 정산 기능이 제한됩니다."
           />
+        </div>
+      </div>
+
+      {/* 비밀번호 정책 관리 (자리수 · 대/소문자 · 허용 특수문자 조합) */}
+      <div className="p-4 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50/50 dark:bg-[#0E131F]/50 space-y-3">
+        <div>
+          <h4 className="text-xs font-bold text-slate-900 dark:text-zinc-100">
+            비밀번호 규칙 정책 관리 (회원가입 시 검증)
+          </h4>
+          <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+            허용 특수문자 입력란이 비어 있으면 특수문자 포함 검사를 건너뜁니다.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+          <div className="space-y-1">
+            <label className="text-[11px] font-bold text-slate-700 dark:text-zinc-300 block">
+              최소 비밀번호 자리수
+            </label>
+            <input
+              type="number"
+              min={4}
+              max={64}
+              value={authSec.passwordPolicy.minLength}
+              onChange={(e) =>
+                setAuthSec((prev) => ({
+                  ...prev,
+                  passwordPolicy: {
+                    ...prev.passwordPolicy,
+                    minLength: Math.max(4, Math.min(64, Number(e.target.value) || 8)),
+                  },
+                }))
+              }
+              className="w-full min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#131B2E] text-xs font-mono font-bold"
+            />
+          </div>
+
+          <div className="p-2.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#131B2E]">
+            <ElmChk01
+              checked={Boolean(authSec.passwordPolicy.requireUppercase)}
+              onChange={(chk) =>
+                setAuthSec((prev) => ({
+                  ...prev,
+                  passwordPolicy: { ...prev.passwordPolicy, requireUppercase: chk },
+                }))
+              }
+              label="영문 대문자 포함 필수"
+            />
+          </div>
+
+          <div className="p-2.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#131B2E]">
+            <ElmChk01
+              checked={Boolean(authSec.passwordPolicy.requireLowercase)}
+              onChange={(chk) =>
+                setAuthSec((prev) => ({
+                  ...prev,
+                  passwordPolicy: { ...prev.passwordPolicy, requireLowercase: chk },
+                }))
+              }
+              label="영문 소문자 포함 필수"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[11px] font-bold text-slate-700 dark:text-zinc-300 block">
+              허용 특수문자 (빈 값이면 무시)
+            </label>
+            <input
+              type="text"
+              value={authSec.passwordPolicy.allowedSpecialChars ?? ''}
+              onChange={(e) =>
+                setAuthSec((prev) => ({
+                  ...prev,
+                  passwordPolicy: {
+                    ...prev.passwordPolicy,
+                    allowedSpecialChars: e.target.value,
+                    requireSpecialChar: e.target.value.trim().length > 0,
+                  },
+                }))
+              }
+              placeholder="예: !@#$%^&*_-"
+              className="w-full min-h-[38px] px-3 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#131B2E] text-xs font-mono"
+            />
+          </div>
         </div>
       </div>
     </section>

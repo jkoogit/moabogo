@@ -59,6 +59,7 @@ export const GamePoolTab: React.FC<GamePoolTabProps> = ({ onToast }) => {
   const [itemFormImageUrl, setItemFormImageUrl] = useState<string>('');
   const [itemFormUrlInput, setItemFormUrlInput] = useState<string>('');
   const [itemFormDesc, setItemFormDesc] = useState<string>('');
+  const [itemFormMenuIntro, setItemFormMenuIntro] = useState<boolean>(false);
   const [storeMenuFilterCat, setStoreMenuFilterCat] = useState<string>('전체');
 
   const [ladderPresets, setLadderPresets] = useState<LadderGoalPreset[]>(() =>
@@ -232,6 +233,7 @@ export const GamePoolTab: React.FC<GamePoolTabProps> = ({ onToast }) => {
       setItemFormPrice(item.price);
       setItemFormCategory(item.categoryName || '대표메뉴');
       setItemFormDesc(item.description || '');
+      setItemFormMenuIntro(Boolean(item.isMenuIntro));
       setItemFormIcon(item.iconName || '☕');
       setItemFormImageUrl(item.imageUrl || '');
       setItemFormUrlInput(item.imageUrl || '');
@@ -242,6 +244,7 @@ export const GamePoolTab: React.FC<GamePoolTabProps> = ({ onToast }) => {
       setItemFormPrice(4500);
       setItemFormCategory('대표메뉴');
       setItemFormDesc('');
+      setItemFormMenuIntro(false);
       setItemFormIcon('☕');
       setItemFormImageUrl('');
       setItemFormUrlInput('');
@@ -295,6 +298,7 @@ export const GamePoolTab: React.FC<GamePoolTabProps> = ({ onToast }) => {
                   description: itemFormDesc.trim() || undefined,
                   iconName: resolvedIcon,
                   imageUrl: resolvedImg,
+                  isMenuIntro: itemFormMenuIntro,
                 }
               : m
           );
@@ -308,6 +312,7 @@ export const GamePoolTab: React.FC<GamePoolTabProps> = ({ onToast }) => {
             iconName: resolvedIcon,
             imageUrl: resolvedImg,
             isSignature: false,
+            isMenuIntro: itemFormMenuIntro,
           };
           nextMenus = [...store.menus, newItem];
         }
@@ -707,6 +712,8 @@ export const GamePoolTab: React.FC<GamePoolTabProps> = ({ onToast }) => {
               </div>
 
               <div className="md:col-span-8 p-4 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#131B2E] space-y-3">
+                {curStore ? (
+                  <>
                 <div className="flex items-center justify-between border-b pb-2">
                   <div>
                     <h4 className="text-xs font-bold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
@@ -854,6 +861,12 @@ export const GamePoolTab: React.FC<GamePoolTabProps> = ({ onToast }) => {
                     </tbody>
                   </table>
                 </div>
+                  </>
+                ) : (
+                  <div className="py-12 text-center text-xs text-slate-400">
+                    등록된 시스템 매장이 없습니다. 좌측에서 새 매장을 추가해주세요.
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1055,6 +1068,8 @@ export const GamePoolTab: React.FC<GamePoolTabProps> = ({ onToast }) => {
         setItemFormCategory={setItemFormCategory}
         itemFormDesc={itemFormDesc}
         setItemFormDesc={setItemFormDesc}
+        itemFormMenuIntro={itemFormMenuIntro}
+        setItemFormMenuIntro={setItemFormMenuIntro}
         onImageFileUpload={handleMenuImageFileUpload}
         onRegisterUrlAsIcon={handleRegisterUrlAsIcon}
         onClose={() => setIsMenuEditModalOpen(false)}

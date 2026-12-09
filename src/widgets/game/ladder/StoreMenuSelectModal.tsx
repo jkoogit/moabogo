@@ -8,6 +8,7 @@ import { TARGET_ICONS, GoalPresetItem, Participant } from '../types';
 import { ArrivalPopupData, LadderGoal, LadderResultMap } from './types';
 import type { StoreMenuItem, StorePreset } from '../../../contracts';
 import { useRepositories } from '../../../app/RepositoryContext';
+import { fetchPublicSystemCatalog } from '../../../services/repositories/governanceRepository';
 import { getStoreMenuEmoji } from './ladderEngine';
 
 /** [역할] 모달 Props */
@@ -38,13 +39,44 @@ export const StoreMenuSelectModal: React.FC<StoreMenuSelectModalProps> = ({
   resolvedTheme,
   isDark,
 }) => {
-  const { repositories: { gamePreset } } = useRepositories();
+  const { dataSourceMode, repositories: { gamePreset } } = useRepositories();
   const isStoreOnly = mode === 'STORE_ONLY';
   const targetMember = members.find((m) => m.id === currentMemberId);
+  const [systemStores, setSystemStores] = useState<StorePreset[]>(() =>
+    dataSourceMode === 'LOCAL_ONLY' ? gamePreset.getSystemStorePool() : []
+  );
   const [activeTab, setActiveTab] = useState<'store' | 'menu'>(
     isStoreOnly ? 'store' : selectedStore ? 'menu' : 'store'
   );
   const [selectedCategory, setSelectedCategory] = useState<string>('전체');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    fetchPublicSystemCatalog({ mode: dataSourceMode })
+      .then((catalog) => {
+        if (!cancelled) {
+          setSystemStores(catalog.stores);
+        }
+      })
+      .catch(() => {
+        if (!cancelled && dataSourceMode === 'LOCAL_ONLY') {
+          setSystemStores(gamePreset.getSystemStorePool());
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, dataSourceMode, gamePreset]);
+
+  const availableCategories = React.useMemo(() => {
+    if (!selectedStore) return [];
+    const set = new Set<string>(selectedStore.menuCategories || []);
+    (selectedStore.menus || []).forEach((m) => {
+      if (m.categoryName) set.add(m.categoryName);
+    });
+    return Array.from(set);
+  }, [selectedStore]);
 
   const prevIsOpenRef = React.useRef(false);
   React.useEffect(() => {
@@ -135,7 +167,7 @@ export const StoreMenuSelectModal: React.FC<StoreMenuSelectModalProps> = ({
               {!selectedStore && <Check className="w-4 h-4 text-indigo-600" />}
             </button>
 
-            {gamePreset.getSystemStorePool().map((store: StorePreset) => {
+            {systemStores.map((store: StorePreset) => {
               const isSelected = selectedStore?.id === store.id;
               return (
                 <button
@@ -170,7 +202,7 @@ export const StoreMenuSelectModal: React.FC<StoreMenuSelectModalProps> = ({
         ) : (
           <div className="flex-1 overflow-y-auto space-y-3 pr-1 no-scrollbar flex flex-col min-h-0">
             {/* 카테고리 필터 칩 바 (RTD, 커피, 티 등 원터치 필터) */}
-            {selectedStore && selectedStore.menuCategories.length > 0 && (
+            {selectedStore && availableCategories.length > 0 && (
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 shrink-0">
                 <button
                   type="button"
@@ -182,7 +214,7 @@ export const StoreMenuSelectModal: React.FC<StoreMenuSelectModalProps> = ({
                 >
                   전체 ({selectedStore.menus.length})
                 </button>
-                {selectedStore.menuCategories.map((cat) => {
+                {availableCategories.map((cat) => {
                   const count = selectedStore.menus.filter((m) => m.categoryName === cat).length;
                   const isRTD = cat.includes('RTD');
                   return (

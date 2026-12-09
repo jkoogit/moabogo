@@ -56,6 +56,10 @@ export default function App() {
   const [selectedDutyId, setSelectedDutyId] = useState('duty-01');
   const [selectedGoalId, setSelectedGoalId] = useState('goal-01');
   const [gameParams, setGameParams] = useState(resolveInitialGameParams);
+  const [pendingMenuScreenId, setPendingMenuScreenId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('menuId');
+  });
   const [activeLedger, setActiveLedger] = useState<Ledger | undefined>(undefined);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
@@ -137,8 +141,13 @@ export default function App() {
         onOpenDrawer={() => setIsDrawerOpen(true)}
         onSelectScreen={setCurrentScreen}
         onLogoClick={() => {
-          if (currentScreen === 'SCR-AUT-02' || currentScreen === 'SCR-AUT-01' || isLoggedIn) {
-            setIsLoggedIn(true);
+          // 로그인/비로그인 상태에 따라 각각의 기본 경로('/' 루트 또는 대시보드)로 이동
+          if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+            window.history.replaceState({}, '', '/');
+          } else if (typeof window !== 'undefined' && window.location.search) {
+            window.history.replaceState({}, '', '/');
+          }
+          if (isLoggedIn) {
             setCurrentScreen('SCR-DSH-01');
           } else {
             setCurrentScreen('SCR-GNT-01');
@@ -225,6 +234,8 @@ export default function App() {
                   setSelectedGoalId,
                   gameParams,
                   setGameParams,
+                  pendingMenuScreenId,
+                  setPendingMenuScreenId,
                 })}
               </Suspense>
             </AppErrorBoundary>

@@ -218,11 +218,28 @@ export const RbacTermsSubTab: React.FC<RbacTermsSubTabProps> = ({ onToast }) => 
   };
 
   const activeDisplayHistory =
-    curTerm.history?.find((h) => h.id === selectedHistoryId) || curTerm.history?.[0];
-  const displayMarkdown = activeDisplayHistory?.contentMarkdown || curTerm.contentMarkdown;
-  const displayVersion = activeDisplayHistory?.version || curTerm.version;
-  const displayDate = activeDisplayHistory?.effectiveDate || curTerm.effectiveDate;
-  const hasExplicitCurrent = (curTerm.history || []).some((item) => item.isCurrent);
+    curTerm?.history?.find((h) => h.id === selectedHistoryId) || curTerm?.history?.[0];
+  const displayMarkdown = activeDisplayHistory?.contentMarkdown || curTerm?.contentMarkdown || '';
+  const displayVersion = activeDisplayHistory?.version || curTerm?.version || 'v1.0';
+  const displayDate = activeDisplayHistory?.effectiveDate || curTerm?.effectiveDate || '';
+  const hasExplicitCurrent = (curTerm?.history || []).some((item) => item.isCurrent);
+
+  if (!curTerm) {
+    return (
+      <div className="p-8 rounded-2xl border border-dashed border-slate-300 dark:border-zinc-700 text-center space-y-3">
+        <p className="text-xs text-slate-500 dark:text-zinc-400">
+          등록된 약관 정보가 없습니다. 새 약관을 등록하거나 개발 DB 시드를 적용해주세요.
+        </p>
+        <button
+          type="button"
+          onClick={handleOpenNewTermModal}
+          className="min-h-[36px] px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer"
+        >
+          신규 약관 등록
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">

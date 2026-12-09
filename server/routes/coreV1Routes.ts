@@ -19,7 +19,15 @@ import {
   listCodeDetails,
   listCodeGroups,
   listGovernanceConfigs,
+  upsertGovernanceConfig,
 } from '../repositories/systemRepository';
+import { DEFAULT_AUTH_SECURITY_CONFIG } from '../../src/shared/lib/governanceDefaults';
+import type { PasswordPolicyRule } from '../../src/shared/lib/passwordPolicy';
+import {
+  EmailVerificationError,
+  sendEmailVerificationCode,
+  verifyEmailVerificationCode,
+} from '../services/emailVerificationService';
 import {
   findOrCreateSocialUser,
   getUserById,
@@ -105,7 +113,108 @@ export function registerCoreV1Routes(
     }
   }));
 
+  /**
+   * [비로그인 공용 시스템 카탈로그 조회]
+   * - system_governance_configs에 등록된 사다리/룰렛 프리셋, 매장 풀, 약관 목록 반환
+   * - 미등록 항목은 빈 배열([])을 반환하여 UI에서 프리셋 영역을 숨기거나 폴백 판단에 사용
+   */
+  app.get('/api/v1/system/public-catalog', requireDb, asyncHandler(async (_req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    try {
+      const configs = await listGovernanceConfigs(pool);
+      const findPayloadItems = (keys: string[]): unknown[] => {
+        const matched = configs.find((c) => keys.includes(c.config_key_code));
+        if (!matched || !matched.config_payload_json) return [];
+        const payload = matched.config_payload_json as Record<string, unknown>;
+        if (Array.isArray(payload.items)) return payload.items;
+        return [];
+      };
+
+      const rawTerms = findPayloadItems(['AUTH_TERMS', 'SYSTEM_TERMS', 'TERMS']) as Array<Record<string, unknown>>;
+      const terms = [...rawTerms].sort((a, b) => {
+        const pa = Number(a.priority ?? a.sortOrder ?? 999);
+        const pb = Number(b.priority ?? b.sortOrder ?? 999);
+        return pa - pb;
+      });
+
+      const rawBanners = findPayloadItems(['SERVICE_BANNER_MENUS', 'BANNER_MENUS']) as Array<Record<string, unknown>>;
+      const serviceBanners = [...rawBanners]
+        .filter((b) => b.isEnabled !== false && b.isBannerVisible !== false)
+        .sort((a, b) => Number(a.order ?? a.priority ?? 999) - Number(b.order ?? b.priority ?? 999));
+
+      const pwConfigRow = configs.find((c) => c.config_key_code === 'AUTH_PASSWORD_POLICY');
+      const passwordPolicy =
+        pwConfigRow && pwConfigRow.config_payload_json
+          ? pwConfigRow.config_payload_json
+          : DEFAULT_AUTH_SECURITY_CONFIG.passwordPolicy;
+
+      res.json({
+        ladder_presets: findPayloadItems(['GAME_LADDER_PRESETS', 'LADDER_PRESETS']),
+        roulette_presets: findPayloadItems(['GAME_ROULETTE_PRESETS', 'ROULETTE_PRESETS']),
+        stores: findPayloadItems(['GAME_STORE_POOL', 'SYSTEM_STORES']),
+        terms,
+        service_banners: serviceBanners,
+        password_policy: passwordPolicy,
+      });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  }));
+
+  app.put('/api/v1/system/governance/:keyCode', requireDb, requireAuth, asyncHandler(async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    try {
+      const keyCode = String(req.params.keyCode || '').trim();
+      const categoryCode = String(req.body?.category_code || 'SECURITY').trim();
+      const payload = (req.body?.payload && typeof req.body.payload === 'object' ? req.body.payload : {}) as Record<string, unknown>;
+      const description = typeof req.body?.description === 'string' ? req.body.description : undefined;
+      if (!keyCode) {
+        res.status(400).json({ error: 'config keyCode is required' });
+        return;
+      }
+      const saved = await upsertGovernanceConfig(pool, {
+        keyCode,
+        categoryCode,
+        payload,
+        description,
+        actorId: res.locals.authUser?.userId,
+      });
+      res.json({ item: saved });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  }));
+
   // 1. Auth & User
+  app.post('/api/v1/auth/email-verification/send', asyncHandler(async (req, res) => {
+    try {
+      const email = String(req.body?.email ?? '').trim();
+      const result = await sendEmailVerificationCode(email);
+      res.json(result);
+    } catch (err) {
+      if (err instanceof EmailVerificationError) {
+        res.status(err.statusCode).json({ error: err.message, code: err.code });
+        return;
+      }
+      handleRouteError(res, err);
+    }
+  }));
+
+  app.post('/api/v1/auth/email-verification/verify', asyncHandler(async (req, res) => {
+    try {
+      const email = String(req.body?.email ?? '').trim();
+      const code = String(req.body?.code ?? '').trim();
+      const result = verifyEmailVerificationCode(email, code);
+      res.json(result);
+    } catch (err) {
+      if (err instanceof EmailVerificationError) {
+        res.status(err.statusCode).json({ error: err.message, code: err.code });
+        return;
+      }
+      handleRouteError(res, err);
+    }
+  }));
+
   app.post('/api/v1/auth/signup', requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {
@@ -113,10 +222,16 @@ export function registerCoreV1Routes(
         email = '',
         password = '',
         nickname = '',
+        login_id = '',
         agreements = [],
         keep_offline_session = true,
         device_hash,
       } = req.body ?? {};
+      const configs = await listGovernanceConfigs(pool, 'SECURITY');
+      const pwRow = configs.find((c) => c.config_key_code === 'AUTH_PASSWORD_POLICY');
+      const passwordPolicy = (pwRow?.config_payload_json ??
+        DEFAULT_AUTH_SECURITY_CONFIG.passwordPolicy) as PasswordPolicyRule;
+
       const normalizedAgreements = Array.isArray(agreements)
         ? agreements.map((a: Record<string, unknown>) => ({
             termTypeCode: String(a?.termTypeCode ?? a?.term_type_code ?? '') as 'SERVICE' | 'PRIVACY' | 'MARKETING',
@@ -128,6 +243,8 @@ export function registerCoreV1Routes(
         email: String(email),
         password: String(password),
         nickname: String(nickname),
+        loginId: String(login_id || ''),
+        passwordPolicy,
         agreements: normalizedAgreements,
       });
       const role = resolveUserRoleFromEnv(user.email, user.user_id);

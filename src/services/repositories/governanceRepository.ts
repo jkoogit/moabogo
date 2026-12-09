@@ -21,6 +21,7 @@ import type {
   SystemRetentionPolicy,
   TermsDocument,
 } from '../../contracts';
+import { apiClient } from '../apiClient';
 import {
   DEFAULT_AUTH_SECURITY_CONFIG,
   DEFAULT_FINANCIAL_COMPLIANCE,
@@ -175,3 +176,64 @@ export const governanceRepository: IGovernanceRepository = {
     activeGovernancePort?.saveSystemNotices(notices);
   },
 };
+
+export interface PublicSystemCatalogDto {
+  ladderPresets: LadderGoalPreset[];
+  roulettePresets: RoulettePreset[];
+  stores: StorePreset[];
+  terms: TermsDocument[];
+  serviceBanners: MenuItem[];
+  passwordPolicy: SystemAuthSecurityConfig['passwordPolicy'];
+}
+
+/**
+ * [공용 시스템 카탈로그 DB 조회]
+ * - GET /api/v1/system/public-catalog 호출로 사다리/룰렛 프리셋, 매장 풀, 약관, 서비스 배너, 비밀번호 정책을 DB에서 조회
+ * - 미등록 항목은 빈 배열([])로 반환되며, LOCAL_ONLY/오프라인일 때만 로컬 포트 폴백
+ */
+export async function fetchPublicSystemCatalog(
+  ctx?: RepositoryContext,
+): Promise<PublicSystemCatalogDto> {
+  if (ctx?.mode === 'LOCAL_ONLY' || ctx?.isOffline) {
+    return {
+      ladderPresets: governanceRepository.listSystemLadderPresets(ctx),
+      roulettePresets: governanceRepository.listSystemRoulettePresets(ctx),
+      stores: governanceRepository.getSystemStorePool(ctx),
+      terms: governanceRepository.listManagedTerms(ctx),
+      serviceBanners: governanceRepository
+        .listManagedMenus(ctx)
+        .filter((m) => m.isEnabled && m.isBannerVisible),
+      passwordPolicy: governanceRepository.getAuthSecurityConfig(ctx).passwordPolicy,
+    };
+  }
+  const res = await apiClient.get<{
+    ladderPresets?: LadderGoalPreset[];
+    roulettePresets?: RoulettePreset[];
+    stores?: StorePreset[];
+    terms?: TermsDocument[];
+    serviceBanners?: MenuItem[];
+    passwordPolicy?: SystemAuthSecurityConfig['passwordPolicy'];
+  }>('/api/v1/system/public-catalog', { skipAuth: true, signal: ctx?.signal });
+  return {
+    ladderPresets: Array.isArray(res.ladderPresets) ? res.ladderPresets : [],
+    roulettePresets: Array.isArray(res.roulettePresets) ? res.roulettePresets : [],
+    stores: Array.isArray(res.stores) ? res.stores : [],
+    terms: Array.isArray(res.terms) ? res.terms : [],
+    serviceBanners: Array.isArray(res.serviceBanners) ? res.serviceBanners : [],
+    passwordPolicy: res.passwordPolicy ?? { ...DEFAULT_AUTH_SECURITY_CONFIG.passwordPolicy },
+  };
+}
+
+/** [시스템 거버넌스 설정 DB 저장] */
+export async function saveGovernanceConfigToServer(
+  keyCode: string,
+  categoryCode: string,
+  payload: Record<string, unknown>,
+  description?: string,
+): Promise<void> {
+  await apiClient.put(`/api/v1/system/governance/${encodeURIComponent(keyCode)}`, {
+    categoryCode,
+    payload,
+    description,
+  });
+}

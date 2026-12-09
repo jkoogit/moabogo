@@ -8,6 +8,7 @@ import type { LadderGoalPreset, StorePreset } from '../../../contracts';
 import type { LadderGoal, LadderRung } from './types';
 import { generateLadderRungs, generateDefaultLadderGoals, computeLadderPaths } from './ladderEngine';
 import { useRepositories } from '../../../app/RepositoryContext';
+import { fetchPublicSystemCatalog } from '../../../services/repositories/governanceRepository';
 import type { LadderChannelHandle } from './ladderSyncChannel';
 
 /** [역할] 사다리 프리셋·가중치 제어 훅 파라미터 */
@@ -68,19 +69,36 @@ export function useLadderPresetAndWeight(params: UseLadderPresetAndWeightParams)
     showToast,
   } = params;
 
-  const { repositories: { gamePreset, governance } } = useRepositories();
+  const { dataSourceMode, repositories: { gamePreset, governance } } = useRepositories();
   const [systemLadderPresets, setSystemLadderPresets] = useState<LadderGoalPreset[]>(() =>
-    governance.listSystemLadderPresets()
+    dataSourceMode === 'LOCAL_ONLY' ? governance.listSystemLadderPresets() : []
   );
   const [selectedLadderPresetTitle, setSelectedLadderPresetTitle] = useState<string>('');
 
   useEffect(() => {
+    let cancelled = false;
+    fetchPublicSystemCatalog({ mode: dataSourceMode })
+      .then((catalog) => {
+        if (!cancelled) {
+          setSystemLadderPresets(catalog.ladderPresets);
+        }
+      })
+      .catch(() => {
+        if (!cancelled && dataSourceMode === 'LOCAL_ONLY') {
+          setSystemLadderPresets(governance.listSystemLadderPresets());
+        }
+      });
     const handleStorageChange = () => {
-      setSystemLadderPresets(governance.listSystemLadderPresets());
+      if (dataSourceMode === 'LOCAL_ONLY') {
+        setSystemLadderPresets(governance.listSystemLadderPresets());
+      }
     };
     window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
-  }, []);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('storage', handleStorageChange);
+    };
+  }, [dataSourceMode, governance]);
 
   const handleSelectSystemLadderPreset = (preset: LadderGoalPreset) => {
     if (isGuest || isRoomClosed) return;

@@ -35,7 +35,9 @@ import { LadderResultModal } from '../../widgets/game/ladder/LadderModals';
 import { RouletteResultModal } from '../../widgets/game/roulette/RouletteModals';
 import { formatLadderResultText, formatStoreOrderText } from '../../widgets/game/ladder/ladderEngine';
 import { formatRouletteResultText } from '../../widgets/game/roulette/rouletteEngine';
-import type { StorePreset } from '../../contracts';
+import type { MenuItem, StoreMenuItem, StorePreset } from '../../contracts';
+import { useRepositories } from '../../app/RepositoryContext';
+import { fetchPublicSystemCatalog } from '../../services/repositories/governanceRepository';
 
 interface GameZoneErrorBoundaryState {
   hasError: boolean;
@@ -84,12 +86,49 @@ class GameZoneErrorBoundary extends React.Component<
 }
 
 export const SCR_GNT_01_비로그인게스트홈: React.FC<{
-  onGoLogin?: () => void;
+  onGoLogin?: (menuId?: string) => void;
   onGoSignup?: () => void;
   onGoSettings?: () => void;
 }> = ({ onGoLogin, onGoSignup }) => {
   // 1. 테마 훅 (라이트, 다크, 여명 블루 식별)
   const { resolvedTheme, isDark } = useTheme();
+  const { dataSourceMode, repositories: { governance } } = useRepositories();
+
+  // DB 시스템 매장 풀 기반 메뉴 소개 항목(isMenuIntro === true) 및 서비스 배너 메뉴 조회
+  const [introMenus, setIntroMenus] = useState<Array<StoreMenuItem & { storeName: string }>>([]);
+  const [serviceBanners, setServiceBanners] = useState<MenuItem[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    fetchPublicSystemCatalog({ mode: dataSourceMode })
+      .then((catalog) => {
+        if (cancelled) return;
+        const collected = catalog.stores.flatMap((store) =>
+          (store.menus || [])
+            .filter((m) => m.isMenuIntro)
+            .map((m) => ({ ...m, storeName: store.name })),
+        );
+        setIntroMenus(collected);
+        setServiceBanners(catalog.serviceBanners);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        if (dataSourceMode === 'LOCAL_ONLY') {
+          const localStores = governance.getSystemStorePool();
+          const collected = localStores.flatMap((store) =>
+            (store.menus || [])
+              .filter((m) => m.isMenuIntro)
+              .map((m) => ({ ...m, storeName: store.name })),
+          );
+          setIntroMenus(collected);
+          setServiceBanners(
+            governance.listManagedMenus().filter((m) => m.isEnabled && m.isBannerVisible),
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dataSourceMode, governance]);
 
   // 게임 탭 선택 상태 ('SPLIT' | 'LADDER' | 'ROULETTE') - URL에 room/game 파라미터 인입 시 사다리/룰렛탭 자동 전환
   const [gameType, setGameType] = useState<'SPLIT' | 'LADDER' | 'ROULETTE'>(() => {
@@ -473,7 +512,7 @@ export const SCR_GNT_01_비로그인게스트홈: React.FC<{
         <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
-            onClick={onGoLogin}
+            onClick={() => onGoLogin?.()}
             className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold border border-white/20 transition-all backdrop-blur-xs cursor-pointer"
           >
             <LogIn className="w-4 h-4" />
@@ -814,6 +853,7 @@ export const SCR_GNT_01_비로그인게스트홈: React.FC<{
                 showToast={showToast}
                 resolvedTheme={resolvedTheme}
                 isDark={isDark}
+                isGuestHome={true}
                 onRegisterShareHandler={registerRouletteShareHandler}
                 onRegisterLeaveHandler={registerRouletteLeaveHandler}
                 onRoomModeChange={handleRoomModeChange}
@@ -940,146 +980,163 @@ export const SCR_GNT_01_비로그인게스트홈: React.FC<{
       )}
 
       {/* ---------------------------------------------------------------------
-          4. 회원서비스 안내 : 슬라이드드래그휠(버튼) 적용 & 로그인화면 이동
+          4. 추천 메뉴 소개 (메뉴소개여부 체크된 DB 메뉴정보) & 회원서비스 안내
           --------------------------------------------------------------------- */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-indigo-400" />
-            <h2 className="text-base font-bold leading-none">
-              모아보고 핵심 회원 서비스 안내
-            </h2>
-          </div>
-        </div>
-
-        <ElmSld03 showNavButtons={true} stepWidth={356} className="w-full">
-          {/* 배너 1. 모아금고관리 */}
-          <div
-            onClick={onGoLogin}
-            className={`flex-shrink-0 w-[300px] sm:w-[340px] p-5 rounded-2xl border shadow-xs flex flex-col justify-between hover:shadow-lg transition-all group cursor-pointer select-none ${
-              resolvedTheme === 'dawn'
-                ? 'bg-gradient-to-br from-emerald-100/60 via-[#f0f7ff] to-blue-100/40 border-[#aed2f8] text-[#0d2746]'
-                : isDark
-                ? 'bg-gradient-to-br from-emerald-950/40 via-[#1a1a1e] to-[#121214] border-emerald-800/60'
-                : 'bg-gradient-to-br from-emerald-500/10 via-slate-50 to-white border-emerald-200/80'
-            }`}
-          >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="p-2.5 rounded-xl bg-emerald-600 text-white shadow-sm inline-block">
-                  <Wallet className="w-5 h-5" />
-                </span>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full text-emerald-600 bg-emerald-50 border border-emerald-200 dark:text-emerald-400 dark:bg-emerald-950/70 dark:border-emerald-800">
-                  1인 다중 가계부
-                </span>
-              </div>
-              <div>
-                <h3 className="text-base font-extrabold transition-colors group-hover:text-emerald-500">
-                  모아금고관리
-                </h3>
-                <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                  가계부 & 용돈관리
-                </p>
-              </div>
-              <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                가입 즉시 개인 가계부가 자동 생성되며, 모임/가족 그룹 가계부를 무제한 분리 기장합니다. 가계부 간 자금 이동은 TRANSFER 단일 연결로 투명하게 회계 처리됩니다.
-              </p>
-            </div>
-            <div
-              className={`pt-4 border-t mt-4 flex items-center justify-between text-xs font-bold ${
-                resolvedTheme === 'dawn' ? 'border-[#cce3fa] text-emerald-700' : isDark ? 'border-[#27272a] text-emerald-400' : 'border-slate-100 text-emerald-700'
-              }`}
-            >
-              <span>로그인하고 바로 이용하기</span>
-              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+      {introMenus.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-amber-500" />
+              <h2 className="text-base font-bold leading-none">
+                등록 매장 추천 메뉴 소개
+              </h2>
             </div>
           </div>
 
-          {/* 배너 2. 모아생활 */}
-          <div
-            onClick={onGoLogin}
-            className={`flex-shrink-0 w-[300px] sm:w-[340px] p-5 rounded-2xl border shadow-xs flex flex-col justify-between hover:shadow-lg transition-all group cursor-pointer select-none ${
-              resolvedTheme === 'dawn'
-                ? 'bg-gradient-to-br from-blue-100/70 via-[#f0f7ff] to-indigo-100/40 border-[#aed2f8] text-[#0d2746]'
-                : isDark
-                ? 'bg-gradient-to-br from-indigo-950/40 via-[#1a1a1e] to-[#121214] border-indigo-800/60'
-                : 'bg-gradient-to-br from-indigo-500/10 via-slate-50 to-white border-indigo-200/80'
-            }`}
-          >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="p-2.5 rounded-xl bg-indigo-600 text-white shadow-sm inline-block">
-                  <Sparkles className="w-5 h-5" />
-                </span>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full text-indigo-600 bg-indigo-50 border border-indigo-200 dark:text-indigo-400 dark:bg-indigo-950/70 dark:border-indigo-800">
-                  라이프 서비스
-                </span>
+          <ElmSld03 showNavButtons={true} stepWidth={260} className="w-full">
+            {introMenus.map((menu) => (
+              <div
+                key={`${menu.storeName}_${menu.id}`}
+                className={`flex-shrink-0 w-[230px] p-4 rounded-2xl border shadow-xs flex flex-col justify-between gap-2 select-none ${
+                  resolvedTheme === 'dawn'
+                    ? 'bg-[#f0f7ff] border-[#aed2f8] text-[#0d2746]'
+                    : isDark
+                    ? 'bg-[#1a1a1e] border-[#27272a] text-zinc-100'
+                    : 'bg-white border-slate-200 text-slate-800'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-zinc-800 flex items-center justify-center overflow-hidden shrink-0">
+                    {menu.imageUrl ? (
+                      <img src={menu.imageUrl} alt={menu.name} className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="text-lg">{menu.iconName || '☕'}</span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 truncate">
+                      {menu.storeName}
+                    </p>
+                    <p className="text-xs font-extrabold truncate">{menu.name}</p>
+                  </div>
+                </div>
+                {menu.description && (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-snug">
+                    {menu.description}
+                  </p>
+                )}
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-zinc-800 text-xs font-bold">
+                  <span className="text-slate-500 dark:text-zinc-400 text-[10px]">{menu.categoryName}</span>
+                  <span className="font-mono text-indigo-600 dark:text-indigo-400">
+                    ₩{menu.price.toLocaleString()}원
+                  </span>
+                </div>
               </div>
-              <div>
-                <h3 className="text-base font-extrabold transition-colors group-hover:text-indigo-500">
-                  모아생활
-                </h3>
-                <p className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 mt-0.5">
-                  목표 & 당번 관리
-                </p>
-              </div>
-              <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                모아목표로 단계별 달성률과 인증사진을 공유하고, 모아당번의 직교 3상태머신(진행/인정/평가)을 통해 집안일과 과업을 투명하고 공정하게 분담합니다.
-              </p>
-            </div>
-            <div
-              className={`pt-4 border-t mt-4 flex items-center justify-between text-xs font-bold ${
-                resolvedTheme === 'dawn' ? 'border-[#cce3fa] text-blue-700' : isDark ? 'border-[#27272a] text-indigo-400' : 'border-slate-100 text-indigo-700'
-              }`}
-            >
-              <span>로그인하고 바로 이용하기</span>
-              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+            ))}
+          </ElmSld03>
+        </section>
+      )}
+
+      {serviceBanners.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-indigo-400" />
+              <h2 className="text-base font-bold leading-none">
+                모아보고 핵심 회원 서비스 안내
+              </h2>
             </div>
           </div>
 
-          {/* 배너 3. 모아머니 */}
-          <div
-            onClick={onGoLogin}
-            className={`flex-shrink-0 w-[300px] sm:w-[340px] p-5 rounded-2xl border shadow-xs flex flex-col justify-between hover:shadow-lg transition-all group cursor-pointer select-none ${
-              resolvedTheme === 'dawn'
-                ? 'bg-gradient-to-br from-amber-100/60 via-[#f0f7ff] to-orange-100/40 border-[#aed2f8] text-[#0d2746]'
-                : isDark
-                ? 'bg-gradient-to-br from-amber-950/40 via-[#1a1a1e] to-[#121214] border-amber-800/60'
-                : 'bg-gradient-to-br from-amber-500/10 via-slate-50 to-white border-amber-200/80'
-            }`}
-          >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="p-2.5 rounded-xl bg-amber-600 text-white shadow-sm inline-block">
-                  <Coins className="w-5 h-5" />
-                </span>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full text-amber-600 bg-amber-50 border border-amber-200 dark:text-amber-400 dark:bg-amber-950/70 dark:border-amber-800">
-                  3초 간편 송금
-                </span>
-              </div>
-              <div>
-                <h3 className="text-base font-extrabold transition-colors group-hover:text-amber-500">
-                  모아머니
-                </h3>
-                <p className="text-xs font-semibold text-amber-600 dark:text-amber-400 mt-0.5">
-                  용돈 요구 / 요청
-                </p>
-              </div>
-              <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                긴급 자금 요구머니와 용돈 상환/현물 상환을 기록하는 요청머니를 체계적으로 관리합니다. 카카오페이/토스 딥링크로 3초 만에 원클릭 송금이 가능합니다.
-              </p>
-            </div>
-            <div
-              className={`pt-4 border-t mt-4 flex items-center justify-between text-xs font-bold ${
-                resolvedTheme === 'dawn' ? 'border-[#cce3fa] text-amber-700' : isDark ? 'border-[#27272a] text-amber-400' : 'border-slate-100 text-amber-700'
-              }`}
-            >
-              <span>로그인하고 바로 이용하기</span>
-              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-            </div>
-          </div>
-        </ElmSld03>
-      </section>
+          <ElmSld03 showNavButtons={true} stepWidth={356} className="w-full">
+            {serviceBanners.map((banner) => {
+              const theme = banner.bannerTheme || 'emerald';
+              const targetMenuId = banner.targetScreenId || banner.id;
+              const cardThemeCls =
+                theme === 'indigo'
+                  ? resolvedTheme === 'dawn'
+                    ? 'bg-gradient-to-br from-blue-100/70 via-[#f0f7ff] to-indigo-100/40 border-[#aed2f8] text-[#0d2746]'
+                    : isDark
+                    ? 'bg-gradient-to-br from-indigo-950/40 via-[#1a1a1e] to-[#121214] border-indigo-800/60'
+                    : 'bg-gradient-to-br from-indigo-500/10 via-slate-50 to-white border-indigo-200/80'
+                  : theme === 'amber'
+                  ? resolvedTheme === 'dawn'
+                    ? 'bg-gradient-to-br from-amber-100/60 via-[#f0f7ff] to-orange-100/40 border-[#aed2f8] text-[#0d2746]'
+                    : isDark
+                    ? 'bg-gradient-to-br from-amber-950/40 via-[#1a1a1e] to-[#121214] border-amber-800/60'
+                    : 'bg-gradient-to-br from-amber-500/10 via-slate-50 to-white border-amber-200/80'
+                  : resolvedTheme === 'dawn'
+                  ? 'bg-gradient-to-br from-emerald-100/60 via-[#f0f7ff] to-blue-100/40 border-[#aed2f8] text-[#0d2746]'
+                  : isDark
+                  ? 'bg-gradient-to-br from-emerald-950/40 via-[#1a1a1e] to-[#121214] border-emerald-800/60'
+                  : 'bg-gradient-to-br from-emerald-500/10 via-slate-50 to-white border-emerald-200/80';
+
+              const iconBgCls =
+                theme === 'indigo' ? 'bg-indigo-600' : theme === 'amber' ? 'bg-amber-600' : 'bg-emerald-600';
+              const badgeCls =
+                theme === 'indigo'
+                  ? 'text-indigo-600 bg-indigo-50 border-indigo-200 dark:text-indigo-400 dark:bg-indigo-950/70 dark:border-indigo-800'
+                  : theme === 'amber'
+                  ? 'text-amber-600 bg-amber-50 border-amber-200 dark:text-amber-400 dark:bg-amber-950/70 dark:border-amber-800'
+                  : 'text-emerald-600 bg-emerald-50 border-emerald-200 dark:text-emerald-400 dark:bg-emerald-950/70 dark:border-emerald-800';
+              const categoryCls =
+                theme === 'indigo'
+                  ? 'text-indigo-600 dark:text-indigo-400'
+                  : theme === 'amber'
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-emerald-600 dark:text-emerald-400';
+
+              return (
+                <div
+                  key={banner.id}
+                  onClick={() => onGoLogin?.(targetMenuId)}
+                  className={`flex-shrink-0 w-[300px] sm:w-[340px] p-5 rounded-2xl border shadow-xs flex flex-col justify-between hover:shadow-lg transition-all group cursor-pointer select-none ${cardThemeCls}`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className={`p-2.5 rounded-xl ${iconBgCls} text-white shadow-sm inline-block`}>
+                        {theme === 'indigo' ? (
+                          <Sparkles className="w-5 h-5" />
+                        ) : theme === 'amber' ? (
+                          <Coins className="w-5 h-5" />
+                        ) : (
+                          <Wallet className="w-5 h-5" />
+                        )}
+                      </span>
+                      {banner.bannerLabel && (
+                        <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${badgeCls}`}>
+                          {banner.bannerLabel}
+                        </span>
+                      )}
+                    </div>
+                    <div>
+                      <h3 className="text-base font-extrabold transition-colors">{banner.name}</h3>
+                      <p className={`text-xs font-semibold mt-0.5 ${categoryCls}`}>{banner.category}</p>
+                    </div>
+                    {banner.bannerDescription && (
+                      <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                        {banner.bannerDescription}
+                      </p>
+                    )}
+                  </div>
+                  <div
+                    className={`pt-4 border-t mt-4 flex items-center justify-between text-xs font-bold ${
+                      resolvedTheme === 'dawn'
+                        ? 'border-[#cce3fa] text-blue-700'
+                        : isDark
+                        ? 'border-[#27272a] text-indigo-400'
+                        : 'border-slate-100 text-indigo-700'
+                    }`}
+                  >
+                    <span>로그인하고 바로 이용하기</span>
+                    <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                  </div>
+                </div>
+              );
+            })}
+          </ElmSld03>
+        </section>
+      )}
 
       {/* 이력 조회용 사다리 결과 모달 */}
       {selectedHistoryItem?.gameType === 'LADDER' && selectedHistoryItem.data?.ladderResult && (() => {

@@ -102,11 +102,34 @@ export const authRepository = {
     setAuthAccessToken(null);
   },
 
+  async sendEmailVerification(
+    input: { email: string },
+    ctx?: RepositoryContext,
+  ): Promise<{ success: boolean; expiresInSeconds: number; deliveryMode: 'SMTP' | 'DEV_CONSOLE' }> {
+    return apiClient.post<{ success: boolean; expiresInSeconds: number; deliveryMode: 'SMTP' | 'DEV_CONSOLE' }>(
+      '/api/v1/auth/email-verification/send',
+      input,
+      { skipAuth: true, signal: ctx?.signal },
+    );
+  },
+
+  async verifyEmailVerification(
+    input: { email: string; code: string },
+    ctx?: RepositoryContext,
+  ): Promise<{ success: boolean; verified: boolean; verificationToken: string }> {
+    return apiClient.post<{ success: boolean; verified: boolean; verificationToken: string }>(
+      '/api/v1/auth/email-verification/verify',
+      input,
+      { skipAuth: true, signal: ctx?.signal },
+    );
+  },
+
   async signupEmail(
     input: {
       email: string;
       password: string;
       nickname: string;
+      loginId?: string;
       agreements: TermAgreementRequest[];
       keepOfflineSession?: boolean;
       deviceHash?: string;
