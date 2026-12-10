@@ -305,12 +305,16 @@ export async function registerSocialUser(
       throw new DomainConflictError('users', `이미 가입된 ${provider} 계정입니다. 로그인 화면에서 로그인해주세요.`);
     }
 
-    const dupEmail = await client.query<{ user_id: string }>(
-      `SELECT user_id::text FROM public.users WHERE lower(email_text) = $1 AND deleted_yn = FALSE LIMIT 1`,
+    const dupEmail = await client.query<{ user_id: string; provider_code: string }>(
+      `SELECT user_id::text, provider_code FROM public.users WHERE lower(email_text) = $1 AND deleted_yn = FALSE LIMIT 1`,
       [email],
     );
     if (dupEmail.rows[0]) {
-      throw new DomainConflictError('users', '이미 가입된 이메일 주소입니다. 로그인 화면으로 이동해주세요.');
+      const existingProvider = dupEmail.rows[0].provider_code || '기존';
+      throw new DomainConflictError(
+        'users',
+        `이미 ${existingProvider} 방식으로 가입된 이메일 주소(${email})입니다. 기존 계정으로 로그인해주세요.`,
+      );
     }
 
     const audit = buildCreateAudit(actor ?? { by: `AUTH_SOCIAL_${provider}` });
@@ -923,19 +927,20 @@ export async function softDeleteUserAccount(
     await client.query(
       `UPDATE public.offline_auth_sessions
           SET active_yn = FALSE,
-              deleted_yn = TRUE,
               revoked_at = CURRENT_TIMESTAMP,
               updated_sys = $1,
               updated_by = $2,
               version = version + 1
-        WHERE owner_user_id = $3 AND deleted_yn = FALSE`,
+        WHERE owner_user_id = $3 AND deleted_yn = FALSE AND active_yn = TRUE`,
       [audit.updated_sys, audit.updated_by, userId],
     );
 
-    // 3. 등록 계좌(PII) 논리 삭제 및 마스킹
+    // 3. 등록 계좌(PII) 논리 삭제
     await client.query(
       `UPDATE public.user_accounts
           SET deleted_yn = TRUE,
+              deleted_at = CURRENT_TIMESTAMP,
+              is_default_yn = FALSE,
               updated_sys = $1,
               updated_by = $2,
               version = version + 1
@@ -943,26 +948,13 @@ export async function softDeleteUserAccount(
       [audit.updated_sys, audit.updated_by, userId],
     );
 
-    // 4. 미사용 이메일 인증 토큰 만료 처리
-    if (prevEmail) {
-      await client.query(
-        `UPDATE public.email_verification_tokens
-            SET used_yn = TRUE,
-                updated_sys = $1,
-                updated_by = $2
-          WHERE email_text = $3 AND used_yn = FALSE`,
-        [audit.updated_sys, audit.updated_by, prevEmail],
-      );
-    }
-
-    // 5. 사용자 본체 PII 파기·익명화 및 Soft-Delete
+    // 4. 사용자 본체 PII 파기·익명화 및 Soft-Delete
     const anonymizedEmail = `withdrawn_${userId.slice(0, 8)}@withdrawn.local`;
     const res = await client.query(
       `UPDATE public.users
           SET deleted_yn = TRUE,
               status_code = 'WITHDRAWN',
               email_text = $1,
-              login_id = NULL,
               nickname_name = '탈퇴한 회원',
               password_hash = NULL,
               provider_code = 'LOCAL',

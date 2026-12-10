@@ -89,7 +89,9 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
         .then((res) => {
           const p = res.profile;
           setSocialSignupState({ token: signupToken, provider: p.provider });
-          if (p.nickname) setNickname(p.nickname);
+          const isDefaultSocialName =
+            p.nickname === '카카오 회원' || p.nickname === '네이버 회원' || p.nickname === 'Google 회원';
+          if (p.nickname && !isDefaultSocialName) setNickname(p.nickname);
           if (p.email) setEmail(p.email);
           setFeedback({
             type: 'success',
@@ -533,7 +535,15 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
             label="사용자 닉네임"
             value={nickname}
             onChange={setNickname}
-            placeholder="사용할 닉네임을 입력해주세요"
+            placeholder={
+              socialSignupState
+                ? socialSignupState.provider === 'KAKAO'
+                  ? '카카오 회원'
+                  : socialSignupState.provider === 'NAVER'
+                    ? '네이버 회원'
+                    : 'Google 회원'
+                : '사용할 닉네임을 입력해주세요'
+            }
           />
 
           {socialSignupState ? (
