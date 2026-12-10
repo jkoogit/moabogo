@@ -2,6 +2,15 @@ import type { Express } from 'express';
 import type { Pool } from 'pg';
 import { requireAuth } from '../auth/authMiddleware';
 import {
+  approveMergeRequest,
+  cancelMergeRequest,
+  createMergeRequest,
+  listPendingMergeRequests,
+  listUserIdentities,
+  rejectMergeRequest,
+  type IdentityProviderCode,
+} from '../services/accountMergeService';
+import {
   resolveUserRoleFromEnv,
   sign2faChallengeToken,
   signAuthToken,
@@ -1008,6 +1017,94 @@ export function registerCoreV1Routes(
         return;
       }
       res.json({ success: true, deleted_id: req.params.id });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  }));
+
+  // ============================================================================
+  // ARCH-09: 인증채널(user_identities) 조회 및 계정 병합 요청/승인/거부/취소
+  // ============================================================================
+  app.get('/api/v1/auth/identities', requireAuth, requireDb, asyncHandler(async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    try {
+      const userId = Number(resolveRequestUserId(req, res));
+      const items = await listUserIdentities(pool, userId);
+      res.json({ items });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  }));
+
+  app.get('/api/v1/auth/merge-requests', requireAuth, requireDb, asyncHandler(async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    try {
+      const userId = Number(resolveRequestUserId(req, res));
+      const items = await listPendingMergeRequests(pool, userId);
+      res.json({ items });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  }));
+
+  app.post('/api/v1/auth/merge-requests', requireAuth, requireDb, asyncHandler(async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    try {
+      const requesterUserId = Number(resolveRequestUserId(req, res));
+      const { targetUserId, targetProviderCode, targetProviderId, pin } = req.body as {
+        targetUserId: number;
+        targetProviderCode: IdentityProviderCode;
+        targetProviderId: string;
+        pin: string;
+      };
+      const result = await createMergeRequest(pool, {
+        requesterUserId,
+        targetUserId: Number(targetUserId),
+        targetProviderCode,
+        targetProviderId: String(targetProviderId ?? ''),
+        pin: String(pin ?? ''),
+      });
+      res.status(201).json(result);
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  }));
+
+  app.post('/api/v1/auth/merge-requests/:id/approve', requireAuth, requireDb, asyncHandler(async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    try {
+      const actorUserId = Number(resolveRequestUserId(req, res));
+      const requestId = Number(req.params.id);
+      const { mainUserId, pin } = req.body as { mainUserId: number; pin: string };
+      const result = await approveMergeRequest(pool, {
+        requestId,
+        actorUserId,
+        mainUserId: Number(mainUserId),
+        pin: String(pin ?? ''),
+      });
+      res.json({ success: true, ...result });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  }));
+
+  app.post('/api/v1/auth/merge-requests/:id/reject', requireAuth, requireDb, asyncHandler(async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    try {
+      const actorUserId = Number(resolveRequestUserId(req, res));
+      await rejectMergeRequest(pool, { requestId: Number(req.params.id), actorUserId });
+      res.json({ success: true });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  }));
+
+  app.post('/api/v1/auth/merge-requests/:id/cancel', requireAuth, requireDb, asyncHandler(async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    try {
+      const actorUserId = Number(resolveRequestUserId(req, res));
+      await cancelMergeRequest(pool, { requestId: Number(req.params.id), actorUserId });
+      res.json({ success: true });
     } catch (err) {
       handleRouteError(res, err);
     }

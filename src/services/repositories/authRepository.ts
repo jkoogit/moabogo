@@ -344,4 +344,63 @@ export const authRepository = {
       { signal: ctx?.signal },
     );
   },
+
+  async listUserIdentities(ctx?: RepositoryContext): Promise<{
+    items: Array<{
+      id: number;
+      userId: number;
+      providerCode: 'LOCAL' | 'KAKAO' | 'NAVER' | 'GOOGLE';
+      providerId: string;
+      loginId: string | null;
+      emailText: string | null;
+      isPrimary: boolean;
+      linkedAt: string;
+    }>;
+  }> {
+    return apiClient.get('/api/v1/auth/identities', { signal: ctx?.signal });
+  },
+
+  async listPendingMergeRequests(ctx?: RepositoryContext): Promise<{
+    items: Array<{
+      id: number;
+      requesterUserId: number;
+      targetUserId: number;
+      targetProviderCode: 'LOCAL' | 'KAKAO' | 'NAVER' | 'GOOGLE';
+      statusCode: string;
+      failedAttempts: number;
+      lockedUntil: string | null;
+      expiresAt: string;
+      createdAt: string;
+    }>;
+  }> {
+    return apiClient.get('/api/v1/auth/merge-requests', { signal: ctx?.signal });
+  },
+
+  async approveMergeRequest(
+    requestId: number,
+    input: { mainUserId: number; pin: string },
+    ctx?: RepositoryContext,
+  ): Promise<{ success: boolean; mergedSubUserId: number; mainUserId: number }> {
+    return apiClient.post(`/api/v1/auth/merge-requests/${requestId}/approve`, input, {
+      signal: ctx?.signal,
+    });
+  },
+
+  async rejectMergeRequest(
+    requestId: number,
+    ctx?: RepositoryContext,
+  ): Promise<{ success: boolean }> {
+    return apiClient.post(`/api/v1/auth/merge-requests/${requestId}/reject`, {}, {
+      signal: ctx?.signal,
+    });
+  },
+
+  async cancelMergeRequest(
+    requestId: number,
+    ctx?: RepositoryContext,
+  ): Promise<{ success: boolean }> {
+    return apiClient.post(`/api/v1/auth/merge-requests/${requestId}/cancel`, {}, {
+      signal: ctx?.signal,
+    });
+  },
 };

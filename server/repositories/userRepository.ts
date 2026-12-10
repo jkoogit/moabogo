@@ -118,15 +118,28 @@ export async function findOrCreateSocialUser(
 
     let existing = providerIdInput
       ? await exec.query<UserDbRow>(
-          `SELECT user_id::text, email_text, nickname_name, provider_code, provider_id,
-                  role_code, status_code, two_factor_enabled_yn,
-                  personal_ocr_key_masked, created_at, version
-             FROM public.users
-            WHERE provider_code = $1 AND provider_id = $2 AND deleted_yn = FALSE
+          `SELECT u.user_id::text, u.email_text, u.nickname_name, u.provider_code, u.provider_id,
+                  u.role_code, u.status_code, u.two_factor_enabled_yn,
+                  u.personal_ocr_key_masked, u.created_at, u.version
+             FROM public.user_identities ui
+             JOIN public.users u ON u.user_id::text = ui.user_id::text
+            WHERE ui.provider_code = $1 AND ui.provider_id = $2 AND u.deleted_yn = FALSE
             LIMIT 1`,
           [provider, providerIdInput],
         )
       : { rows: [] as UserDbRow[] };
+
+    if (!existing.rows[0] && providerIdInput) {
+      existing = await exec.query<UserDbRow>(
+        `SELECT user_id::text, email_text, nickname_name, provider_code, provider_id,
+                role_code, status_code, two_factor_enabled_yn,
+                personal_ocr_key_masked, created_at, version
+           FROM public.users
+          WHERE provider_code = $1 AND provider_id = $2 AND deleted_yn = FALSE
+          LIMIT 1`,
+        [provider, providerIdInput],
+      );
+    }
 
     if (!existing.rows[0]) {
       existing = await exec.query<UserDbRow>(
@@ -186,6 +199,14 @@ export async function findOrCreateSocialUser(
         audit.updated_sys,
         audit.updated_by,
       ],
+    );
+
+    await exec.query(
+      `INSERT INTO public.user_identities (
+         user_id, provider_code, provider_id, email_text, is_primary
+       ) VALUES ($1, $2, $3, $4, TRUE)
+       ON CONFLICT (provider_code, provider_id) DO NOTHING`,
+      [inserted.rows[0].user_id, provider, providerId, fallbackEmail],
     );
 
     return mapUserRow(inserted.rows[0]);

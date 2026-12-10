@@ -177,7 +177,40 @@ export async function approveMergeRequest(
     }
     const subUserId = params.mainUserId === requesterId ? targetId : requesterId;
 
-    // 8단계: user_identities를 메인 계정으로 이전 및 서브 계정 MERGED 처리
+    // 8단계: 전 도메인 데이터 이관 (존재하는 테이블만 안전하게 이관)
+    const ownerTransferTables: Array<{ table: string; column: string }> = [
+      { table: 'ledgers', column: 'owner_user_id' },
+      { table: 'ledger_members', column: 'user_id' },
+      { table: 'ledger_recurring_rules', column: 'owner_user_id' },
+      { table: 'bank_statement_imports', column: 'owner_user_id' },
+      { table: 'atomic_expenses', column: 'owner_user_id' },
+      { table: 'transactions', column: 'owner_user_id' },
+      { table: 'user_accounts', column: 'owner_user_id' },
+      { table: 'external_partner_accounts', column: 'owner_user_id' },
+      { table: 'storage_file_objects', column: 'owner_user_id' },
+      { table: 'ocr_tasks', column: 'owner_user_id' },
+      { table: 'ocr_extraction_results', column: 'owner_user_id' },
+      { table: 'ai_semantic_embeddings', column: 'owner_user_id' },
+      { table: 'short_urls', column: 'created_by_user_id' },
+    ];
+
+    for (const item of ownerTransferTables) {
+      const existsRes = await client.query<{ exists: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = $1 AND column_name = $2
+         ) AS exists`,
+        [item.table, item.column],
+      );
+      if (existsRes.rows[0]?.exists) {
+        await client.query(
+          `UPDATE public.${item.table} SET ${item.column} = $1 WHERE ${item.column} = $2`,
+          [params.mainUserId, subUserId],
+        );
+      }
+    }
+
+    // user_identities를 메인 계정으로 이전 및 서브 계정 MERGED 처리
     await client.query(
       `UPDATE public.user_identities
        SET user_id = $1, is_primary = FALSE, updated_at = NOW()
@@ -206,5 +239,35 @@ export async function approveMergeRequest(
     throw err;
   } finally {
     client.release();
+  }
+}
+
+export async function rejectMergeRequest(
+  pool: Pool,
+  params: { requestId: number; actorUserId: number },
+): Promise<void> {
+  const { rowCount } = await pool.query(
+    `UPDATE public.account_merge_requests
+        SET status_code = 'REJECTED', resolved_at = NOW(), updated_at = NOW()
+      WHERE id = $1 AND target_user_id = $2 AND status_code = 'PENDING'`,
+    [params.requestId, params.actorUserId],
+  );
+  if (!rowCount) {
+    throw new Error('MERGE_REQUEST_NOT_FOUND');
+  }
+}
+
+export async function cancelMergeRequest(
+  pool: Pool,
+  params: { requestId: number; actorUserId: number },
+): Promise<void> {
+  const { rowCount } = await pool.query(
+    `UPDATE public.account_merge_requests
+        SET status_code = 'CANCELLED', resolved_at = NOW(), updated_at = NOW()
+      WHERE id = $1 AND requester_user_id = $2 AND status_code = 'PENDING'`,
+    [params.requestId, params.actorUserId],
+  );
+  if (!rowCount) {
+    throw new Error('MERGE_REQUEST_NOT_FOUND');
   }
 }
