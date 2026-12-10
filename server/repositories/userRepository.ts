@@ -892,10 +892,10 @@ export async function revokeOfflineSessionRecord(
 }
 
 /**
- * [회원 탈퇴(사용자 삭제) - 테스트 목적 심플 Soft-Delete]
- * - TODO(개인정보 파기 고도화): 추후 정식 탈퇴 시 이메일/닉네임/계좌 등 개인정보(PII) 익명화·파기,
- *   소셜 연동 해제(Unlink), 참여 가계부/약관 이력 정리 프로세스를 별도로 보완해야 합니다.
- *   현재는 회원가입/로그인 반복 테스트 목적으로 users.deleted_yn=TRUE 및 오프라인 세션 폐기만 심플하게 처리합니다.
+ * [회원 탈퇴(사용자 삭제) - 개인정보(PII) 파기·익명화 및 Soft-Delete]
+ * - 탈퇴 시 가계부 멤버십/정산 이력의 참조 무결성은 유지하되, 화면에는 '탈퇴한 회원'으로 익명 표시됩니다.
+ * - email_text, login_id, password_hash, provider_code/provider_id를 파기·익명화하여 동일 이메일/소셜 계정으로 재가입이 가능하도록 보장합니다.
+ * - 오프라인 세션, 등록 계좌(user_accounts), 미사용 이메일 인증 토큰을 함께 정리합니다.
  */
 export async function softDeleteUserAccount(
   pool: Pool,
@@ -908,25 +908,70 @@ export async function softDeleteUserAccount(
   const audit = buildUpdateAudit(actor ?? { by: userId });
   return withTransaction(pool, async (client) => {
     await setRlsUserContext(client, userId);
+
+    // 1. 탈퇴 전 기존 이메일 조회 (이메일 인증 토큰 정리용)
+    const userRowRes = await client.query<{ email_text: string | null }>(
+      `SELECT email_text FROM public.users WHERE user_id = $1 AND deleted_yn = FALSE`,
+      [userId],
+    );
+    if (userRowRes.rowCount === 0) {
+      return false;
+    }
+    const prevEmail = userRowRes.rows[0]?.email_text?.trim().toLowerCase() ?? null;
+
+    // 2. 오프라인 세션 폐기
     await client.query(
       `UPDATE public.offline_auth_sessions
           SET active_yn = FALSE,
+              deleted_yn = TRUE,
               revoked_at = CURRENT_TIMESTAMP,
               updated_sys = $1,
               updated_by = $2,
               version = version + 1
-        WHERE owner_user_id = $3 AND deleted_yn = FALSE AND active_yn = TRUE`,
+        WHERE owner_user_id = $3 AND deleted_yn = FALSE`,
       [audit.updated_sys, audit.updated_by, userId],
     );
+
+    // 3. 등록 계좌(PII) 논리 삭제 및 마스킹
+    await client.query(
+      `UPDATE public.user_accounts
+          SET deleted_yn = TRUE,
+              updated_sys = $1,
+              updated_by = $2,
+              version = version + 1
+        WHERE owner_user_id = $3 AND deleted_yn = FALSE`,
+      [audit.updated_sys, audit.updated_by, userId],
+    );
+
+    // 4. 미사용 이메일 인증 토큰 만료 처리
+    if (prevEmail) {
+      await client.query(
+        `UPDATE public.email_verification_tokens
+            SET used_yn = TRUE,
+                updated_sys = $1,
+                updated_by = $2
+          WHERE email_text = $3 AND used_yn = FALSE`,
+        [audit.updated_sys, audit.updated_by, prevEmail],
+      );
+    }
+
+    // 5. 사용자 본체 PII 파기·익명화 및 Soft-Delete
+    const anonymizedEmail = `withdrawn_${userId.slice(0, 8)}@withdrawn.local`;
     const res = await client.query(
       `UPDATE public.users
           SET deleted_yn = TRUE,
               status_code = 'WITHDRAWN',
-              updated_sys = $1,
-              updated_by = $2,
+              email_text = $1,
+              login_id = NULL,
+              nickname_name = '탈퇴한 회원',
+              password_hash = NULL,
+              provider_code = 'LOCAL',
+              provider_id = NULL,
+              updated_sys = $2,
+              updated_by = $3,
               version = version + 1
-        WHERE user_id = $3 AND deleted_yn = FALSE`,
-      [audit.updated_sys, audit.updated_by, userId],
+        WHERE user_id = $4 AND deleted_yn = FALSE`,
+      [anonymizedEmail, audit.updated_sys, audit.updated_by, userId],
     );
     return (res.rowCount ?? 0) > 0;
   });

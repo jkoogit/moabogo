@@ -742,26 +742,6 @@ export function registerCoreV1Routes(
     }
   }));
 
-  app.delete('/api/v1/user/me', requireAuth, requireDb, asyncHandler(async (req, res) => {
-    const pool = res.locals.dbPool as Pool;
-    try {
-      const userId = resolveRequestUserId(req, res);
-      if (!userId) {
-        res.status(401).json({ error: '로그인이 필요합니다.', code: 'UNAUTHORIZED' });
-        return;
-      }
-      // TODO(개인정보 파기 고도화): 추후 탈퇴 시 개인정보(PII) 익명화·파기 및 연관 데이터 정리 프로세스 보완 필요 (현재는 테스트 목적 심플 삭제)
-      const deleted = await softDeleteUserAccount(pool, userId);
-      if (!deleted) {
-        res.status(404).json({ error: '탈퇴 처리할 활성 사용자 계정을 찾을 수 없습니다.', code: 'USER_NOT_FOUND' });
-        return;
-      }
-      res.json({ success: true, message: '회원 탈퇴(사용자 삭제) 처리가 완료되었습니다.' });
-    } catch (err) {
-      handleRouteError(res, err);
-    }
-  }));
-
   app.get('/api/v1/user/service-preferences', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {

@@ -140,6 +140,8 @@ export function buildOAuthAuthorizeUrl(
     url.searchParams.set('client_id', cfg.clientId);
     url.searchParams.set('redirect_uri', redirectUri);
     url.searchParams.set('state', state);
+    url.searchParams.set('locale', 'ko_KR');
+    url.searchParams.set('auth_type', 'reauthenticate');
     return url.toString();
   }
 
@@ -150,7 +152,8 @@ export function buildOAuthAuthorizeUrl(
   url.searchParams.set('scope', 'openid email profile');
   url.searchParams.set('state', state);
   url.searchParams.set('access_type', 'offline');
-  url.searchParams.set('prompt', 'select_account');
+  url.searchParams.set('prompt', 'login');
+  url.searchParams.set('hl', 'ko');
   return url.toString();
 }
 
