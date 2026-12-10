@@ -84,6 +84,18 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
     socialGoogle: false,
   });
 
+  const [pendingMerges, setPendingMerges] = useState<
+    Array<{
+      id: number;
+      requesterUserId: number;
+      targetUserId: number;
+      targetProviderCode: string;
+      expiresAt: string;
+    }>
+  >([]);
+  const [mergePin, setMergePin] = useState('');
+  const [mergeBusy, setMergeBusy] = useState(false);
+
   useEffect(() => {
     if (dataSourceMode === 'LOCAL_ONLY' || !authRepository.getAccessToken()) return;
     let cancelled = false;
@@ -107,6 +119,27 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
       .catch(() => {
         // API_ONLY 에서는 데모 프로필 노출 금지
       });
+
+    void authRepository
+      .listUserIdentities()
+      .then((res) => {
+        if (cancelled || !res.items?.length) return;
+        const providers = new Set(res.items.map((i) => i.providerCode));
+        setUserProfile((prev) => ({
+          ...prev,
+          socialKakao: providers.has('KAKAO'),
+          socialNaver: providers.has('NAVER'),
+          socialGoogle: providers.has('GOOGLE'),
+        }));
+      })
+      .catch(() => undefined);
+
+    void authRepository
+      .listPendingMergeRequests()
+      .then((res) => {
+        if (!cancelled) setPendingMerges(res.items ?? []);
+      })
+      .catch(() => undefined);
 
     void preferences
       .fetchUserAccounts({ mode: dataSourceMode })
@@ -267,20 +300,122 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
             소셜 계정 연동 상태:
           </span>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#FEE500]/20 text-[#3c1e1e] dark:text-[#FEE500] font-semibold border border-[#FEE500]/40">
-              <span className="w-2 h-2 rounded-full bg-[#3c1e1e] dark:bg-[#FEE500]" />
-              카카오 연동됨
+            <span
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold border ${
+                userProfile.socialKakao
+                  ? 'bg-[#FEE500]/20 text-[#3c1e1e] dark:text-[#FEE500] border-[#FEE500]/40'
+                  : 'bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border-slate-200 dark:border-zinc-700'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  userProfile.socialKakao ? 'bg-[#3c1e1e] dark:bg-[#FEE500]' : 'bg-slate-400'
+                }`}
+              />
+              {userProfile.socialKakao ? '카카오 연동됨' : '카카오 미연동'}
             </span>
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#03C75A]/20 text-[#03C75A] font-semibold border border-[#03C75A]/40">
-              <span className="w-2 h-2 rounded-full bg-[#03C75A]" />
-              네이버 연동됨
+            <span
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold border ${
+                userProfile.socialNaver
+                  ? 'bg-[#03C75A]/20 text-[#03C75A] border-[#03C75A]/40'
+                  : 'bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border-slate-200 dark:border-zinc-700'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  userProfile.socialNaver ? 'bg-[#03C75A]' : 'bg-slate-400'
+                }`}
+              />
+              {userProfile.socialNaver ? '네이버 연동됨' : '네이버 미연동'}
             </span>
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border border-slate-200 dark:border-zinc-700">
-              <span className="w-2 h-2 rounded-full bg-slate-400" />
-              구글 미연동
+            <span
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold border ${
+                userProfile.socialGoogle
+                  ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-800'
+                  : 'bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border-slate-200 dark:border-zinc-700'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  userProfile.socialGoogle ? 'bg-blue-500' : 'bg-slate-400'
+                }`}
+              />
+              {userProfile.socialGoogle ? '구글 연동됨' : '구글 미연동'}
             </span>
           </div>
         </div>
+
+        {/* ARCH-09: 대기 중인 계정 병합 요청 승인/거부 */}
+        {pendingMerges.length > 0 && (
+          <div className="mt-3 p-3.5 rounded-lg border border-amber-300/80 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/20 space-y-2.5">
+            <div className="text-xs font-bold text-amber-800 dark:text-amber-300">
+              계정 통합 병합 요청 ({pendingMerges.length}건)
+            </div>
+            <p className="text-[11px] text-amber-700 dark:text-amber-400 leading-relaxed">
+              병합이 완료되면 서브 계정은 즉시 비활성화(MERGED)되며, 이전된 데이터와 인증 채널은 다시 분리하거나 서브 계정으로 되돌릴 수 없습니다.
+            </p>
+            {pendingMerges.map((reqItem) => (
+              <div
+                key={reqItem.id}
+                className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-amber-200/70 dark:border-amber-800/40"
+              >
+                <span className="text-xs text-slate-700 dark:text-zinc-300">
+                  채널: <strong>{reqItem.targetProviderCode}</strong> (만료: {reqItem.expiresAt.slice(0, 10)})
+                </span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="password"
+                    maxLength={6}
+                    placeholder="6자리 PIN"
+                    value={mergePin}
+                    onChange={(e) => setMergePin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="w-24 px-2 py-1 text-xs rounded border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                  />
+                  <button
+                    type="button"
+                    disabled={mergeBusy || mergePin.length !== 6}
+                    onClick={async () => {
+                      setMergeBusy(true);
+                      try {
+                        await authRepository.approveMergeRequest(reqItem.id, {
+                          mainUserId: reqItem.targetUserId,
+                          pin: mergePin,
+                        });
+                        setPendingMerges((prev) => prev.filter((m) => m.id !== reqItem.id));
+                        setMergePin('');
+                        showToast('계정 병합이 완료되었습니다.');
+                      } catch {
+                        showToast('PIN이 올바르지 않거나 병합에 실패했습니다.');
+                      } finally {
+                        setMergeBusy(false);
+                      }
+                    }}
+                    className="px-2.5 py-1 text-xs font-semibold rounded bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                  >
+                    병합 승인
+                  </button>
+                  <button
+                    type="button"
+                    disabled={mergeBusy}
+                    onClick={async () => {
+                      setMergeBusy(true);
+                      try {
+                        await authRepository.rejectMergeRequest(reqItem.id);
+                        setPendingMerges((prev) => prev.filter((m) => m.id !== reqItem.id));
+                        showToast('병합 요청을 거부했습니다.');
+                      } finally {
+                        setMergeBusy(false);
+                      }
+                    }}
+                    className="px-2.5 py-1 text-xs font-semibold rounded border border-slate-300 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800"
+                  >
+                    거부
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* 3. 대표 송금/수신 계좌 관리 (SSOT: accountStorePool) */}
