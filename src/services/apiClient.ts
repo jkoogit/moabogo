@@ -96,6 +96,7 @@ interface ApiClientRuntimeConfig {
   defaultTimeoutMs: number;
   offlineMutationHook: OfflineMutationHook | null;
   sessionTokenProvider: ISessionTokenProvider | null;
+  unauthorizedHandler: (() => void) | null;
 }
 
 const runtimeConfig: ApiClientRuntimeConfig = {
@@ -103,6 +104,7 @@ const runtimeConfig: ApiClientRuntimeConfig = {
   defaultTimeoutMs: 15000, // Cloudflare Tunnel 100s 타임아웃 선제 방어용 표준 상한
   offlineMutationHook: null,
   sessionTokenProvider: null,
+  unauthorizedHandler: null,
 };
 
 export function configureApiClient(partial: Partial<ApiClientRuntimeConfig>): void {
@@ -124,6 +126,11 @@ export function registerSessionTokenProvider(provider: ISessionTokenProvider | n
 export function registerOfflineMutationHook(hook: OfflineMutationHook | null): void {
   runtimeConfig.offlineMutationHook = hook;
 }
+
+export function registerUnauthorizedHandler(handler: (() => void) | null): void {
+  runtimeConfig.unauthorizedHandler = handler;
+}
+
 
 function buildRequestUrl(
   path: string,
@@ -266,6 +273,14 @@ async function executeRequest<T>(path: string, options: ApiRequestOptions = {}):
         (typeof errObj.warning === 'string' && errObj.warning) ||
         (typeof errObj.code === 'string' && errObj.code) ||
         `HTTP_${res.status}`;
+
+      if (res.status === 401) {
+        try {
+          runtimeConfig.unauthorizedHandler?.();
+        } catch (handlerErr) {
+          console.error('[ApiClient 401 Interceptor Error]', handlerErr);
+        }
+      }
 
       if (!isHealthCheckUrl(url) && (res.status === 502 || res.status === 503 || res.status === 504)) {
         enterOffline('SERVICE', {
