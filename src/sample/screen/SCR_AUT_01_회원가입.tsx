@@ -81,9 +81,20 @@ export const SCR_AUT_01_회원가입: React.FC<SCR_AUT_01_Props> = ({
   useEffect(() => {
     try {
       if (typeof sessionStorage === 'undefined') return;
-      const signupToken = sessionStorage.getItem('moabogo_oauth_signup_token');
+      let signupToken = sessionStorage.getItem('moabogo_oauth_signup_token');
+      if (signupToken) {
+        sessionStorage.removeItem('moabogo_oauth_signup_token');
+      } else if (typeof window !== 'undefined') {
+        const sp = new URLSearchParams(window.location.search);
+        const urlToken = sp.get('oauth_signup');
+        if (urlToken) {
+          signupToken = urlToken;
+          sp.delete('oauth_signup');
+          const nextSearch = sp.toString();
+          window.history.replaceState({}, '', `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
+        }
+      }
       if (!signupToken) return;
-      sessionStorage.removeItem('moabogo_oauth_signup_token');
       void authRepository
         .getOAuthSignupProfile(signupToken)
         .then((res) => {

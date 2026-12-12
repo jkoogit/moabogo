@@ -17,6 +17,7 @@ import { authRepository, offlineRepository } from './services/repositories';
 function resolveInitialScreen(): string {
   if (typeof window === 'undefined') return 'SCR-GNT-01';
   const { pathname, search } = window.location;
+  if (search.includes('oauth_signup=')) return 'SCR-AUT-01';
   if (pathname.startsWith('/honeyview') || search.includes('route=honeyview')) return 'SCR-HNY-01';
   if (pathname.startsWith('/system') || search.includes('route=system')) return 'SCR-SYS-01';
   if (pathname.startsWith('/game') || search.includes('route=game')) return 'SCR-GAM-01';
@@ -44,14 +45,98 @@ function resolveInitialGameParams(): {
   };
 }
 
+import {
+  enterOffline,
+  exitOffline,
+  getOfflineState,
+  subscribeOfflineState,
+  type OfflineState,
+} from './services/offlineState';
+
 export default function App() {
   const { resolvedTheme } = useTheme();
   const { ledgers, pendingQueueCount, openQuickAction } = useRepositories();
 
   const [currentScreen, setCurrentScreen] = useState<string>(resolveInitialScreen);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [isOffline, setIsOffline] = useState(false);
+  const [offlineState, setOfflineState] = useState<OfflineState>(getOfflineState);
+  const isOffline = offlineState.isOffline;
+  const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
   const [deviceView, setDeviceView] = useState<DeviceViewportMode>('FULL');
+
+  const toggleOffline = () => {
+    if (getOfflineState().isOffline) {
+      exitOffline();
+    } else {
+      enterOffline('MANUAL', { serviceCode: 'SYSTEM_CONTROL' });
+    }
+  };
+
+  useEffect(() => {
+    let prevOffline = getOfflineState().isOffline;
+    return subscribeOfflineState((next) => {
+      setOfflineState(next);
+      if (prevOffline && !next.isOffline) {
+        setRecoveryNotice(
+          pendingQueueCount > 0
+            ? `온라인으로 복구되었습니다. 미동기화 작업 ${pendingQueueCount}건을 동기화할 수 있습니다.`
+            : '온라인 상태로 복구되었습니다.',
+        );
+      }
+      prevOffline = next.isOffline;
+    });
+  }, [pendingQueueCount]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOffline = () => enterOffline('NETWORK');
+    const handleOnline = () => {
+      if (getOfflineState().category === 'NETWORK') {
+        exitOffline();
+      }
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!offlineState.isOffline || offlineState.category !== 'SERVICE') {
+      return;
+    }
+    const BACKOFF_MS = [5000, 10000, 20000, 40000, 60000];
+    let attempt = 0;
+    let timerId: number | undefined;
+    let cancelled = false;
+
+    const scheduleCheck = () => {
+      if (cancelled || attempt >= BACKOFF_MS.length) return;
+      const delay = BACKOFF_MS[attempt];
+      attempt += 1;
+      timerId = window.setTimeout(async () => {
+        if (cancelled || getOfflineState().category !== 'SERVICE') return;
+        try {
+          const res = await fetch('/api/v1/health', { method: 'GET', cache: 'no-store' });
+          if (res.ok && !cancelled) {
+            exitOffline();
+            return;
+          }
+        } catch {
+          // 다음 백오프 주기에 재시도
+        }
+        scheduleCheck();
+      }, delay);
+    };
+
+    scheduleCheck();
+    return () => {
+      cancelled = true;
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    };
+  }, [offlineState.isOffline, offlineState.category]);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [pendingIncomingMergeCount, setPendingIncomingMergeCount] = useState(0);
 
@@ -241,6 +326,35 @@ export default function App() {
           </button>
         </div>
       )}
+      {recoveryNotice && !isOffline && (
+        <div
+          role="status"
+          className="px-4 py-2 text-xs font-medium bg-emerald-50 border-b border-emerald-200 text-emerald-900 dark:bg-emerald-950/60 dark:border-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-2"
+        >
+          <span>{recoveryNotice}</span>
+          <div className="flex items-center gap-2 shrink-0">
+            {pendingQueueCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRecoveryNotice(null);
+                  setCurrentScreen('SCR-OFF-01');
+                }}
+                className="px-2.5 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-700 font-semibold cursor-pointer"
+              >
+                동기화 실행
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setRecoveryNotice(null)}
+              className="px-2 py-1 rounded border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-900 cursor-pointer"
+            >
+              닫기
+            </button>
+          </div>
+        </div>
+      )}
       <ElmOff01 isOffline={isOffline} pendingCount={pendingQueueCount} />
 
       <AppHeader
@@ -251,6 +365,8 @@ export default function App() {
         screens={SCREEN_METAS}
         deviceView={deviceView}
         isOffline={isOffline}
+        offlineCategory={offlineState.category}
+        offlineServiceCode={offlineState.serviceCode}
         onOpenDrawer={() => setIsDrawerOpen(true)}
         onSelectScreen={setCurrentScreen}
         onLogoClick={() => {
@@ -269,7 +385,7 @@ export default function App() {
         onOpenCommand={() => setIsCommandOpen(true)}
         onToggleAuth={handleToggleAuth}
         onChangeDeviceView={setDeviceView}
-        onToggleOffline={() => setIsOffline((prev) => !prev)}
+        onToggleOffline={toggleOffline}
       />
 
       <main
@@ -334,7 +450,7 @@ export default function App() {
                   currentScreen,
                   setCurrentScreen,
                   isOffline,
-                  toggleOffline: () => setIsOffline((prev) => !prev),
+                  toggleOffline,
                   setLoggedIn: setIsLoggedIn,
                   setCommandOpen: setIsCommandOpen,
                   openQuickAction,
@@ -401,7 +517,7 @@ export default function App() {
           else if (tab === 'ALLOWANCE' || tab === 'LOANS') setCurrentScreen('SCR-MON-01');
           else setCurrentScreen('SCR-LED-01');
         }}
-        onToggleOffline={() => setIsOffline((prev) => !prev)}
+        onToggleOffline={toggleOffline}
         isOffline={isOffline}
         onOpenSettings={() => {
           setIsCommandOpen(false);

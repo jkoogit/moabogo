@@ -5,6 +5,33 @@
 
 import type { ISessionTokenProvider } from './ports';
 import { toCamelCase, toSnakeCase } from './caseTransform';
+import {
+  enterOffline,
+  exitOffline,
+  getOfflineState,
+  isHealthCheckUrl,
+  type OfflineServiceCode,
+} from './offlineState';
+
+function inferServiceCode(status: number, serverCode: string): OfflineServiceCode {
+  const upper = serverCode.toUpperCase();
+  if (upper.includes('DB') || upper.includes('POSTGRES') || upper.includes('SQL')) {
+    return 'DB_SERVICE';
+  }
+  if (upper.includes('TRAFFIC') || upper.includes('RATE') || upper.includes('OVERLOAD')) {
+    return 'TRAFFIC_SURGE';
+  }
+  if (upper.includes('RESOURCE') || upper.includes('MEMORY') || upper.includes('CPU')) {
+    return 'RESOURCE_LOAD';
+  }
+  if (upper.includes('EXTERNAL') || upper.includes('UPSTREAM') || status === 502) {
+    return 'EXTERNAL_API';
+  }
+  if (status === 503 || status === 504) {
+    return 'DB_SERVICE';
+  }
+  return 'UNKNOWN';
+}
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -240,6 +267,13 @@ async function executeRequest<T>(path: string, options: ApiRequestOptions = {}):
         (typeof errObj.code === 'string' && errObj.code) ||
         `HTTP_${res.status}`;
 
+      if (!isHealthCheckUrl(url) && (res.status === 502 || res.status === 503 || res.status === 504)) {
+        enterOffline('SERVICE', {
+          serviceCode: inferServiceCode(res.status, serverCode),
+          message: serverMessage,
+        });
+      }
+
       throw new ApiError({
         status: res.status,
         code: serverCode,
@@ -249,6 +283,10 @@ async function executeRequest<T>(path: string, options: ApiRequestOptions = {}):
       });
     }
 
+    if (getOfflineState().category === 'SERVICE') {
+      exitOffline();
+    }
+
     return payload as T;
   } catch (err) {
     if (err instanceof ApiError) {
@@ -256,6 +294,9 @@ async function executeRequest<T>(path: string, options: ApiRequestOptions = {}):
     }
 
     const timedOut = isTimedOut();
+    if (!isHealthCheckUrl(url) && (typeof navigator === 'undefined' || !navigator.onLine || err instanceof TypeError)) {
+      enterOffline('NETWORK');
+    }
     if (
       !timedOut &&
       method !== 'GET' &&

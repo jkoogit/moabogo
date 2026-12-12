@@ -8,6 +8,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { Ledger } from '../contracts';
 import { useApiQuery } from '../hooks/useApi';
+import { authRepository } from '../services/repositories/authRepository';
 import {
   carRepository,
   dutyRepository,
@@ -148,7 +149,12 @@ export const RepositoryProvider: React.FC<RepositoryProviderProps> = ({
     isLoading: isLedgersLoading,
     refetch: refreshLedgers,
   } = useApiQuery(
-    (signal) => ledgerRepository.listLedgers({ mode: dataSourceMode, signal }),
+    (signal) => {
+      if (dataSourceMode !== 'LOCAL_ONLY' && !authRepository.getAccessToken()) {
+        return Promise.resolve([]);
+      }
+      return ledgerRepository.listLedgers({ mode: dataSourceMode, signal });
+    },
     [dataSourceMode],
     { initialData: [] }
   );
