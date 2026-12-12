@@ -360,7 +360,9 @@ export const authRepository = {
     return apiClient.get('/api/v1/auth/identities', { signal: ctx?.signal });
   },
 
-  async listPendingMergeRequests(ctx?: RepositoryContext): Promise<{
+  async listPendingMergeRequests(
+    ctx?: RepositoryContext & { includeHistory?: boolean },
+  ): Promise<{
     items: Array<{
       id: number;
       requesterUserId: number;
@@ -373,7 +375,20 @@ export const authRepository = {
       createdAt: string;
     }>;
   }> {
-    return apiClient.get('/api/v1/auth/merge-requests', { signal: ctx?.signal });
+    const query = ctx?.includeHistory ? '?includeHistory=true' : '';
+    return apiClient.get(`/api/v1/auth/merge-requests${query}`, { signal: ctx?.signal });
+  },
+
+  async createMergeRequest(
+    input: {
+      targetUserId: number;
+      targetProviderCode: 'LOCAL' | 'KAKAO' | 'NAVER' | 'GOOGLE';
+      targetProviderId: string;
+      pin: string;
+    },
+    ctx?: RepositoryContext,
+  ): Promise<{ id: number; expiresAt: string }> {
+    return apiClient.post('/api/v1/auth/merge-requests', input, { signal: ctx?.signal });
   },
 
   async approveMergeRequest(
@@ -400,6 +415,15 @@ export const authRepository = {
     ctx?: RepositoryContext,
   ): Promise<{ success: boolean }> {
     return apiClient.post(`/api/v1/auth/merge-requests/${requestId}/cancel`, {}, {
+      signal: ctx?.signal,
+    });
+  },
+
+  async deleteMergeRequest(
+    requestId: number,
+    ctx?: RepositoryContext,
+  ): Promise<{ success: boolean; mode: 'REQUESTER_DELETED' | 'TARGET_REJECTED' }> {
+    return apiClient.delete(`/api/v1/auth/merge-requests/${requestId}`, {
       signal: ctx?.signal,
     });
   },

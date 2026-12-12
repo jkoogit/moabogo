@@ -84,17 +84,38 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
     socialGoogle: false,
   });
 
+  const [currentUserId, setCurrentUserId] = useState<number | null>(null);
   const [pendingMerges, setPendingMerges] = useState<
     Array<{
       id: number;
       requesterUserId: number;
       targetUserId: number;
-      targetProviderCode: string;
+      targetProviderCode: 'LOCAL' | 'KAKAO' | 'NAVER' | 'GOOGLE';
+      statusCode: string;
+      failedAttempts: number;
+      lockedUntil: string | null;
       expiresAt: string;
+      createdAt: string;
     }>
   >([]);
   const [mergePin, setMergePin] = useState('');
   const [mergeBusy, setMergeBusy] = useState(false);
+  const [approveModalItem, setApproveModalItem] = useState<{
+    id: number;
+    requesterUserId: number;
+    targetUserId: number;
+    targetProviderCode: string;
+  } | null>(null);
+  const [selectedMainUserId, setSelectedMainUserId] = useState<number | null>(null);
+  const [approveDoubleChecked, setApproveDoubleChecked] = useState(false);
+  const [createMergeModal, setCreateMergeModal] = useState<{
+    provider: 'KAKAO' | 'NAVER' | 'GOOGLE';
+    targetUserId: string;
+    targetProviderId: string;
+    pin: string;
+    agreed: boolean;
+  } | null>(null);
+  const [mergedLogoutNotice, setMergedLogoutNotice] = useState(false);
 
   useEffect(() => {
     if (dataSourceMode === 'LOCAL_ONLY' || !authRepository.getAccessToken()) return;
@@ -103,6 +124,7 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
       .getMe()
       .then((me) => {
         if (cancelled) return;
+        setCurrentUserId(Number(me.userId));
         setProfileVersion(me.version);
         setUserProfile({
           name: me.nickname,
@@ -135,7 +157,7 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
       .catch(() => undefined);
 
     void authRepository
-      .listPendingMergeRequests()
+      .listPendingMergeRequests({ includeHistory: true })
       .then((res) => {
         if (!cancelled) setPendingMerges(res.items ?? []);
       })
@@ -300,120 +322,391 @@ export const SCR_MYP_01_마이페이지: React.FC<SCR_MYP_01_Props> = ({
             소셜 계정 연동 상태:
           </span>
           <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold border ${
-                userProfile.socialKakao
-                  ? 'bg-[#FEE500]/20 text-[#3c1e1e] dark:text-[#FEE500] border-[#FEE500]/40'
-                  : 'bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border-slate-200 dark:border-zinc-700'
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  userProfile.socialKakao ? 'bg-[#3c1e1e] dark:bg-[#FEE500]' : 'bg-slate-400'
+            {(
+              [
+                { code: 'KAKAO', label: '카카오', linked: userProfile.socialKakao },
+                { code: 'NAVER', label: '네이버', linked: userProfile.socialNaver },
+                { code: 'GOOGLE', label: '구글', linked: userProfile.socialGoogle },
+              ] as const
+            ).map((ch) => (
+              <button
+                key={ch.code}
+                type="button"
+                disabled={ch.linked}
+                onClick={() => {
+                  if (ch.linked) return;
+                  setCreateMergeModal({
+                    provider: ch.code,
+                    targetUserId: '',
+                    targetProviderId: '',
+                    pin: '',
+                    agreed: false,
+                  });
+                }}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold border transition ${
+                  ch.linked
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 cursor-default'
+                    : 'bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 border-slate-300 dark:border-zinc-700 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 hover:border-indigo-300 cursor-pointer'
                 }`}
-              />
-              {userProfile.socialKakao ? '카카오 연동됨' : '카카오 미연동'}
-            </span>
-            <span
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold border ${
-                userProfile.socialNaver
-                  ? 'bg-[#03C75A]/20 text-[#03C75A] border-[#03C75A]/40'
-                  : 'bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border-slate-200 dark:border-zinc-700'
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  userProfile.socialNaver ? 'bg-[#03C75A]' : 'bg-slate-400'
-                }`}
-              />
-              {userProfile.socialNaver ? '네이버 연동됨' : '네이버 미연동'}
-            </span>
-            <span
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold border ${
-                userProfile.socialGoogle
-                  ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-800'
-                  : 'bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 border-slate-200 dark:border-zinc-700'
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  userProfile.socialGoogle ? 'bg-blue-500' : 'bg-slate-400'
-                }`}
-              />
-              {userProfile.socialGoogle ? '구글 연동됨' : '구글 미연동'}
-            </span>
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${ch.linked ? 'bg-emerald-500' : 'bg-slate-400'}`}
+                />
+                {ch.linked ? `${ch.label} 연동됨` : `${ch.label} 추가인증 / 병합`}
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* ARCH-09: 대기 중인 계정 병합 요청 승인/거부 */}
+        {/* 8P-07: 계정 통합 병합 요청 조회 (발신/수신/만료/잠금/삭제) */}
         {pendingMerges.length > 0 && (
           <div className="mt-3 p-3.5 rounded-lg border border-amber-300/80 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/20 space-y-2.5">
             <div className="text-xs font-bold text-amber-800 dark:text-amber-300">
-              계정 통합 병합 요청 ({pendingMerges.length}건)
+              계정 통합 병합 요청 내역 ({pendingMerges.length}건)
             </div>
             <p className="text-[11px] text-amber-700 dark:text-amber-400 leading-relaxed">
               병합이 완료되면 서브 계정은 즉시 비활성화(MERGED)되며, 이전된 데이터와 인증 채널은 다시 분리하거나 서브 계정으로 되돌릴 수 없습니다.
             </p>
-            {pendingMerges.map((reqItem) => (
-              <div
-                key={reqItem.id}
-                className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-amber-200/70 dark:border-amber-800/40"
-              >
-                <span className="text-xs text-slate-700 dark:text-zinc-300">
-                  채널: <strong>{reqItem.targetProviderCode}</strong> (만료: {reqItem.expiresAt.slice(0, 10)})
-                </span>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="password"
-                    maxLength={6}
-                    placeholder="6자리 PIN"
-                    value={mergePin}
-                    onChange={(e) => setMergePin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    className="w-24 px-2 py-1 text-xs rounded border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
-                  />
-                  <button
-                    type="button"
-                    disabled={mergeBusy || mergePin.length !== 6}
-                    onClick={async () => {
-                      setMergeBusy(true);
-                      try {
-                        await authRepository.approveMergeRequest(reqItem.id, {
-                          mainUserId: reqItem.targetUserId,
-                          pin: mergePin,
-                        });
-                        setPendingMerges((prev) => prev.filter((m) => m.id !== reqItem.id));
-                        setMergePin('');
-                        showToast('계정 병합이 완료되었습니다.');
-                      } catch {
-                        showToast('PIN이 올바르지 않거나 병합에 실패했습니다.');
-                      } finally {
-                        setMergeBusy(false);
-                      }
-                    }}
-                    className="px-2.5 py-1 text-xs font-semibold rounded bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
-                  >
-                    병합 승인
-                  </button>
-                  <button
-                    type="button"
-                    disabled={mergeBusy}
-                    onClick={async () => {
-                      setMergeBusy(true);
-                      try {
-                        await authRepository.rejectMergeRequest(reqItem.id);
-                        setPendingMerges((prev) => prev.filter((m) => m.id !== reqItem.id));
-                        showToast('병합 요청을 거부했습니다.');
-                      } finally {
-                        setMergeBusy(false);
-                      }
-                    }}
-                    className="px-2.5 py-1 text-xs font-semibold rounded border border-slate-300 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800"
-                  >
-                    거부
-                  </button>
+            {pendingMerges.map((reqItem) => {
+              const isRequester = currentUserId !== null && reqItem.requesterUserId === currentUserId;
+              const isLocked = Boolean(
+                reqItem.lockedUntil && new Date(reqItem.lockedUntil).getTime() > Date.now(),
+              );
+              const isExpired =
+                reqItem.statusCode === 'EXPIRED' ||
+                (reqItem.statusCode === 'PENDING' && new Date(reqItem.expiresAt).getTime() <= Date.now());
+              const statusLabel =
+                reqItem.statusCode === 'APPROVED'
+                  ? '병합완료'
+                  : reqItem.statusCode === 'REJECTED'
+                    ? '거절'
+                    : reqItem.statusCode === 'CANCELLED'
+                      ? '요청취소'
+                      : isExpired
+                        ? '요청만료'
+                        : isLocked
+                          ? '요청잠금'
+                          : reqItem.statusCode === 'PENDING'
+                            ? '요청'
+                            : '병합실패';
+              const canApprove = !isRequester && reqItem.statusCode === 'PENDING' && !isExpired && !isLocked;
+
+              return (
+                <div
+                  key={reqItem.id}
+                  className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-amber-200/70 dark:border-amber-800/40"
+                >
+                  <div className="space-y-0.5 text-xs text-slate-700 dark:text-zinc-300">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-zinc-800 text-[10px] font-semibold">
+                        {isRequester ? '발신' : '수신'}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-amber-200/70 dark:bg-amber-900/50 text-[10px] font-semibold text-amber-900 dark:text-amber-200">
+                        {statusLabel}
+                      </span>
+                      <span>
+                        채널: <strong>{reqItem.targetProviderCode}</strong>
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        (만료: {reqItem.expiresAt.slice(0, 16).replace('T', ' ')})
+                      </span>
+                    </div>
+                    {isLocked && reqItem.lockedUntil && (
+                      <div className="text-[11px] text-rose-600 dark:text-rose-400">
+                        PIN 5회 오류로 잠금됨 (해제: {reqItem.lockedUntil.slice(0, 16).replace('T', ' ')})
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {canApprove && (
+                      <button
+                        type="button"
+                        disabled={mergeBusy}
+                        onClick={() => {
+                          setSelectedMainUserId(reqItem.targetUserId);
+                          setApproveDoubleChecked(false);
+                          setMergePin('');
+                          setApproveModalItem(reqItem);
+                        }}
+                        className="px-2.5 py-1 text-xs font-semibold rounded bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                      >
+                        승인 진행
+                      </button>
+                    )}
+                    {isRequester && reqItem.statusCode === 'PENDING' && !isExpired && (
+                      <button
+                        type="button"
+                        disabled={mergeBusy}
+                        onClick={async () => {
+                          setMergeBusy(true);
+                          try {
+                            await authRepository.cancelMergeRequest(reqItem.id);
+                            setPendingMerges((prev) =>
+                              prev.map((m) => (m.id === reqItem.id ? { ...m, statusCode: 'CANCELLED' } : m)),
+                            );
+                            showToast('병합 요청을 취소했습니다.');
+                          } finally {
+                            setMergeBusy(false);
+                          }
+                        }}
+                        className="px-2 py-1 text-xs font-semibold rounded border border-slate-300 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800"
+                      >
+                        요청취소
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={mergeBusy}
+                      onClick={async () => {
+                        setMergeBusy(true);
+                        try {
+                          const res = await authRepository.deleteMergeRequest(reqItem.id);
+                          setPendingMerges((prev) => prev.filter((m) => m.id !== reqItem.id));
+                          showToast(
+                            res.mode === 'REQUESTER_DELETED'
+                              ? '요청 내역을 삭제했습니다.'
+                              : '응답 내역을 삭제했습니다. (대기 요청은 거절 처리됨)',
+                          );
+                        } finally {
+                          setMergeBusy(false);
+                        }
+                      }}
+                      className="px-2 py-1 text-xs font-semibold rounded border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                    >
+                      {isRequester ? '요청삭제' : '응답삭제'}
+                    </button>
+                  </div>
                 </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* 8P-06: 추가 채널인증 병합 요청 생성 모달 */}
+        {createMergeModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <div className="w-full max-w-md rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-5 space-y-3 shadow-xl">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
+                {createMergeModal.provider} 추가 채널인증 및 계정 병합 요청
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-zinc-400">
+                타 계정에 이미 귀속된 {createMergeModal.provider} 채널을 현재 계정과 통합하려면 6자리 PIN을 설정해 병합을 요청하세요.
+              </p>
+              <div className="space-y-2 text-xs">
+                <input
+                  type="text"
+                  placeholder="대상 계정 ID (숫자)"
+                  value={createMergeModal.targetUserId}
+                  onChange={(e) =>
+                    setCreateMergeModal((prev) =>
+                      prev ? { ...prev, targetUserId: e.target.value.replace(/\D/g, '') } : null,
+                    )
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-950"
+                />
+                <input
+                  type="text"
+                  placeholder="대상 채널 식별자 (providerId)"
+                  value={createMergeModal.targetProviderId}
+                  onChange={(e) =>
+                    setCreateMergeModal((prev) =>
+                      prev ? { ...prev, targetProviderId: e.target.value } : null,
+                    )
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-950"
+                />
+                <input
+                  type="password"
+                  maxLength={6}
+                  placeholder="병합 확인용 6자리 PIN 설정"
+                  value={createMergeModal.pin}
+                  onChange={(e) =>
+                    setCreateMergeModal((prev) =>
+                      prev ? { ...prev, pin: e.target.value.replace(/\D/g, '').slice(0, 6) } : null,
+                    )
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-950"
+                />
+                <label className="flex items-start gap-2 text-[11px] text-slate-600 dark:text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={createMergeModal.agreed}
+                    onChange={(e) =>
+                      setCreateMergeModal((prev) => (prev ? { ...prev, agreed: e.target.checked } : null))
+                    }
+                    className="mt-0.5"
+                  />
+                  <span>
+                    수신자(승인자)가 최종 주계정을 선택할 수 있으며, 본 계정이 서브 계정으로 통합(MERGED)될 수 있음에 동의합니다.
+                  </span>
+                </label>
               </div>
-            ))}
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCreateMergeModal(null)}
+                  className="px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-zinc-700"
+                >
+                  취소
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    mergeBusy ||
+                    !createMergeModal.targetUserId ||
+                    !createMergeModal.targetProviderId ||
+                    createMergeModal.pin.length !== 6 ||
+                    !createMergeModal.agreed
+                  }
+                  onClick={async () => {
+                    if (!createMergeModal) return;
+                    setMergeBusy(true);
+                    try {
+                      await authRepository.createMergeRequest({
+                        targetUserId: Number(createMergeModal.targetUserId),
+                        targetProviderCode: createMergeModal.provider,
+                        targetProviderId: createMergeModal.targetProviderId,
+                        pin: createMergeModal.pin,
+                      });
+                      const refreshed = await authRepository.listPendingMergeRequests({ includeHistory: true });
+                      setPendingMerges(refreshed.items ?? []);
+                      setCreateMergeModal(null);
+                      showToast('계정 병합 요청을 발송했습니다.');
+                    } catch {
+                      showToast('병합 요청 생성에 실패했습니다.');
+                    } finally {
+                      setMergeBusy(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  병합 요청 발송
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 8P-09: 머지 승인 시 메인 계정 선택 및 2중 확인 모달 */}
+        {approveModalItem && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <div className="w-full max-w-md rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-5 space-y-3 shadow-xl">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
+                계정 병합 승인 및 주계정 선택
+              </h3>
+              <div className="space-y-2 text-xs">
+                <label className="flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 dark:border-zinc-700 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="mainUserId"
+                    checked={selectedMainUserId === approveModalItem.targetUserId}
+                    onChange={() => setSelectedMainUserId(approveModalItem.targetUserId)}
+                  />
+                  <span>현재 로그인 계정 유지 (ID: {approveModalItem.targetUserId})</span>
+                </label>
+                <label className="flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 dark:border-zinc-700 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="mainUserId"
+                    checked={selectedMainUserId === approveModalItem.requesterUserId}
+                    onChange={() => setSelectedMainUserId(approveModalItem.requesterUserId)}
+                  />
+                  <span>요청자 계정으로 통합 (ID: {approveModalItem.requesterUserId})</span>
+                </label>
+                <input
+                  type="password"
+                  maxLength={6}
+                  placeholder="6자리 PIN 입력"
+                  value={mergePin}
+                  onChange={(e) => setMergePin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-950"
+                />
+                <label className="flex items-start gap-2 text-[11px] text-amber-700 dark:text-amber-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={approveDoubleChecked}
+                    onChange={(e) => setApproveDoubleChecked(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    서브 계정의 데이터와 인증 채널이 주계정으로 이관되며, 서브 계정은 즉시 비활성화(MERGED)되어 복구할 수 없음을 확인했습니다.
+                  </span>
+                </label>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setApproveModalItem(null)}
+                  className="px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-zinc-700"
+                >
+                  취소
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    mergeBusy ||
+                    !selectedMainUserId ||
+                    mergePin.length !== 6 ||
+                    !approveDoubleChecked
+                  }
+                  onClick={async () => {
+                    if (!approveModalItem || !selectedMainUserId) return;
+                    setMergeBusy(true);
+                    try {
+                      const res = await authRepository.approveMergeRequest(approveModalItem.id, {
+                        mainUserId: selectedMainUserId,
+                        pin: mergePin,
+                      });
+                      setPendingMerges((prev) =>
+                        prev.map((m) =>
+                          m.id === approveModalItem.id ? { ...m, statusCode: 'APPROVED' } : m,
+                        ),
+                      );
+                      setApproveModalItem(null);
+                      setMergePin('');
+                      if (currentUserId !== null && res.mergedSubUserId === currentUserId) {
+                        setMergedLogoutNotice(true);
+                      } else {
+                        showToast('계정 병합이 완료되었습니다.');
+                      }
+                    } catch {
+                      showToast('PIN이 올바르지 않거나 병합에 실패했습니다.');
+                    } finally {
+                      setMergeBusy(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  병합 승인 완료
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 8P-10: 서브 계정 전환 완료 후 강제 로그아웃 안내 모달 */}
+        {mergedLogoutNotice && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+            <div className="w-full max-w-sm rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-5 space-y-3 shadow-xl">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-zinc-100">
+                계정 통합 완료 및 재로그인 안내
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                현재 계정이 선택하신 주계정으로 통합되었습니다. 보안을 위해 현재 세션을 종료하며, 주계정으로 다시 로그인해 주세요.
+              </p>
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    authRepository.clearAccessToken();
+                    window.location.href = '/login?reason=account_merged';
+                  }}
+                  className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700"
+                >
+                  확인
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </section>

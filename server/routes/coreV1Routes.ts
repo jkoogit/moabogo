@@ -5,6 +5,7 @@ import {
   approveMergeRequest,
   cancelMergeRequest,
   createMergeRequest,
+  deleteMergeRequest,
   listPendingMergeRequests,
   listUserIdentities,
   rejectMergeRequest,
@@ -1040,7 +1041,8 @@ export function registerCoreV1Routes(
     const pool = res.locals.dbPool as Pool;
     try {
       const userId = Number(resolveRequestUserId(req, res));
-      const items = await listPendingMergeRequests(pool, userId);
+      const includeHistory = req.query.includeHistory === 'true';
+      const items = await listPendingMergeRequests(pool, userId, includeHistory);
       res.json({ items });
     } catch (err) {
       handleRouteError(res, err);
@@ -1105,6 +1107,17 @@ export function registerCoreV1Routes(
       const actorUserId = Number(resolveRequestUserId(req, res));
       await cancelMergeRequest(pool, { requestId: Number(req.params.id), actorUserId });
       res.json({ success: true });
+    } catch (err) {
+      handleRouteError(res, err);
+    }
+  }));
+
+  app.delete('/api/v1/auth/merge-requests/:id', requireAuth, requireDb, asyncHandler(async (req, res) => {
+    const pool = res.locals.dbPool as Pool;
+    try {
+      const actorUserId = Number(resolveRequestUserId(req, res));
+      const result = await deleteMergeRequest(pool, { requestId: Number(req.params.id), actorUserId });
+      res.json({ success: true, ...result });
     } catch (err) {
       handleRouteError(res, err);
     }
