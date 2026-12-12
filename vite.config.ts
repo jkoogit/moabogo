@@ -37,9 +37,6 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 3000,
     allowedHosts,
-    hmr: {
-      protocol: 'wss',
-      clientPort: 443,
-    },
+    hmr: process.env.VITE_HMR_WSS === 'true' ? { protocol: 'wss', clientPort: 443 } : undefined,
   },
 });
