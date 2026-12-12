@@ -57,6 +57,20 @@ export interface AppHeaderProps {
 /**
  * [전역 헤더 위젯] 앱 상단 스티키 내비게이션, 화면 선택, ⌘K 팔레트, 뷰포트·오프라인·테마 토글을 제공한다.
  */
+function isNonDevRuntime(): boolean {
+  const env = (import.meta as { env?: Record<string, string | boolean | undefined> }).env;
+  const appEnv = typeof env?.VITE_APP_ENV === 'string' ? env.VITE_APP_ENV : '';
+  if (appEnv === 'stg' || appEnv === 'prd') return true;
+  if (env?.PROD === true && appEnv !== 'dev') return true;
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (host === 'moabogo.com' || host.endsWith('.moabogo.com')) {
+      return !host.startsWith('dev.');
+    }
+  }
+  return false;
+}
+
 export const AppHeader: React.FC<AppHeaderProps> = ({
   isDawn,
   isDark,
@@ -158,9 +172,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           <div
             ref={deviceMenuRef}
             className={`relative ${
-              ['stg', 'prd'].includes(
-                (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_APP_ENV ?? '',
-              )
+              isNonDevRuntime()
                 ? 'hidden'
                 : 'hidden md:block'
             }`}
@@ -254,9 +266,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             onClick={onToggleOffline}
             title={isOffline ? '클릭하여 온라인으로 복귀' : '클릭하여 오프라인 PWA 시뮬레이션'}
             className={
-              ['stg', 'prd'].includes(
-                (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_APP_ENV ?? '',
-              )
+              isNonDevRuntime()
                 ? 'hidden'
                 : `min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] flex items-center justify-center rounded-lg border text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                     isOffline

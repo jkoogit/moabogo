@@ -110,23 +110,23 @@ export default function App() {
     };
     cleanUrl();
 
-    if (oauthError) {
+    const emitOAuthError = (message: string) => {
       try {
-        sessionStorage.setItem('moabogo_oauth_error', oauthError);
+        sessionStorage.setItem('moabogo_oauth_error', message);
       } catch {
         // ignore
       }
+      window.dispatchEvent(new CustomEvent('moabogo:oauth-error', { detail: message }));
       setCurrentScreen('SCR-AUT-02');
+    };
+
+    if (oauthError) {
+      emitOAuthError(oauthError);
       return;
     }
 
     if (oauthSignup) {
-      try {
-        sessionStorage.setItem('moabogo_oauth_signup_token', oauthSignup);
-      } catch {
-        // ignore
-      }
-      setCurrentScreen('SCR-AUT-01');
+      emitOAuthError('등록되지 않은 소셜 계정입니다. 회원가입 후 이용해 주세요.');
       return;
     }
 
@@ -146,15 +146,9 @@ export default function App() {
           if (pendingMenuScreenId) setPendingMenuScreenId(null);
         })
         .catch((err) => {
-          try {
-            sessionStorage.setItem(
-              'moabogo_oauth_error',
-              err instanceof Error ? err.message : '소셜 로그인 인증 처리에 실패했습니다.',
-            );
-          } catch {
-            // ignore
-          }
-          setCurrentScreen('SCR-AUT-02');
+          emitOAuthError(
+            err instanceof Error ? err.message : '소셜 로그인 인증 처리에 실패했습니다.',
+          );
         });
     }
   }, [pendingMenuScreenId]);
