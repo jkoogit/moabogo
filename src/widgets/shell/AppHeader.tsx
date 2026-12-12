@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { MoaLogo, ThemeToggle } from '../../shared/ui';
 import type { ScreenMeta } from '../../app/screenRegistry';
+import type { OfflineCategory, OfflineServiceCode } from '../../services/offlineState';
 
 /** [뷰포트 모드] 헤더 시뮬레이션 디바이스 폭 구분 */
 export type DeviceViewportMode = 'FULL' | 'TABLET' | 'MOBILE';
@@ -38,6 +39,10 @@ export interface AppHeaderProps {
   deviceView: DeviceViewportMode;
   /** [오프라인 시뮬레이션 여부] */
   isOffline: boolean;
+  /** [오프라인 전환 사유 카테고리] */
+  offlineCategory?: OfflineCategory | null;
+  /** [서비스 장애 세부 코드] */
+  offlineServiceCode?: OfflineServiceCode;
   /** [드로어 열기 콜백] */
   onOpenDrawer: () => void;
   /** [화면 선택 콜백] */
@@ -79,6 +84,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   screens,
   deviceView,
   isOffline,
+  offlineCategory,
+  offlineServiceCode,
   onOpenDrawer,
   onSelectScreen,
   onLogoClick,
@@ -120,6 +127,24 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3">
+        {isOffline && (
+          <div
+            role="status"
+            aria-live="polite"
+            title={offlineServiceCode ? `세부코드: ${offlineServiceCode}` : undefined}
+            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 text-[11px] font-semibold truncate max-w-[320px]"
+          >
+            <WifiOff className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              {offlineCategory === 'NETWORK'
+                ? '네트워크 문제 오프라인 상태.'
+                : offlineCategory === 'SERVICE'
+                  ? '서비스 문제 오프라인 상태.(작업내용이 복구되지 않을 수 있음)'
+                  : '수동 오프라인 상태.'}
+            </span>
+          </div>
+        )}
+
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {isLoggedIn && currentScreen !== 'SCR-GNT-01' && (
             <button
@@ -142,7 +167,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         </div>
 
         <div className="flex-1 max-w-sm sm:max-w-md mx-2 flex items-center gap-2">
-          <div className="relative flex-1">
+          <div className={`relative flex-1 ${isOffline ? 'max-w-[130px] sm:max-w-[180px]' : ''}`}>
             <select
               aria-label="화면 이동 선택"
               value={currentScreen}
@@ -166,6 +191,24 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
         </div>
+
+        {isOffline && (
+          <div
+            role="status"
+            aria-live="polite"
+            title={offlineServiceCode ? `세부코드: ${offlineServiceCode}` : undefined}
+            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 text-[11px] font-semibold truncate max-w-[320px]"
+          >
+            <WifiOff className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              {offlineCategory === 'NETWORK'
+                ? '네트워크 문제 오프라인 상태.'
+                : offlineCategory === 'SERVICE'
+                  ? '서비스 문제 오프라인 상태.(작업내용이 복구되지 않을 수 있음)'
+                  : '수동 오프라인 상태.'}
+            </span>
+          </div>
+        )}
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {/* stg/prd 운영환경에서만 숨김 (로컬/AI스튜디오/dev는 표시) */}
