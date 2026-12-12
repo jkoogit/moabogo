@@ -69,6 +69,16 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
   );
   const [feedback, setFeedback] = useState<AuthFeedbackState | null>(() => {
     try {
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('reason') === 'account_merged') {
+          return {
+            type: 'info',
+            message:
+              '계정 통합이 완료되어 기존 서브 계정에서 로그아웃되었습니다. 메인 계정으로 다시 로그인해 주세요.',
+          };
+        }
+      }
       if (typeof sessionStorage !== 'undefined') {
         const oauthErr = sessionStorage.getItem('moabogo_oauth_error');
         if (oauthErr) {
@@ -81,6 +91,43 @@ export const SCR_AUT_02_로그인오프라인세션: React.FC<SCR_AUT_02_Props> 
     }
     return null;
   });
+
+  useEffect(() => {
+    const consumeOAuthError = () => {
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          const oauthErr = sessionStorage.getItem('moabogo_oauth_error');
+          if (oauthErr) {
+            sessionStorage.removeItem('moabogo_oauth_error');
+            setFeedback({ type: 'error', message: oauthErr });
+          }
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    consumeOAuthError();
+
+    const handleOAuthErrorEvent = (event: Event) => {
+      const customEvent = event as CustomEvent<string>;
+      if (typeof customEvent.detail === 'string' && customEvent.detail) {
+        try {
+          sessionStorage.removeItem('moabogo_oauth_error');
+        } catch {
+          // ignore
+        }
+        setFeedback({ type: 'error', message: customEvent.detail });
+      } else {
+        consumeOAuthError();
+      }
+    };
+
+    window.addEventListener('moabogo:oauth-error', handleOAuthErrorEvent);
+    return () => {
+      window.removeEventListener('moabogo:oauth-error', handleOAuthErrorEvent);
+    };
+  }, []);
 
   useEffect(() => {
     void offlineRepository.hydrateSession().then((session) => {
