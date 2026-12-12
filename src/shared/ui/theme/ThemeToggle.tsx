@@ -91,7 +91,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ className = '' }) => {
         title={`현재 테마: ${currentOption.label} (${currentOption.subtext})`}
       >
         {currentOption.icon}
-        <span className="hidden sm:inline font-medium">{currentOption.label.split(' ')[0]}</span>
+
         <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
       </button>
 

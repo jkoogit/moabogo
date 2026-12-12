@@ -93,14 +93,20 @@ export async function createMergeRequest(
   };
 }
 
-export async function listPendingMergeRequests(pool: Pool, userId: number): Promise<MergeRequestDto[]> {
+export async function listPendingMergeRequests(
+  pool: Pool,
+  userId: number,
+  includeHistory = false,
+): Promise<MergeRequestDto[]> {
+  const statusFilter = includeHistory
+    ? ''
+    : `AND status_code = 'PENDING' AND expires_at > NOW()`;
   const { rows } = await pool.query(
     `SELECT id, requester_user_id, target_user_id, target_provider_code,
             status_code, failed_attempts, locked_until, expires_at, created_at
      FROM public.account_merge_requests
      WHERE (target_user_id = $1 OR requester_user_id = $1)
-       AND status_code = 'PENDING'
-       AND expires_at > NOW()
+       ${statusFilter}
      ORDER BY created_at DESC`,
     [userId],
   );
@@ -270,4 +276,35 @@ export async function cancelMergeRequest(
   if (!rowCount) {
     throw new Error('MERGE_REQUEST_NOT_FOUND');
   }
+}
+
+export async function deleteMergeRequest(
+  pool: Pool,
+  params: { requestId: number; actorUserId: number },
+): Promise<{ mode: 'REQUESTER_DELETED' | 'TARGET_REJECTED' }> {
+  const { rows } = await pool.query(
+    `SELECT id, requester_user_id, target_user_id, status_code
+     FROM public.account_merge_requests
+     WHERE id = $1 AND (requester_user_id = $2 OR target_user_id = $2)`,
+    [params.requestId, params.actorUserId],
+  );
+  if (rows.length === 0) {
+    throw new Error('MERGE_REQUEST_NOT_FOUND');
+  }
+  const row = rows[0];
+  if (Number(row.requester_user_id) === params.actorUserId) {
+    // 요청자 삭제: 요청·응답 대상자 모두에게서 제거 (이미 반영된 병합 결과에는 영향 없음)
+    await pool.query(`DELETE FROM public.account_merge_requests WHERE id = $1`, [params.requestId]);
+    return { mode: 'REQUESTER_DELETED' };
+  }
+  // 수신자 응답삭제: 대기 중이면 거절(REJECTED)로 전환하여 요청자 화면에 거절 표시 유지
+  if (row.status_code === 'PENDING') {
+    await pool.query(
+      `UPDATE public.account_merge_requests
+          SET status_code = 'REJECTED', resolved_at = NOW(), updated_at = NOW()
+        WHERE id = $1`,
+      [params.requestId],
+    );
+  }
+  return { mode: 'TARGET_REJECTED' };
 }

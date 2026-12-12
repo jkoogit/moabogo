@@ -53,6 +53,31 @@ export default function App() {
   const [isOffline, setIsOffline] = useState(false);
   const [deviceView, setDeviceView] = useState<DeviceViewportMode>('FULL');
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [pendingIncomingMergeCount, setPendingIncomingMergeCount] = useState(0);
+
+  useEffect(() => {
+    if (!isLoggedIn || !authRepository.getAccessToken()) {
+      setPendingIncomingMergeCount(0);
+      return;
+    }
+    let cancelled = false;
+    void Promise.all([authRepository.getMe(), authRepository.listPendingMergeRequests()])
+      .then(([me, res]) => {
+        if (cancelled) return;
+        const myId = Number(me.userId);
+        const incoming = (res.items ?? []).filter(
+          (item) =>
+            item.targetUserId === myId &&
+            item.statusCode === 'PENDING' &&
+            new Date(item.expiresAt).getTime() > Date.now(),
+        );
+        setPendingIncomingMergeCount(incoming.length);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoggedIn]);
   const [isCommandOpen, setIsCommandOpen] = useState(false);
   const [selectedDutyId, setSelectedDutyId] = useState('duty-01');
   const [selectedGoalId, setSelectedGoalId] = useState('goal-01');
@@ -208,6 +233,20 @@ export default function App() {
           : 'bg-slate-100/70 text-slate-900'
         }`}
     >
+      {pendingIncomingMergeCount > 0 && currentScreen !== 'SCR-MYP-01' && (
+        <div className="bg-amber-500 text-white text-xs font-semibold px-4 py-2 flex items-center justify-center gap-3 z-50">
+          <span>
+            대기 중인 계정 통합 병합 요청이 {pendingIncomingMergeCount}건 있습니다.
+          </span>
+          <button
+            type="button"
+            onClick={() => setCurrentScreen('SCR-MYP-01')}
+            className="px-2.5 py-0.5 rounded bg-white text-amber-700 hover:bg-amber-50 font-bold"
+          >
+            마이페이지에서 승인하기
+          </button>
+        </div>
+      )}
       <ElmOff01 isOffline={isOffline} pendingCount={pendingQueueCount} />
 
       <AppHeader

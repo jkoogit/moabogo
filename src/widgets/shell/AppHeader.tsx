@@ -151,50 +151,20 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             </select>
             <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
-
-          <button
-            type="button"
-            onClick={onOpenCommand}
-            className={`hidden sm:flex items-center gap-1 px-2.5 h-9 rounded-lg border text-xs font-semibold shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-              isDawn
-                ? 'bg-[#e4effc] border-[#aed2f8] text-[#173868] hover:text-[#0d2746] hover:border-blue-400'
-                : isDark
-                  ? 'bg-slate-800/90 border-slate-700 text-slate-300 hover:text-white hover:border-slate-600'
-                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300'
-            }`}
-            title="커맨드 팔레트 열기 (단축키: ⌘K 또는 Ctrl+K)"
-          >
-            <kbd className="font-mono text-[10px] px-1 py-0.5 rounded bg-black/10 dark:bg-white/10">
-              ⌘K
-            </kbd>
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleAuth}
-            className={`flex items-center gap-1.5 px-2.5 h-8 rounded-full text-[11px] font-bold border transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-              isLoggedIn
-                ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30 hover:bg-rose-500/20'
-                : 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/30 hover:bg-indigo-500/20'
-            }`}
-            title={isLoggedIn ? '로그아웃 후 로그인 화면으로 이동' : '로그인 화면으로 이동'}
-          >
-            {isLoggedIn ? (
-              <>
-                <LogOut className="w-3.5 h-3.5 shrink-0" />
-                <span>로그아웃</span>
-              </>
-            ) : (
-              <>
-                <LogIn className="w-3.5 h-3.5 shrink-0" />
-                <span>로그인</span>
-              </>
-            )}
-          </button>
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <div ref={deviceMenuRef} className="relative hidden md:block">
+          {/* stg/prd 운영환경에서만 숨김 (로컬/AI스튜디오/dev는 표시) */}
+          <div
+            ref={deviceMenuRef}
+            className={`relative ${
+              ['stg', 'prd'].includes(
+                (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_APP_ENV ?? '',
+              )
+                ? 'hidden'
+                : 'hidden md:block'
+            }`}
+          >
             <button
               type="button"
               aria-expanded={isDeviceMenuOpen}
@@ -283,17 +253,40 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             aria-label={isOffline ? '온라인 모드로 복귀' : '오프라인 PWA 시뮬레이션 전환'}
             onClick={onToggleOffline}
             title={isOffline ? '클릭하여 온라인으로 복귀' : '클릭하여 오프라인 PWA 시뮬레이션'}
-            className={`min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] flex items-center justify-center rounded-lg border text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-              isOffline
-                ? 'bg-amber-500/20 border-amber-500/40 text-amber-600 dark:text-amber-300 animate-pulse'
-                : isDawn
-                  ? 'bg-[#e4effc] border-[#aed2f8] text-[#173868] hover:bg-[#dcebfb]'
-                  : isDark
-                    ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-            }`}
+            className={
+              ['stg', 'prd'].includes(
+                (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_APP_ENV ?? '',
+              )
+                ? 'hidden'
+                : `min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] flex items-center justify-center rounded-lg border text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                    isOffline
+                      ? 'bg-amber-500/20 border-amber-500/40 text-amber-600 dark:text-amber-300 animate-pulse'
+                      : isDawn
+                        ? 'bg-[#e4effc] border-[#aed2f8] text-[#173868] hover:bg-[#dcebfb]'
+                        : isDark
+                          ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                  }`
+            }
           >
             {isOffline ? <WifiOff className="w-3.5 h-3.5" /> : <Wifi className="w-3.5 h-3.5" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenCommand}
+            className={`hidden sm:flex items-center gap-1 px-2.5 h-9 rounded-lg border text-xs font-semibold shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+              isDawn
+                ? 'bg-[#e4effc] border-[#aed2f8] text-[#173868] hover:text-[#0d2746] hover:border-blue-400'
+                : isDark
+                  ? 'bg-slate-800/90 border-slate-700 text-slate-300 hover:text-white hover:border-slate-600'
+                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300'
+            }`}
+            title="커맨드 팔레트 열기 (단축키: ⌘K 또는 Ctrl+K)"
+          >
+            <kbd className="font-mono text-[10px] px-1 py-0.5 rounded bg-black/10 dark:bg-white/10">
+              ⌘K
+            </kbd>
           </button>
 
           <ThemeToggle />
