@@ -1,0 +1,24 @@
+{
+  "name": "모아보고 (MoaBogo) - 일상과 금융을 한눈에 모아보다",
+  "short_name": "모아보고",
+  "description": "스마트 가계부 · 모임 정산 · 모아당번/용돈/루틴/차량 생활 허브 플랫폼",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#1e293b",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "/images/brand/pwa-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/images/brand/pwa-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

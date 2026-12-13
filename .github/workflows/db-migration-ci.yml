@@ -1,0 +1,76 @@
+name: MoaBogo DB Migration & RBAC Gate
+
+on:
+  pull_request:
+    branches: [ "dev", "stg", "main" ]
+    paths:
+      - "db/**"
+      - "agentwork/db-ops/**"
+      - "tests/db-ops/**"
+      - "package.json"
+      - ".github/workflows/db-migration-ci.yml"
+  workflow_dispatch:
+
+jobs:
+  verify-empty-db-migration:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: moabogo_dev
+          POSTGRES_USER: ci_admin
+          POSTGRES_PASSWORD: ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U ci_admin -d moabogo_dev"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      DATABASE_URL_DEV: postgresql://ci_admin:ci_password@127.0.0.1:5432/moabogo_dev
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "npm"
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Lint & Unit Tests
+        run: |
+          npm run lint
+          npm test
+
+      - name: Apply Migrations on Empty DB (V0001 -> Latest)
+        run: |
+          npm run db:migrate
+          npm run db:validate
+          npm run db:history
+
+      - name: Bootstrap RBAC Roles & Verify Boundaries
+        run: |
+          node --import tsx --input-type=module -e "
+            import { readFileSync } from 'node:fs';
+            import { loadDbConfig } from './agentwork/db-ops/db-config.ts';
+            import { createDbClient } from './agentwork/db-ops/db-client.ts';
+            const cfg = loadDbConfig(process.cwd(), 'dev').config;
+            const c = await createDbClient(cfg);
+            const sql = readFileSync('db/scripts/bootstrap_roles.sql', 'utf8')
+              .replace(/<ENV>/g, 'dev')
+              .replace(/<TARGET_DB>/g, cfg.database)
+              .replace(/<STRONG_PASSWORD_OPS>/g, 'ci_ops_pass_123!')
+              .replace(/<STRONG_PASSWORD_APP>/g, 'ci_app_pass_123!');
+            await c.query(sql);
+            await c.end();
+          "
+          npm run db:verify-rbac
