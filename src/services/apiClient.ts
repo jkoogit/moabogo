@@ -5,6 +5,7 @@
 
 import type { ISessionTokenProvider } from './ports';
 import { toCamelCase, toSnakeCase } from './caseTransform';
+import { handleSandboxMockRequest } from './sandboxMockHandler';
 import {
   enterOffline,
   exitOffline,
@@ -234,6 +235,25 @@ async function executeRequest<T>(path: string, options: ApiRequestOptions = {}):
   const method: HttpMethod = options.method || 'GET';
   const transformReq = options.transformRequest !== false;
   const transformRes = options.transformResponse !== false;
+
+  const env = (import.meta as { env?: Record<string, string | boolean | undefined> }).env;
+  const isSandbox = env?.VITE_IS_SANDBOX === 'true' || (typeof window !== 'undefined' && localStorage.getItem('moabogo_is_sandbox') === 'true');
+  if (isSandbox) {
+    const mock = handleSandboxMockRequest(path, method, options.body);
+    if (mock) {
+      const payload = transformRes ? toCamelCase<Record<string, unknown>>(mock.data) : mock.data;
+      if (mock.status >= 400) {
+        throw new ApiError({
+          status: mock.status,
+          code: 'SANDBOX_ERROR',
+          message: (mock.data as { message?: string })?.message || 'Sandbox error',
+          details: mock.data,
+        });
+      }
+      return payload as T;
+    }
+  }
+
   const timeoutMs = options.timeoutMs ?? runtimeConfig.defaultTimeoutMs;
   const url = buildRequestUrl(path, options.params, transformReq);
 
