@@ -15,6 +15,10 @@ export interface SettlementMemberListProps {
   isGeneratingCard: boolean;
   resolvedTheme: string;
   isDark: boolean;
+  remainderMode?: 'discard' | 'assign';
+  remainderAssigneeId?: string | null;
+  remainderAmount?: number;
+  onSelectRemainderAssignee?: (id: string) => void;
   onToggleSentStatus: (id: string) => void;
   onUpdateSplitMemberWeight: (id: string, delta: number, isAbsolute?: boolean) => void;
   onCopyText: () => void;
@@ -31,6 +35,10 @@ export const SettlementMemberList: React.FC<SettlementMemberListProps> = ({
   isGeneratingCard,
   resolvedTheme,
   isDark,
+  remainderMode = 'discard',
+  remainderAssigneeId = null,
+  remainderAmount = 0,
+  onSelectRemainderAssignee,
   onToggleSentStatus: toggleSentStatus,
   onUpdateSplitMemberWeight: updateSplitMemberWeight,
   onCopyText: handleCopyText,
@@ -85,9 +93,25 @@ export const SettlementMemberList: React.FC<SettlementMemberListProps> = ({
                     </span>
                     <div className="truncate min-w-0">
                       <div className="flex items-center gap-1.5">
+                        {remainderMode === 'assign' && (
+                          <input
+                            type="checkbox"
+                            checked={remainderAssigneeId === m.id}
+                            onChange={() => onSelectRemainderAssignee?.(m.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            title="자투리 금액 배정 대상 선택"
+                            aria-label={`${m.name} 자투리 배정`}
+                            className="w-3.5 h-3.5 accent-amber-500 rounded cursor-pointer shrink-0"
+                          />
+                        )}
                         <p className={`text-xs font-bold truncate ${m.isSent ? 'line-through text-slate-400' : ''}`}>
                           {m.name}
                         </p>
+                        {remainderMode === 'assign' && remainderAssigneeId === m.id && remainderAmount > 0 && (
+                          <span className="text-[9px] px-1.5 py-0.2 rounded-full font-bold shrink-0 bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                            +자투리
+                          </span>
+                        )}
                         {useSplitWeight && (
                           <span
                             className={`text-[9px] px-1.5 py-0.2 rounded-full font-bold shrink-0 ${

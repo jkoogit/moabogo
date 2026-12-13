@@ -60,35 +60,73 @@ export const SettlementGameZone: React.FC<SettlementGameZoneProps> = ({
 }) => {
   const [isGeneratingCard, setIsGeneratingCard] = useState<boolean>(false);
   const [showWeightHelp, setShowWeightHelp] = useState<boolean>(false);
+  const [remainderMode, setRemainderMode] = useState<'discard' | 'assign'>('discard');
+  const [remainderAssigneeId, setRemainderAssigneeId] = useState<string | null>(null);
+
+  const validAssigneeId =
+    remainderMode === 'assign' &&
+    remainderAssigneeId &&
+    members.some((m) => m.id === remainderAssigneeId)
+      ? remainderAssigneeId
+      : null;
+
+  const effectiveSummary = React.useMemo(() => {
+    if (!validAssigneeId || settlementSummary.remainder <= 0) {
+      return settlementSummary;
+    }
+    const nextShares = { ...settlementSummary.memberShares };
+    const targetShare = nextShares[validAssigneeId];
+    if (targetShare) {
+      nextShares[validAssigneeId] = {
+        ...targetShare,
+        amount: targetShare.amount + settlementSummary.remainder,
+      };
+    }
+    return {
+      ...settlementSummary,
+      remainder: 0,
+      memberShares: nextShares,
+    };
+  }, [settlementSummary, validAssigneeId]);
+
+  const validateRemainderAssignee = (): boolean => {
+    if (remainderMode === 'assign' && settlementSummary.remainder > 0 && !validAssigneeId) {
+      showToast('자투리 배정 대상 참가자를 먼저 선택해 주세요.', 'warning');
+      return false;
+    }
+    return true;
+  };
 
   // 정산 만원 프리셋 슬라이드 드래그/휠 스크롤 Ref & 네이티브 논패시브 휠 리스너 (페이지 스크롤 전파 차단)
   const presetScroll = usePresetDragScroll();
 
   const handleCopyText = () => {
-    const text = formatSettlementShareText(settlementSummary, members, useSplitWeight);
+    if (!validateRemainderAssignee()) return;
+    const text = formatSettlementShareText(effectiveSummary, members, useSplitWeight);
     navigator.clipboard?.writeText(text);
     showToast('정산 결과 텍스트가 클립보드에 복사되었습니다.');
   };
 
   const handleCopyImageCard = async () => {
+    if (!validateRemainderAssignee()) return;
     setIsGeneratingCard(true);
     try {
       const blob = await generateSettlementResultCardBlob({
         title: useSplitWeight ? '가중치 차등 정산 결과서' : '모아보고 스마트 정산 결과서',
-        totalAmount: settlementSummary.total,
+        totalAmount: effectiveSummary.total,
         totalCount: members.length,
-        perPerson: useSplitWeight ? settlementSummary.baseUnitAmount : settlementSummary.perPerson,
+        perPerson: useSplitWeight ? effectiveSummary.baseUnitAmount : effectiveSummary.perPerson,
         isWeighted: useSplitWeight,
-        totalWeight: settlementSummary.totalWeight,
-        baseUnitAmount: settlementSummary.baseUnitAmount,
-        remainder: settlementSummary.remainder,
+        totalWeight: effectiveSummary.totalWeight,
+        baseUnitAmount: effectiveSummary.baseUnitAmount,
+        remainder: effectiveSummary.remainder,
         members: members.map((m) => {
-          const share = settlementSummary.memberShares[m.id];
+          const share = effectiveSummary.memberShares[m.id];
           return {
             id: m.id,
             name: m.name,
             avatar: m.avatar,
-            amount: share ? share.amount : settlementSummary.perPerson,
+            amount: share ? share.amount : effectiveSummary.perPerson,
             weight: share ? share.weight : 1,
             isSent: m.isSent,
           };
@@ -111,24 +149,25 @@ export const SettlementGameZone: React.FC<SettlementGameZoneProps> = ({
   };
 
   const handleDownloadImageCard = async () => {
+    if (!validateRemainderAssignee()) return;
     setIsGeneratingCard(true);
     try {
       const blob = await generateSettlementResultCardBlob({
         title: useSplitWeight ? '가중치 차등 정산 결과서' : '모아보고 스마트 정산 결과서',
-        totalAmount: settlementSummary.total,
+        totalAmount: effectiveSummary.total,
         totalCount: members.length,
-        perPerson: useSplitWeight ? settlementSummary.baseUnitAmount : settlementSummary.perPerson,
+        perPerson: useSplitWeight ? effectiveSummary.baseUnitAmount : effectiveSummary.perPerson,
         isWeighted: useSplitWeight,
-        totalWeight: settlementSummary.totalWeight,
-        baseUnitAmount: settlementSummary.baseUnitAmount,
-        remainder: settlementSummary.remainder,
+        totalWeight: effectiveSummary.totalWeight,
+        baseUnitAmount: effectiveSummary.baseUnitAmount,
+        remainder: effectiveSummary.remainder,
         members: members.map((m) => {
-          const share = settlementSummary.memberShares[m.id];
+          const share = effectiveSummary.memberShares[m.id];
           return {
             id: m.id,
             name: m.name,
             avatar: m.avatar,
-            amount: share ? share.amount : settlementSummary.perPerson,
+            amount: share ? share.amount : effectiveSummary.perPerson,
             weight: share ? share.weight : 1,
             isSent: m.isSent,
           };
@@ -366,6 +405,36 @@ export const SettlementGameZone: React.FC<SettlementGameZoneProps> = ({
               </p>
             </div>
           )}
+          <div className="flex flex-col items-end gap-1">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">자투리 처리</span>
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-zinc-700 overflow-hidden text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => {
+                  setRemainderMode('discard');
+                  setRemainderAssigneeId(null);
+                }}
+                className={`px-2 py-0.5 transition-colors cursor-pointer ${
+                  remainderMode === 'discard'
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-white dark:bg-zinc-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-zinc-800'
+                }`}
+              >
+                버림
+              </button>
+              <button
+                type="button"
+                onClick={() => setRemainderMode('assign')}
+                className={`px-2 py-0.5 transition-colors cursor-pointer ${
+                  remainderMode === 'assign'
+                    ? 'bg-amber-500 text-white'
+                    : 'bg-white dark:bg-zinc-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-zinc-800'
+                }`}
+              >
+                자투리배정
+              </button>
+            </div>
+          </div>
           <div>
             <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">자투리 잔액</span>
             <p className="text-sm font-bold text-amber-600 dark:text-amber-400 font-mono">
@@ -379,10 +448,16 @@ export const SettlementGameZone: React.FC<SettlementGameZoneProps> = ({
       <SettlementMemberList
         members={members}
         useSplitWeight={useSplitWeight}
-        settlementSummary={settlementSummary}
+        settlementSummary={effectiveSummary}
         isGeneratingCard={isGeneratingCard}
         resolvedTheme={resolvedTheme}
         isDark={isDark}
+        remainderMode={remainderMode}
+        remainderAssigneeId={validAssigneeId}
+        remainderAmount={settlementSummary.remainder}
+        onSelectRemainderAssignee={(id) =>
+          setRemainderAssigneeId((prev) => (prev === id ? null : id))
+        }
         onToggleSentStatus={toggleSentStatus}
         onUpdateSplitMemberWeight={updateSplitMemberWeight}
         onCopyText={handleCopyText}
