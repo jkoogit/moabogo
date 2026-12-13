@@ -552,3 +552,11 @@ html.dawn textarea::selection {
   color: #ffffff !important;
   text-shadow: none !important;
 }
+
+/* 모바일 가로모드(Landscape) 하단 내비게이션 바 여백 보정 */
+@media (orientation: landscape) and (max-height: 500px) {
+  .elm-nav-bar {
+    height: 3.25rem;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
