@@ -69,7 +69,7 @@ export const ElmNav01: React.FC<ElmNav01Props> = ({
     <nav
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className={`elm-nav-bar h-16 flex items-center justify-around px-2 w-full transition-colors border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md text-slate-700 dark:text-slate-300 shadow-lg ${className}`}
+      className={`elm-nav-bar fixed bottom-0 left-0 right-0 z-40 h-16 flex items-center justify-evenly px-2 w-full transition-colors border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md text-slate-700 dark:text-slate-300 shadow-lg ${className}`}
     >
       <button
         type="button"
