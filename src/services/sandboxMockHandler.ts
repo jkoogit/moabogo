@@ -5,6 +5,83 @@
 
 import type { HttpMethod } from './apiClient';
 
+const SANDBOX_STORAGE_KEY = 'moabogo_sandbox_store_v1';
+
+interface SandboxStore {
+  version: string;
+  ledgers: Array<{
+    ledgerId: string;
+    ledgerName: string;
+    balance: number;
+    currency: string;
+    membersCount: number;
+    createdAt?: string;
+  }>;
+  duties: Array<{
+    dutyId: string;
+    title: string;
+    assignee: string;
+    verified: boolean;
+    verifiedAt?: string;
+  }>;
+}
+
+const DEFAULT_SANDBOX_STORE: SandboxStore = {
+  version: 'v1',
+  ledgers: [
+    {
+      ledgerId: 'ledger-sandbox-01',
+      ledgerName: '샌드박스 그룹가계부',
+      balance: 1540000,
+      currency: 'KRW',
+      membersCount: 3,
+    },
+  ],
+  duties: [
+    {
+      dutyId: 'duty-sandbox-01',
+      title: '주방 설거지 및 분리수거',
+      assignee: '샌드박스관리자',
+      verified: false,
+    },
+  ],
+};
+
+function loadSandboxStore(): SandboxStore {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return DEFAULT_SANDBOX_STORE;
+  }
+  try {
+    const raw = window.localStorage.getItem(SANDBOX_STORAGE_KEY);
+    if (!raw) {
+      window.localStorage.setItem(SANDBOX_STORAGE_KEY, JSON.stringify(DEFAULT_SANDBOX_STORE));
+      return DEFAULT_SANDBOX_STORE;
+    }
+    const parsed = JSON.parse(raw) as SandboxStore;
+    if (parsed.version !== DEFAULT_SANDBOX_STORE.version) {
+      window.localStorage.setItem(SANDBOX_STORAGE_KEY, JSON.stringify(DEFAULT_SANDBOX_STORE));
+      return DEFAULT_SANDBOX_STORE;
+    }
+    return parsed;
+  } catch {
+    return DEFAULT_SANDBOX_STORE;
+  }
+}
+
+function saveSandboxStore(store: SandboxStore): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(SANDBOX_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // ignore storage quota errors in sandbox
+  }
+}
+
+export function resetSandboxStorage(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  window.localStorage.removeItem(SANDBOX_STORAGE_KEY);
+}
+
 export function handleSandboxMockRequest(path: string, method: HttpMethod, body?: unknown): { status: number; data: unknown } | null {
   const cleanPath = path.split('?')[0];
 
@@ -45,33 +122,42 @@ export function handleSandboxMockRequest(path: string, method: HttpMethod, body?
     };
   }
 
-  // 3. Ledgers
+  // 3. Ledgers (localStorage 영속화)
   if (cleanPath.includes('/api/v1/ledgers')) {
+    const store = loadSandboxStore();
     if (method === 'POST') {
-      return {
-        status: 201,
-        data: {
-          ledgerId: 'ledger-sandbox-01',
-          ledgerName: (body as { ledgerName?: string })?.ledgerName || '샌드박스 그룹가계부',
-          currency: 'KRW',
-          createdAt: new Date().toISOString(),
-        },
+      const newLedger = {
+        ledgerId: `ledger-sandbox-${Date.now()}`,
+        ledgerName: (body as { ledgerName?: string })?.ledgerName || '샌드박스 그룹가계부',
+        balance: 0,
+        currency: 'KRW',
+        membersCount: 1,
+        createdAt: new Date().toISOString(),
       };
+      store.ledgers = [newLedger, ...store.ledgers];
+      saveSandboxStore(store);
+      return { status: 201, data: newLedger };
     }
     return {
       status: 200,
-      data: {
-        items: [
-          {
-            ledgerId: 'ledger-sandbox-01',
-            ledgerName: '샌드박스 그룹가계부',
-            balance: 1540000,
-            currency: 'KRW',
-            membersCount: 3,
-          },
-        ],
-      },
+      data: { items: store.ledgers },
     };
+  }
+
+  // 3-1. Duties (당번 인증 localStorage 영속화)
+  if (cleanPath.includes('/api/v1/duties')) {
+    const store = loadSandboxStore();
+    if (method === 'POST' || method === 'PATCH') {
+      const payload = (body as { dutyId?: string; verified?: boolean }) || {};
+      store.duties = store.duties.map((d) =>
+        d.dutyId === payload.dutyId
+          ? { ...d, verified: payload.verified ?? true, verifiedAt: new Date().toISOString() }
+          : d
+      );
+      saveSandboxStore(store);
+      return { status: 200, data: { updated: true, items: store.duties } };
+    }
+    return { status: 200, data: { items: store.duties } };
   }
 
   // 4. PWA Sync Batch
