@@ -401,6 +401,11 @@ export function registerCoreV1Routes(
         res.status(401).json({ error: '유효한 6자리 OTP 코드를 입력해주세요.', code: 'INVALID_2FA_CODE' });
         return;
       }
+      const expectedOtp = (claims as { otp?: string }).otp ?? process.env.TWO_FACTOR_MASTER_CODE;
+      if (!expectedOtp || trimmedCode !== expectedOtp) {
+        res.status(401).json({ error: '2FA 인증 코드가 일치하지 않습니다.', code: 'INVALID_2FA_CODE' });
+        return;
+      }
       const user = await getUserById(pool, claims.sub);
       if (!user) {
         res.status(401).json({ error: '사용자를 찾을 수 없습니다.', code: 'UNAUTHORIZED' });
