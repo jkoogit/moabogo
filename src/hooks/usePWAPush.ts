@@ -5,6 +5,17 @@
 
 import { useEffect, useState } from 'react';
 
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; i += 1) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
 export function usePWAPush() {
   const [permission, setPermission] = useState<NotificationPermission>(
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'default'
@@ -37,14 +48,35 @@ export function usePWAPush() {
       setPermission(result);
       if (result === 'granted') {
         const reg = await navigator.serviceWorker.ready;
-        // 구독 생성 시뮬레이션 또는 실제 pushManager subscription
+        // 구독 생성 시뮬레이션 또는 실제 pushManager subscription (VAPID 키 조회)
         let sub = await reg.pushManager.getSubscription();
         if (!sub) {
-          // VAPID public key placeholder or applicationServerKey
-          sub = await reg.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: undefined,
-          }).catch(() => null);
+          let applicationServerKey: Uint8Array | undefined;
+          try {
+            const res = await fetch('/api/v1/push/vapid-public-key', { credentials: 'include' });
+            if (res.ok) {
+              const data = (await res.json()) as { publicKey?: string };
+              if (data.publicKey) {
+                applicationServerKey = urlBase64ToUint8Array(data.publicKey);
+              }
+            }
+          } catch {
+            // 오프라인/샌드박스 환경에서는 키 없이 로컬 폴백 허용
+          }
+          sub = await reg.pushManager
+            .subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: applicationServerKey as BufferSource | undefined,
+            })
+            .catch(() => null);
+        }
+        if (sub) {
+          await fetch('/api/v1/push/subscribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ subscription: sub.toJSON() }),
+          }).catch(() => {});
         }
         setIsSubscribed(true);
         return true;
@@ -61,6 +93,12 @@ export function usePWAPush() {
       const reg = await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.getSubscription();
       if (sub) {
+        await fetch('/api/v1/push/unsubscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ endpoint: sub.endpoint }),
+        }).catch(() => {});
         await sub.unsubscribe();
       }
       setIsSubscribed(false);

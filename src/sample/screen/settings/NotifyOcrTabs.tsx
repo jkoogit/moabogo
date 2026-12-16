@@ -12,17 +12,18 @@ interface NotifySettingsTabProps {
   sysNotifyMatrix: SystemNotificationMatrix;
   commonPrefs: CommonServicePreferences;
   onUpdateCommonPrefs: (next: CommonServicePreferences) => void;
+  isAuthenticated?: boolean;
 }
 
 export const NotifySettingsTab: React.FC<NotifySettingsTabProps> = ({
   sysNotifyMatrix,
   commonPrefs,
   onUpdateCommonPrefs,
+  isAuthenticated = true,
 }) => {
-  const [notifyGoals, setNotifyGoals] = useState(true);
-  const [notifyDuties, setNotifyDuties] = useState(true);
-  const [notifyLoans, setNotifyLoans] = useState(true);
-  const [notifyTime, setNotifyTime] = useState('09:00');
+  const isSandboxMode =
+    (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_IS_SANDBOX === 'true';
+  const isGuestRestricted = !isAuthenticated && !isSandboxMode;
 
   const {
     isSupported: isPushSupported,
@@ -35,15 +36,21 @@ export const NotifySettingsTab: React.FC<NotifySettingsTabProps> = ({
 
   return (
     <div className="space-y-4">
+      {isGuestRestricted && (
+        <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs font-medium">
+          비로그인 상태에서는 알림 설정 저장 및 웹 푸시 구독 기능이 제한됩니다. 로그인 후 이용해 주세요.
+        </div>
+      )}
+
       <section className="p-4 sm:p-6 rounded-2xl bg-white dark:bg-[#131B2E] border border-slate-200 dark:border-zinc-800 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-zinc-800 pb-3">
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-zinc-100 flex items-center gap-2">
               <Bell className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              <span>알림톡 및 푸시 알림 시간/주기 설정</span>
+              <span>메뉴 단위 알림 활성 설정 및 브리핑 시간</span>
             </h3>
             <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-              플랫폼 12종 알림 매트릭스 거버넌스 정책과 연동된 개인화 수신 옵션을 설정합니다.
+              각 서비스 메뉴의 전체 알림 활성 여부를 관리합니다. 메뉴 알림이 꺼지면 해당 서비스 내 개별 컨텐츠 알림도 비활성화됩니다.
             </p>
           </div>
           {sysNotifyMatrix.requireVerifiedEmailOnly && (
@@ -58,40 +65,92 @@ export const NotifySettingsTab: React.FC<NotifySettingsTabProps> = ({
           <ElmInp01
             label="기본 일일 브리핑 알림 시간"
             type="time"
-            value={notifyTime}
-            onChange={setNotifyTime}
+            value={commonPrefs.notifyTime ?? '09:00'}
+            onChange={(val) => onUpdateCommonPrefs({ ...commonPrefs, notifyTime: val })}
+            disabled={isGuestRestricted}
           />
           <ElmChk01
-            checked={sysNotifyMatrix.goalScheduleReminder ? notifyGoals : false}
-            onChange={setNotifyGoals}
-            disabled={!sysNotifyMatrix.goalScheduleReminder}
-            label="모아목표 일일 실천 리마인더 발송"
+            checked={
+              sysNotifyMatrix.ledgerMemberRegistered || sysNotifyMatrix.ledgerRecurringExpense
+                ? (commonPrefs.notifyLedger ?? true)
+                : false
+            }
+            onChange={(chk) => onUpdateCommonPrefs({ ...commonPrefs, notifyLedger: chk })}
+            disabled={
+              isGuestRestricted ||
+              (!sysNotifyMatrix.ledgerMemberRegistered && !sysNotifyMatrix.ledgerRecurringExpense)
+            }
+            label="가계부 메뉴 알림"
+            description="가계부 구성원 등록 및 정기지출 도래 알림을 활성화합니다."
+          />
+          <ElmChk01
+            checked={
+              sysNotifyMatrix.goalScheduleReminder ||
+              sysNotifyMatrix.goalWatchEvent ||
+              sysNotifyMatrix.goalCheerMessage ||
+              sysNotifyMatrix.goalInviteAccepted
+                ? (commonPrefs.notifyGoal ?? true)
+                : false
+            }
+            onChange={(chk) => onUpdateCommonPrefs({ ...commonPrefs, notifyGoal: chk })}
+            disabled={
+              isGuestRestricted ||
+              (!sysNotifyMatrix.goalScheduleReminder &&
+                !sysNotifyMatrix.goalWatchEvent &&
+                !sysNotifyMatrix.goalCheerMessage &&
+                !sysNotifyMatrix.goalInviteAccepted)
+            }
+            label="모아목표 메뉴 알림"
             description={
               !sysNotifyMatrix.goalScheduleReminder
                 ? '※ 시스템 관리자 정책에 의해 전체 발송이 일시 중단되었습니다.'
-                : '매일 설정한 브리핑 시간에 목표 실천 현황을 전달합니다.'
+                : '목표 실천 리마인더·응원·초대 알림을 활성화합니다.'
             }
           />
           <ElmChk01
-            checked={sysNotifyMatrix.dutyActionRequest ? notifyDuties : false}
-            onChange={setNotifyDuties}
-            disabled={!sysNotifyMatrix.dutyActionRequest}
-            label="모아당번 순번 도래 및 대신수행 요청 시 알림"
+            checked={
+              sysNotifyMatrix.dutyActionRequest ||
+              sysNotifyMatrix.dutyScheduleReminder ||
+              sysNotifyMatrix.dutyWatchEvent ||
+              sysNotifyMatrix.dutyInviteAccepted
+                ? (commonPrefs.notifyDuty ?? true)
+                : false
+            }
+            onChange={(chk) => onUpdateCommonPrefs({ ...commonPrefs, notifyDuty: chk })}
+            disabled={
+              isGuestRestricted ||
+              (!sysNotifyMatrix.dutyActionRequest &&
+                !sysNotifyMatrix.dutyScheduleReminder &&
+                !sysNotifyMatrix.dutyWatchEvent &&
+                !sysNotifyMatrix.dutyInviteAccepted)
+            }
+            label="모아당번 메뉴 알림"
             description={
               !sysNotifyMatrix.dutyActionRequest
                 ? '※ 시스템 관리자 정책에 의해 전체 발송이 일시 중단되었습니다.'
-                : '당번 순번 도래 및 대신수행 요청 발생 시 즉시 푸시를 수신합니다.'
+                : '당번 순번 도래 및 대신수행 요청 알림을 활성화합니다.'
             }
           />
           <ElmChk01
-            checked={sysNotifyMatrix.moneySettleProcessed ? notifyLoans : false}
-            onChange={setNotifyLoans}
-            disabled={!sysNotifyMatrix.moneySettleProcessed}
-            label="모아머니 상환 만기 3일 전 D-Day 알림"
+            checked={
+              sysNotifyMatrix.moneySettleProcessed ||
+              sysNotifyMatrix.moneySupportProcessed ||
+              sysNotifyMatrix.moneyRewardProcessed
+                ? (commonPrefs.notifyMoney ?? true)
+                : false
+            }
+            onChange={(chk) => onUpdateCommonPrefs({ ...commonPrefs, notifyMoney: chk })}
+            disabled={
+              isGuestRestricted ||
+              (!sysNotifyMatrix.moneySettleProcessed &&
+                !sysNotifyMatrix.moneySupportProcessed &&
+                !sysNotifyMatrix.moneyRewardProcessed)
+            }
+            label="모아머니 메뉴 알림"
             description={
               !sysNotifyMatrix.moneySettleProcessed
                 ? '※ 시스템 관리자 정책에 의해 전체 발송이 일시 중단되었습니다.'
-                : '모아머니 정산 및 상환 만기 도래 시 사전에 알림을 수신합니다.'
+                : '모아머니 정산·지원·보상 및 상환 알림을 활성화합니다.'
             }
           />
           <ElmChk01
@@ -104,12 +163,13 @@ export const NotifySettingsTab: React.FC<NotifySettingsTabProps> = ({
             }
             onChange={(chk) => onUpdateCommonPrefs({ ...commonPrefs, notifyCar: chk })}
             disabled={
-              !sysNotifyMatrix.carInsuranceExpiry &&
-              !sysNotifyMatrix.carLegalInspection &&
-              !sysNotifyMatrix.carConsumableDue
+              isGuestRestricted ||
+              (!sysNotifyMatrix.carInsuranceExpiry &&
+                !sysNotifyMatrix.carLegalInspection &&
+                !sysNotifyMatrix.carConsumableDue)
             }
-            label="모아부릉 보험 만기 · 정기검사 · 소모품 임박 알림"
-            description="자동차보험 갱신 D-Day, 정기종합검사 및 엔진오일/필터 교체 임박 시 알림을 수신합니다."
+            label="모아부릉 메뉴 알림"
+            description="자동차보험 갱신 D-Day, 정기종합검사 및 소모품 교체 임박 알림을 활성화합니다."
           />
           <ElmChk01
             checked={
@@ -118,9 +178,12 @@ export const NotifySettingsTab: React.FC<NotifySettingsTabProps> = ({
                 : false
             }
             onChange={(chk) => onUpdateCommonPrefs({ ...commonPrefs, notifyDay: chk })}
-            disabled={!sysNotifyMatrix.dayScheduleReminder && !sysNotifyMatrix.dayPastYearBriefing}
-            label="모아데이 통합 일정 리마인더 · 과거의 오늘 회고 알림"
-            description="등록된 캘린더 일정 사전 리마인더 및 N년 전 오늘 다이어리 회고 브리핑을 수신합니다."
+            disabled={
+              isGuestRestricted ||
+              (!sysNotifyMatrix.dayScheduleReminder && !sysNotifyMatrix.dayPastYearBriefing)
+            }
+            label="모아데이 메뉴 알림"
+            description="등록된 캘린더 일정 사전 리마인더 및 N년 전 오늘 회고 브리핑을 활성화합니다."
           />
           <ElmChk01
             checked={
@@ -133,13 +196,14 @@ export const NotifySettingsTab: React.FC<NotifySettingsTabProps> = ({
             }
             onChange={(chk) => onUpdateCommonPrefs({ ...commonPrefs, notifyRoutine: chk })}
             disabled={
-              !sysNotifyMatrix.routineMedicineReminder &&
-              !sysNotifyMatrix.routineMvnoDue &&
-              !sysNotifyMatrix.routineTaxDeadline &&
-              !sysNotifyMatrix.routineCardSettlement
+              isGuestRestricted ||
+              (!sysNotifyMatrix.routineMedicineReminder &&
+                !sysNotifyMatrix.routineMvnoDue &&
+                !sysNotifyMatrix.routineTaxDeadline &&
+                !sysNotifyMatrix.routineCardSettlement)
             }
-            label="모아루틴 복약 · 알뜰폰 · 세금계산서 · 카드정산 알림"
-            description="복약 시점 체크, 알뜰폰 만료 D-Day, 세금계산서 10일 마감 및 급여카드 정산 알림을 수신합니다."
+            label="모아루틴 메뉴 알림"
+            description="복약 시점 체크, 알뜰폰 만료 D-Day, 세금계산서 및 카드정산 알림을 활성화합니다."
           />
         </div>
       </section>
@@ -178,7 +242,8 @@ export const NotifySettingsTab: React.FC<NotifySettingsTabProps> = ({
                 <button
                   type="button"
                   onClick={requestPermissionAndSubscribe}
-                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold transition shadow-xs cursor-pointer"
+                  disabled={isGuestRestricted}
+                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold transition shadow-xs cursor-pointer"
                 >
                   푸시 알림 구독하기
                 </button>
@@ -187,14 +252,16 @@ export const NotifySettingsTab: React.FC<NotifySettingsTabProps> = ({
                   <button
                     type="button"
                     onClick={sendTestNotification}
-                    className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition shadow-xs cursor-pointer"
+                    disabled={isGuestRestricted}
+                    className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold transition shadow-xs cursor-pointer"
                   >
                     테스트 푸시 발송
                   </button>
                   <button
                     type="button"
                     onClick={unsubscribePush}
-                    className="px-3 py-2 rounded-xl border border-slate-300 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800 font-semibold cursor-pointer text-slate-700 dark:text-zinc-300"
+                    disabled={isGuestRestricted}
+                    className="px-3 py-2 rounded-xl border border-slate-300 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:opacity-45 disabled:cursor-not-allowed font-semibold cursor-pointer text-slate-700 dark:text-zinc-300"
                   >
                     구독 해제
                   </button>
