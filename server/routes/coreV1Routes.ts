@@ -768,6 +768,49 @@ export function registerCoreV1Routes(
     }
   }));
 
+  const pushSubscriptionStore = new Map<string, { userId: string; subscription: unknown; updatedAt: string }>();
+
+  app.get('/api/v1/push/vapid-public-key', (_req, res) => {
+    const publicKey = process.env.VAPID_PUBLIC_KEY ?? '';
+    res.json({
+      publicKey,
+      configured: Boolean(publicKey),
+    });
+  });
+
+  app.post('/api/v1/push/subscribe', requireAuth, asyncHandler(async (req, res) => {
+    const userId = resolveRequestUserId(req, res);
+    if (!userId) {
+      res.status(401).json({ error: '로그인이 필요합니다.', code: 'UNAUTHORIZED' });
+      return;
+    }
+    const subscription = req.body?.subscription as { endpoint?: string } | undefined;
+    const endpoint = subscription?.endpoint;
+    if (!endpoint) {
+      res.status(400).json({ error: '유효한 푸시 구독 정보가 필요합니다.', code: 'INVALID_SUBSCRIPTION' });
+      return;
+    }
+    pushSubscriptionStore.set(`${userId}:${endpoint}`, {
+      userId,
+      subscription,
+      updatedAt: new Date().toISOString(),
+    });
+    res.json({ ok: true, subscribed: true });
+  }));
+
+  app.post('/api/v1/push/unsubscribe', requireAuth, asyncHandler(async (req, res) => {
+    const userId = resolveRequestUserId(req, res);
+    if (!userId) {
+      res.status(401).json({ error: '로그인이 필요합니다.', code: 'UNAUTHORIZED' });
+      return;
+    }
+    const endpoint = String(req.body?.endpoint ?? '');
+    if (endpoint) {
+      pushSubscriptionStore.delete(`${userId}:${endpoint}`);
+    }
+    res.json({ ok: true, subscribed: false });
+  }));
+
   app.put('/api/v1/user/service-preferences/:serviceCode', requireAuth, requireDb, asyncHandler(async (req, res) => {
     const pool = res.locals.dbPool as Pool;
     try {

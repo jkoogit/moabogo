@@ -176,12 +176,58 @@ export interface CommonServicePreferences {
   mypageQuickAccountCopy: boolean;
   /** [프로필 공개 범위] PUBLIC_GROUP | SUMMARY_ONLY | PRIVATE */
   mypageProfileVisibility: 'PUBLIC_GROUP' | 'SUMMARY_ONLY' | 'PRIVATE';
+  /** [가계부 알림 수신] 가계부 메뉴 단위 알림 활성 여부 */
+  notifyLedger?: boolean;
+  /** [모아당번 알림 수신] 당번 메뉴 단위 알림 활성 여부 */
+  notifyDuty?: boolean;
+  /** [모아목표 알림 수신] 목표 메뉴 단위 알림 활성 여부 */
+  notifyGoal?: boolean;
+  /** [모아머니 알림 수신] 머니/정산 메뉴 단위 알림 활성 여부 */
+  notifyMoney?: boolean;
   /** [모아부릉 알림 수신] 자동차 만기/소모품 개인 알림 여부 */
   notifyCar: boolean;
   /** [모아데이 알림 수신] 일정/과거의 오늘 개인 알림 여부 */
   notifyDay: boolean;
   /** [모아루틴 알림 수신] 복약/알뜰폰/세금/정산 개인 알림 여부 */
   notifyRoutine: boolean;
+  /** [일일 브리핑 알림 시간] HH:mm 형식 */
+  notifyTime?: string;
+}
+
+/** [서비스 메뉴 알림 키] 사용자설정 메뉴단위 알림 제어 대상 서비스 */
+export type ServiceNotificationMenuKey =
+  | 'LEDGER'
+  | 'DUTY'
+  | 'GOAL'
+  | 'MONEY'
+  | 'CAR'
+  | 'DAY'
+  | 'ROUTINE';
+
+/**
+ * [알림 우선순위 판정 헬퍼]
+ * 사용자설정의 메뉴단위 알림이 꺼진 경우 해당 서비스의 컨텐츠 알림 기능도 비활성화합니다.
+ */
+export function isServiceNotificationEnabled(
+  commonPrefs: CommonServicePreferences,
+  menuKey: ServiceNotificationMenuKey
+): boolean {
+  switch (menuKey) {
+    case 'LEDGER':
+      return commonPrefs.notifyLedger ?? true;
+    case 'DUTY':
+      return commonPrefs.notifyDuty ?? true;
+    case 'GOAL':
+      return commonPrefs.notifyGoal ?? true;
+    case 'MONEY':
+      return commonPrefs.notifyMoney ?? true;
+    case 'CAR':
+      return commonPrefs.notifyCar;
+    case 'DAY':
+      return commonPrefs.notifyDay;
+    case 'ROUTINE':
+      return commonPrefs.notifyRoutine;
+  }
 }
 
 /** [계좌 서비스 용도] 사용자 계좌의 서비스별 목적 태그 */
