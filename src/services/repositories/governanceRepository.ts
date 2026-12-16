@@ -237,3 +237,54 @@ export async function saveGovernanceConfigToServer(
     description,
   });
 }
+
+export interface GovernanceConfigItemDto {
+  keyCode: string;
+  categoryCode: string;
+  payloadJson: Record<string, unknown>;
+  version?: number;
+}
+
+/** [시스템 거버넌스 설정 DB 조회] */
+export async function fetchGovernanceConfigsFromServer(
+  categoryCode?: string,
+  ctx?: RepositoryContext,
+): Promise<GovernanceConfigItemDto[]> {
+  if (ctx?.isOffline) return [];
+  const query = categoryCode ? `?categoryCode=${encodeURIComponent(categoryCode)}` : '';
+  const res = await apiClient.get<{ items?: GovernanceConfigItemDto[] }>(
+    `/api/v1/system/governance${query}`,
+    { signal: ctx?.signal },
+  );
+  return Array.isArray(res?.items) ? res.items : [];
+}
+
+/** [알림 매트릭스 DB 조회] */
+export async function fetchNotificationMatrixFromServer(
+  ctx?: RepositoryContext,
+): Promise<SystemNotificationMatrix> {
+  if (ctx?.isOffline) return { ...DEFAULT_NOTIFICATION_MATRIX };
+  const items = await fetchGovernanceConfigsFromServer('NOTIFICATION', ctx);
+  const found = items.find((item) => item.keyCode === 'NOTIFICATION_MATRIX');
+  if (!found?.payloadJson) return { ...DEFAULT_NOTIFICATION_MATRIX };
+  return {
+    ...DEFAULT_NOTIFICATION_MATRIX,
+    ...(found.payloadJson as Partial<SystemNotificationMatrix>),
+  };
+}
+
+/** [알림 매트릭스 DB 저장] */
+export async function saveNotificationMatrixToServer(
+  matrix: SystemNotificationMatrix,
+  ctx?: RepositoryContext,
+): Promise<void> {
+  if (ctx?.isOffline) {
+    throw new Error('오프라인 상태에서는 시스템 알림 매트릭스를 저장할 수 없습니다.');
+  }
+  await saveGovernanceConfigToServer(
+    'NOTIFICATION_MATRIX',
+    'NOTIFICATION',
+    matrix as unknown as Record<string, unknown>,
+    '시스템 컨텐츠별 알림 매트릭스',
+  );
+}

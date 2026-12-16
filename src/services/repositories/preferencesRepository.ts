@@ -508,3 +508,17 @@ export const preferencesRepository: IPreferencesRepository = {
     });
   },
 };
+
+/** [컨텐츠별 알림 토글 실연동] SystemNotificationMatrix 변경 시 실 DB(/api/v1/user/settings) 저장 */
+export async function saveNotificationMatrixToUserSettings(
+  matrix: SystemNotificationMatrix,
+  ctx?: RepositoryContext,
+): Promise<UserSettingsDto> {
+  if (ctx?.isOffline) {
+    throw new Error('오프라인 상태에서는 알림 설정을 서버에 저장할 수 없습니다.');
+  }
+  return preferencesRepository.updateUserSettings(
+    { notifyPreferencesJson: matrix as unknown as Record<string, unknown> },
+    ctx,
+  );
+}
