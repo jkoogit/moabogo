@@ -13,6 +13,7 @@ import type {
   UserStorePreference,
 } from '../../contracts';
 import type { IGamePresetPort, IGamePresetRepository } from '../ports';
+import { apiClient } from '../apiClient';
 import type { RepositoryContext } from './repositoryContract';
 
 let activeGamePresetPort: IGamePresetPort | null = null;
@@ -95,3 +96,30 @@ export const gamePresetRepository: IGamePresetRepository = {
     return activeGamePresetPort!.copySystemRoulettePresetsToUser(systemPresets, targetSystemIds);
   },
 };
+
+/**
+ * [6P-03 수직 실연동] 공용 매장 카탈로그 서버 API 조회 (실패 시 로컬 포트 폴백)
+ */
+export async function fetchSystemStorePoolFromApi(ctx?: RepositoryContext): Promise<StorePreset[]> {
+  try {
+    const res = await apiClient.get<{ items?: StorePreset[] }>('/api/v1/games/stores');
+    if (Array.isArray(res?.items)) {
+      return res.items;
+    }
+  } catch {
+    // 게스트/오프라인/미구축 환경에서는 로컬 포트 폴백 허용
+  }
+  return gamePresetRepository.getSystemStorePool(ctx);
+}
+
+/**
+ * [6P-03 수직 실연동] 사용자 매장 개인화 설정 서버 API 저장 및 로컬 동기화
+ */
+export async function saveUserStorePreferenceToApi(pref: UserStorePreference): Promise<void> {
+  gamePresetRepository.saveUserStorePreference(pref);
+  try {
+    await apiClient.put('/api/v1/games/preferences', pref);
+  } catch {
+    // 오프라인/게스트 환경에서는 로컬 저장 유지
+  }
+}
