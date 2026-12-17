@@ -3,6 +3,11 @@ import { Bell, ShieldCheck, KeyRound, Eye, EyeOff } from 'lucide-react';
 import { ElmInp01, ElmChk01 } from '../../../shared/ui';
 import { clientStorage } from '../../../shared/lib/clientStorage';
 import { usePWAPush } from '../../../hooks/usePWAPush';
+import {
+  SERVICE_CONTENT_NOTIFICATION_KEYS,
+  isServiceNotificationEnabled,
+  type NotificationServiceKey,
+} from '../../../services/notificationPolicyService';
 import type { CommonServicePreferences, SystemNotificationMatrix } from '../../../contracts';
 
 /* ============================================================================
@@ -24,6 +29,7 @@ export const NotifySettingsTab: React.FC<NotifySettingsTabProps> = ({
   const isSandboxMode =
     (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_IS_SANDBOX === 'true';
   const isGuestRestricted = !isAuthenticated && !isSandboxMode;
+  const [showContentDetails, setShowContentDetails] = useState(false);
 
   const {
     isSupported: isPushSupported,
@@ -205,6 +211,60 @@ export const NotifySettingsTab: React.FC<NotifySettingsTabProps> = ({
             label="모아루틴 메뉴 알림"
             description="복약 시점 체크, 알뜰폰 만료 D-Day, 세금계산서 및 카드정산 알림을 활성화합니다."
           />
+        </div>
+
+        {/* 세부 컨텐츠 알림 설정 (선택적 펼침 패널) */}
+        <div className="pt-2 border-t border-slate-100 dark:border-zinc-800">
+          <button
+            type="button"
+            onClick={() => setShowContentDetails((prev) => !prev)}
+            className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
+          >
+            <span>{showContentDetails ? '세부 컨텐츠 알림 설정 접기 ▲' : '세부 컨텐츠 알림 설정 펼치기 ▼'}</span>
+          </button>
+
+          {showContentDetails && (
+            <div className="mt-3 space-y-3 pl-2 border-l-2 border-indigo-100 dark:border-indigo-900/60">
+              {(Object.keys(SERVICE_CONTENT_NOTIFICATION_KEYS) as NotificationServiceKey[])
+                .filter((svc) => SERVICE_CONTENT_NOTIFICATION_KEYS[svc].length > 0)
+                .map((svc) => (
+                  <div key={svc} className="space-y-1.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+                      {svc}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {SERVICE_CONTENT_NOTIFICATION_KEYS[svc].map((item) => {
+                        const isSystemDisabled = sysNotifyMatrix[item.key] === false;
+                        const checked = isServiceNotificationEnabled(
+                          svc,
+                          sysNotifyMatrix,
+                          commonPrefs,
+                          item.key,
+                        );
+                        return (
+                          <ElmChk01
+                            key={item.key}
+                            checked={checked}
+                            disabled={isGuestRestricted || isSystemDisabled}
+                            onChange={(chk) =>
+                              onUpdateCommonPrefs({
+                                ...commonPrefs,
+                                contentNotificationOverrides: {
+                                  ...(commonPrefs.contentNotificationOverrides ?? {}),
+                                  [item.key]: chk,
+                                },
+                              })
+                            }
+                            label={item.label}
+                            description={isSystemDisabled ? '관리자 전역 비활성화됨' : undefined}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
         </div>
       </section>
 
