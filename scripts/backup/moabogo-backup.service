@@ -1,0 +1,12 @@
+[Unit]
+Description=MoaBogo Daily PostgreSQL Offsite Backup (3-2-1)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/moabogo/backup.env
+ExecStart=/usr/local/bin/pg-offsite-backup.sh
+ExecStartPost=/usr/local/bin/pg-restore-verify.sh
+StandardOutput=journal
+StandardError=journal
