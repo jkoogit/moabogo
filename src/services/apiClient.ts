@@ -237,7 +237,7 @@ async function executeRequest<T>(path: string, options: ApiRequestOptions = {}):
   const transformRes = options.transformResponse !== false;
 
   const env = (import.meta as { env?: Record<string, string | boolean | undefined> }).env;
-  const isSandbox = env?.VITE_IS_SANDBOX === 'true' || (typeof window !== 'undefined' && localStorage.getItem('moabogo_is_sandbox') === 'true');
+  const isSandbox = env?.VITE_IS_SANDBOX === 'true' || (typeof window !== 'undefined' && typeof localStorage !== 'undefined' && localStorage.getItem('moabogo_is_sandbox') === 'true');
   if (isSandbox) {
     const mock = handleSandboxMockRequest(path, method, options.body);
     if (mock) {
