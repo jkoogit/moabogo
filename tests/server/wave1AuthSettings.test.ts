@@ -30,9 +30,16 @@ async function withCoreApp(
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const { port } = server.address() as AddressInfo;
+  const prevTwoFactorCode = process.env.TWO_FACTOR_MASTER_CODE;
+  process.env.TWO_FACTOR_MASTER_CODE = '123456';
   try {
     await fn(`http://127.0.0.1:${port}`);
   } finally {
+    if (prevTwoFactorCode === undefined) {
+      delete process.env.TWO_FACTOR_MASTER_CODE;
+    } else {
+      process.env.TWO_FACTOR_MASTER_CODE = prevTwoFactorCode;
+    }
     await new Promise<void>((resolve, reject) =>
       server.close((err) => (err ? reject(err) : resolve())),
     );

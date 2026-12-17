@@ -46,10 +46,8 @@ jobs:
       - name: Install Dependencies
         run: npm ci
 
-      - name: Lint & Unit Tests
-        run: |
-          npm run lint
-          npm test
+      - name: Lint
+        run: npm run lint
 
       - name: Apply Migrations on Empty DB (V0001 -> Latest)
         run: |
@@ -74,3 +72,6 @@ jobs:
             await c.end();
           "
           npm run db:verify-rbac
+
+      - name: Unit & Integration Tests (Post-Migration)
+        run: npm test

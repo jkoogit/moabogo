@@ -39,10 +39,13 @@ INSERT INTO public.user_identities (
   linked_at
 )
 SELECT
-  u.id,
-  COALESCE(NULLIF(UPPER(u.provider_code), ''), 'LOCAL'),
-  COALESCE(NULLIF(u.provider_id, ''), u.login_id, 'local_' || u.id::text),
-  u.login_id,
+  u.user_id,
+  CASE
+    WHEN UPPER(COALESCE(u.provider_code, '')) IN ('KAKAO', 'NAVER', 'GOOGLE') THEN UPPER(u.provider_code)
+    ELSE 'LOCAL'
+  END,
+  COALESCE(NULLIF(u.provider_id, ''), NULLIF(u.email_text, ''), 'local_' || u.user_id::text),
+  NULLIF(u.email_text, ''),
   u.email_text,
   TRUE,
   COALESCE(u.created_at, NOW())
