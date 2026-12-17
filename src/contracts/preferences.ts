@@ -192,6 +192,8 @@ export interface CommonServicePreferences {
   notifyRoutine: boolean;
   /** [일일 브리핑 알림 시간] HH:mm 형식 */
   notifyTime?: string;
+  /** [컨텐츠별 세부 알림 오버라이드] 서비스 단위 토글 외 개별 컨텐츠 ON/OFF */
+  contentNotificationOverrides?: Partial<Record<keyof SystemNotificationMatrix, boolean>>;
 }
 
 /** [서비스 메뉴 알림 키] 사용자설정 메뉴단위 알림 제어 대상 서비스 */
