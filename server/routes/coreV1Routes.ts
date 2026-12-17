@@ -1,6 +1,7 @@
 import type { Express } from 'express';
 import type { Pool } from 'pg';
 import { requireAuth } from '../auth/authMiddleware';
+import { webPushWorker, type WebPushSubscriptionData } from '../services/webPushWorker';
 import {
   approveMergeRequest,
   cancelMergeRequest,
@@ -773,14 +774,8 @@ export function registerCoreV1Routes(
     }
   }));
 
-  const pushSubscriptionStore = new Map<string, { userId: string; subscription: unknown; updatedAt: string }>();
-
   app.get('/api/v1/push/vapid-public-key', (_req, res) => {
-    const publicKey = process.env.VAPID_PUBLIC_KEY ?? '';
-    res.json({
-      publicKey,
-      configured: Boolean(publicKey),
-    });
+    res.json(webPushWorker.getVapidConfig());
   });
 
   app.post('/api/v1/push/subscribe', requireAuth, asyncHandler(async (req, res) => {
@@ -789,17 +784,13 @@ export function registerCoreV1Routes(
       res.status(401).json({ error: '로그인이 필요합니다.', code: 'UNAUTHORIZED' });
       return;
     }
-    const subscription = req.body?.subscription as { endpoint?: string } | undefined;
+    const subscription = req.body?.subscription as WebPushSubscriptionData | undefined;
     const endpoint = subscription?.endpoint;
-    if (!endpoint) {
+    if (!endpoint || !subscription) {
       res.status(400).json({ error: '유효한 푸시 구독 정보가 필요합니다.', code: 'INVALID_SUBSCRIPTION' });
       return;
     }
-    pushSubscriptionStore.set(`${userId}:${endpoint}`, {
-      userId,
-      subscription,
-      updatedAt: new Date().toISOString(),
-    });
+    webPushWorker.saveSubscription(userId, subscription);
     res.json({ ok: true, subscribed: true });
   }));
 
@@ -811,9 +802,34 @@ export function registerCoreV1Routes(
     }
     const endpoint = String(req.body?.endpoint ?? '');
     if (endpoint) {
-      pushSubscriptionStore.delete(`${userId}:${endpoint}`);
+      webPushWorker.removeSubscription(userId, endpoint);
     }
     res.json({ ok: true, subscribed: false });
+  }));
+
+  app.get('/api/v1/push/status', requireAuth, asyncHandler(async (req, res) => {
+    const userId = resolveRequestUserId(req, res);
+    if (!userId) {
+      res.status(401).json({ error: '로그인이 필요합니다.', code: 'UNAUTHORIZED' });
+      return;
+    }
+    res.json({
+      ...webPushWorker.getStatus(),
+      userSubscriptions: webPushWorker.getUserSubscriptions(userId).length,
+    });
+  }));
+
+  app.post('/api/v1/push/test', requireAuth, asyncHandler(async (req, res) => {
+    const userId = resolveRequestUserId(req, res);
+    if (!userId) {
+      res.status(401).json({ error: '로그인이 필요합니다.', code: 'UNAUTHORIZED' });
+      return;
+    }
+    const title = String(req.body?.title ?? '모아보고 테스트 알림');
+    const body = String(req.body?.body ?? 'WebPush 푸시 발송 워커가 정상 동작 중입니다.');
+    webPushWorker.enqueue(userId, { title, body, url: '/' });
+    const result = await webPushWorker.flushQueue();
+    res.json({ ok: true, result });
   }));
 
   app.put('/api/v1/user/service-preferences/:serviceCode', requireAuth, requireDb, asyncHandler(async (req, res) => {
